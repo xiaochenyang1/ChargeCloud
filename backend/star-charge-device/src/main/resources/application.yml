@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: star-charge-device
+server:
+  port: ${DEVICE_PORT:8081}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
