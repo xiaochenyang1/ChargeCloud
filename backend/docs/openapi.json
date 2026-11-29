@@ -2189,6 +2189,85 @@
         } ]
       }
     },
+    "/api/v1/admin/stations/{stationId}/billing/{orderNo}/coupons" : {
+      "post" : {
+        "tags" : [ "站点充电优惠券" ],
+        "summary" : "向本站订单车主发放充电券",
+        "description" : "同一请求编号重试返回原券。适用站点和车主从已结束订单确定。",
+        "operationId" : "issueChargingCoupon",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Issue"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseCoupon"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{id}/managers" : {
       "get" : {
         "tags" : [ "站点建档与授权" ],
@@ -2938,6 +3017,80 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseOwnerInfo"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/coupons" : {
+      "get" : {
+        "tags" : [ "站点充电优惠券" ],
+        "summary" : "查询我的充电优惠券",
+        "description" : "包含适用站点、门槛、有效期及核销订单，按发券先后倒序分页。",
+        "operationId" : "ownerCoupons",
+        "parameters" : [ {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePage"
                 }
               }
             }
@@ -4141,6 +4294,9 @@
           "billNo" : {
             "type" : "string"
           },
+          "couponName" : {
+            "type" : "string"
+          },
           "createdAt" : {
             "type" : "integer",
             "format" : "int64"
@@ -4301,6 +4457,92 @@
             "type" : "number"
           },
           "endKwh" : {
+            "type" : "number"
+          }
+        }
+      },
+      "Issue" : {
+        "required" : [ "amount", "minimumAmount", "name", "requestId", "validDays" ],
+        "type" : "object",
+        "properties" : {
+          "requestId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "amount" : {
+            "minimum" : 0.01,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "minimumAmount" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "validDays" : {
+            "maximum" : 3650,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "ApiResponseCoupon" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Coupon"
+          }
+        }
+      },
+      "Coupon" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "couponNo" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "usedOrder" : {
+            "type" : "string"
+          },
+          "issuedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "expiresAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "usedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "amount" : {
+            "type" : "number"
+          },
+          "minimumAmount" : {
             "type" : "number"
           }
         }
@@ -4768,6 +5010,34 @@
           }
         }
       },
+      "ApiResponsePage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Page"
+          }
+        }
+      },
+      "Page" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Coupon"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string"
+          }
+        }
+      },
       "ApiResponseStationPageAdminStation" : {
         "type" : "object",
         "properties" : {
@@ -4906,34 +5176,6 @@
             }
           },
           "nextAfterId" : {
-            "type" : "string"
-          }
-        }
-      },
-      "ApiResponsePage" : {
-        "type" : "object",
-        "properties" : {
-          "code" : {
-            "type" : "string"
-          },
-          "message" : {
-            "type" : "string"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/Page"
-          }
-        }
-      },
-      "Page" : {
-        "type" : "object",
-        "properties" : {
-          "items" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/Summary"
-            }
-          },
-          "nextBeforeId" : {
             "type" : "string"
           }
         }

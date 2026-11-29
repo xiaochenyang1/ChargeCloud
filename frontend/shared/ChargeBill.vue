@@ -24,7 +24,11 @@ const when = (time: number) =>
         <dd>¥{{ detail.bill.serviceFee.toFixed(2) }}</dd>
         <dt>停车费</dt>
         <dd>¥{{ detail.bill.parkingFee.toFixed(2) }}</dd>
-        <dt>优惠抵扣</dt>
+        <dt>
+          优惠抵扣<span v-if="detail.bill.couponName">
+            · {{ detail.bill.couponName }}</span
+          >
+        </dt>
         <dd>¥{{ detail.bill.discountAmount.toFixed(2) }}</dd>
         <dt>账单号</dt>
         <dd>{{ detail.bill.billNo }}</dd>

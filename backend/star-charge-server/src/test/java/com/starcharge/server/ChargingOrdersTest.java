@@ -48,6 +48,7 @@ class ChargingOrdersTest {
     void fixtures() throws Exception {
         for (String table :
                 Arrays.asList(
+                        "charge_owner_coupon",
                         "charge_bill_evidence",
                         "charge_bill_meter_query",
                         "charge_order_detail",
@@ -547,7 +548,7 @@ class ChargingOrdersTest {
                 order);
         db.update(
                 "UPDATE charge_order_price_period SET"
-                    + " band='PEAK',electricity_rate=1,service_rate=.3 WHERE order_no=?",
+                        + " band='PEAK',electricity_rate=1,service_rate=.3 WHERE order_no=?",
                 order);
         db.update(
                 "INSERT INTO charge_order_price_period VALUES(?,'DAILY','22:00','VALLEY',.5,.3)",
@@ -602,5 +603,56 @@ class ChargingOrdersTest {
         bills.settle(n);
         assertEquals("AWAITING_REVIEW", detail(n).get("state").asText());
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM charge_bill", Integer.class));
+    }
+
+    @Test
+    @Sql({
+        "classpath:fixtures/demo.sql",
+        "classpath:fixtures/demo_equipment.sql",
+        "classpath:fixtures/demo_admin.sql"
+    })
+    void eligibleCouponIsConsumedOnceAndTheDiscountCannotExceedTheTotal() throws Exception {
+        JsonNode cmd = runningOrder();
+        String order = cmd.get("orderNo").asText();
+        long end = System.currentTimeMillis();
+        heartbeat("IDLE", receipt(cmd, "ENDED").put("eventAt", end).put("meterKwh", 101));
+        String insert =
+                "INSERT INTO"
+                    + " charge_owner_coupon(coupon_no,station_id,owner_id,source_order,issued_by,request_id,name,amount,minimum_amount,issued_ms,expires_ms)"
+                    + " SELECT ?,station_id,owner_id,order_no,(SELECT id FROM sys_admin WHERE"
+                    + " username='demo_admin_a'),?,'测试券',?,?,?,? FROM charge_order WHERE"
+                    + " order_no=?";
+        for (long[] values :
+                new long[][] {
+                    {20, 0, end - 4000, end},
+                    {50, 10, end - 2000, end + 600000},
+                    {1, 0, end - 2000, end + 600000},
+                    {3, 0, end + 1, end + 600000}
+                })
+            db.update(
+                    insert,
+                    UUID.randomUUID().toString(),
+                    UUID.randomUUID().toString(),
+                    values[0],
+                    values[1],
+                    values[2],
+                    values[3],
+                    order);
+        bills.settle(order);
+        bills.settle(order);
+        JsonNode value =
+                data(http.perform(
+                                        get(ORDERS + "/" + order + "/bill")
+                                                .header("Authorization", owner))
+                                .andExpect(status().isOk()))
+                        .get("bill");
+        assertEquals(.95, value.get("discountAmount").asDouble());
+        assertEquals(0, value.get("payable").asInt());
+        assertEquals("COMPLETED", detail(order).get("state").asText());
+        assertEquals(
+                1,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM charge_owner_coupon WHERE used_order IS NOT NULL",
+                        Integer.class));
     }
 }

@@ -1,0 +1,160 @@
+package com.starcharge.server.admin;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
+
+import java.math.BigDecimal;
+import java.sql.*;
+import java.time.Clock;
+import java.util.*;
+
+@Service
+public class ChargingCoupons {
+    private final JdbcTemplate db;
+    private final AdminStationService stations;
+    private final Clock clock;
+
+    ChargingCoupons(JdbcTemplate db, AdminStationService stations, Clock clock) {
+        this.db = db;
+        this.stations = stations;
+        this.clock = clock;
+    }
+
+    private static final String VIEW =
+            "SELECT c.*,s.name AS station_name FROM charge_owner_coupon c JOIN charge_station s ON"
+                + " s.id=c.station_id ";
+
+    public static class Coupon {
+        public final String id, couponNo, stationName, name, state, usedOrder;
+        public final long issuedAt, expiresAt;
+        public final Long usedAt;
+        public final BigDecimal amount, minimumAmount;
+        private final String sourceOrder;
+
+        Coupon(ResultSet rs, long now) throws SQLException {
+            id = rs.getString("id");
+            couponNo = rs.getString("coupon_no");
+            stationName = rs.getString("station_name");
+            name = rs.getString("name");
+            amount = rs.getBigDecimal("amount");
+            minimumAmount = rs.getBigDecimal("minimum_amount");
+            issuedAt = rs.getLong("issued_ms");
+            expiresAt = rs.getLong("expires_ms");
+            usedOrder = rs.getString("used_order");
+            usedAt = rs.getObject("used_ms", Long.class);
+            sourceOrder = rs.getString("source_order");
+            state = usedOrder != null ? "USED" : (expiresAt <= now ? "EXPIRED" : "AVAILABLE");
+        }
+    }
+
+    public static class Page {
+        public List<Coupon> items;
+        public String nextBeforeId;
+    }
+
+    public Page list(long owner, Long before, int size) {
+        long now = clock.millis();
+        List<Coupon> rows =
+                db.query(
+                        VIEW + "WHERE c.owner_id=? AND c.id<? ORDER BY c.id DESC LIMIT ?",
+                        (rs, i) -> new Coupon(rs, now),
+                        owner,
+                        before == null ? Long.MAX_VALUE : before,
+                        size + 1);
+        Page page = new Page();
+        page.items = rows.size() > size ? rows.subList(0, size) : rows;
+        page.nextBeforeId = rows.size() > size ? rows.get(size - 1).id : null;
+        return page;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Coupon issue(long actor, long station, String order, CouponController.Issue body) {
+        stations.writable(actor, station);
+        List<Long> owners =
+                db.queryForList(
+                        "SELECT owner_id FROM charge_order WHERE station_id=? AND order_no=? AND"
+                            + " ended_ms IS NOT NULL",
+                        Long.class,
+                        station,
+                        order);
+        if (owners.isEmpty()) throw AdminProblem.notFound();
+        long now = clock.millis();
+        long duration = body.validDays * 86400000L;
+        List<Coupon> prior =
+                db.query(
+                        VIEW + "WHERE c.station_id=? AND c.issued_by=? AND c.request_id=?",
+                        (rs, i) -> new Coupon(rs, now),
+                        station,
+                        actor,
+                        body.requestId.toString());
+        if (!prior.isEmpty()) {
+            Coupon c = prior.get(0);
+            if (!order.equals(c.sourceOrder)
+                    || !body.name.trim().equals(c.name)
+                    || c.amount.compareTo(body.amount) != 0
+                    || c.minimumAmount.compareTo(body.minimumAmount) != 0
+                    || c.expiresAt - c.issuedAt != duration)
+                throw new AdminProblem(
+                        HttpStatus.CONFLICT, "COUPON_REQUEST_REUSED", "请求编号已用于另一笔发券操作");
+            return c;
+        }
+        String number = UUID.randomUUID().toString();
+        db.update(
+                "INSERT INTO"
+                    + " charge_owner_coupon(coupon_no,station_id,owner_id,source_order,issued_by,request_id,name,amount,minimum_amount,issued_ms,expires_ms)"
+                    + " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                number,
+                station,
+                owners.get(0),
+                order,
+                actor,
+                body.requestId.toString(),
+                body.name.trim(),
+                body.amount,
+                body.minimumAmount,
+                now,
+                now + duration);
+        return db.queryForObject(
+                VIEW + "WHERE c.coupon_no=?", (rs, i) -> new Coupon(rs, now), number);
+    }
+
+    // Called after the order row has been locked, in the transaction that inserts its unique bill.
+    BigDecimal redeem(String order, BigDecimal gross, long now) {
+        if (gross.signum() == 0) return BigDecimal.ZERO;
+        List<Discount> candidates =
+                db.query(
+                        "SELECT c.id,c.amount FROM charge_owner_coupon c JOIN charge_order o ON"
+                            + " o.owner_id=c.owner_id AND o.station_id=c.station_id WHERE"
+                            + " o.order_no=? AND c.issued_ms<=o.ended_ms AND"
+                            + " o.ended_ms<c.expires_ms AND c.minimum_amount<=? AND c.used_order IS"
+                            + " NULL ORDER BY LEAST(c.amount,?) DESC,c.expires_ms,c.id LIMIT 1 FOR"
+                            + " UPDATE",
+                        (rs, i) -> new Discount(rs.getLong("id"), rs.getBigDecimal("amount")),
+                        order,
+                        gross,
+                        gross);
+        if (candidates.isEmpty()) return BigDecimal.ZERO;
+        int updated =
+                db.update(
+                        "UPDATE charge_owner_coupon SET used_order=?,used_ms=? WHERE id=? AND"
+                            + " used_order IS NULL",
+                        order,
+                        now,
+                        candidates.get(0).id);
+        if (updated != 1)
+            throw new org.springframework.dao.ConcurrencyFailureException("优惠券核销状态已改变");
+        return gross.min(candidates.get(0).amount);
+    }
+
+    private static class Discount {
+        final long id;
+        final BigDecimal amount;
+
+        Discount(long id, BigDecimal amount) {
+            this.id = id;
+            this.amount = amount;
+        }
+    }
+}

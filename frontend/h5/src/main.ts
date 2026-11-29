@@ -11,6 +11,7 @@ const router = createRouter({
       component: () => import("./OwnerOrders.vue"),
       props: true,
     },
+    { path: "/coupons", component: () => import("./OwnerCoupons.vue") },
     { path: "/account", component: () => import("./OwnerAccount.vue") },
     {
       path: "/scan/:token",

@@ -134,6 +134,10 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 缺少原会话读数时，设备心跳可收到 `QUERY_READING`。签名域为 `bill-reading`，包含独立 `commandId`、启动指令号、订单、会话、枪号、`readingAt` 及截止时间。设备通过心跳的 `billReading` 返回原标识和对应时刻的累计表底，无记录时读数为空。设备补读与人工依据均只用于同一订单。账单、分段明细及订单状态在同一事务保存。[V12 迁移](star-charge-server/src/main/resources/db/migration/V12__charging_bills.sql)
 
+## 站点充电优惠券
+
+运营商管理员向 `POST /api/v1/admin/stations/{stationId}/billing/{orderNo}/coupons` 提交 `requestId`、`name`、`amount`、`minimumAmount`、`validDays`。订单确定站点和领取人，重复相同请求返回原券。车主使用 `GET /api/v1/owners/coupons` 查看本人券，`usedOrder` 指向实际抵扣订单。按停充时刻检查有效期，券核销和唯一账单在同一事务提交。抵扣上限为本次账单金额，已生成的账单沿用原费用。[V13 迁移](star-charge-server/src/main/resources/db/migration/V13__station_charging_coupons.sql)
+
 ## 接口验收
 
 ```sh
@@ -159,7 +163,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V12 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V13 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

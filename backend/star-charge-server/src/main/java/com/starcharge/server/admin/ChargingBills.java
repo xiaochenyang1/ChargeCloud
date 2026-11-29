@@ -16,9 +16,15 @@ public class ChargingBills {
     private final AdminStationService stations;
     private final Clock clock;
     private final BillMeterQueries queries;
+    private final ChargingCoupons coupons;
 
     ChargingBills(
-            JdbcTemplate db, AdminStationService stations, Clock clock, BillMeterQueries queries) {
+            JdbcTemplate db,
+            AdminStationService stations,
+            Clock clock,
+            BillMeterQueries queries,
+            ChargingCoupons coupons) {
+        this.coupons = coupons;
         this.queries = queries;
         this.db = db;
         this.stations = stations;
@@ -50,17 +56,21 @@ public class ChargingBills {
                     order);
             return;
         }
-        BigDecimal payable = bill.electricity.add(bill.service);
+        long createdAt = clock.millis();
+        BigDecimal gross = bill.electricity.add(bill.service);
+        BigDecimal discount = coupons.redeem(order, gross, createdAt);
+        BigDecimal payable = gross.subtract(discount);
         db.update(
                 "INSERT INTO"
                     + " charge_bill(order_no,bill_no,created_ms,energy_kwh,electricity_fee,service_fee,parking_fee,discount_amount,payable)"
-                    + " VALUES(?,?,?,?,?,?,0,0,?)",
+                    + " VALUES(?,?,?,?,?,?,0,?,?)",
                 order,
                 UUID.randomUUID().toString(),
-                clock.millis(),
+                createdAt,
                 bill.energy,
                 bill.electricity,
                 bill.service,
+                discount,
                 payable);
         for (BillCalculation.Line line : bill.lines)
             db.update(
@@ -107,7 +117,7 @@ public class ChargingBills {
     }
 
     public static class Bill {
-        public String billNo;
+        public String billNo, couponName;
         public long createdAt;
         public BigDecimal energyKwh,
                 electricityFee,
@@ -119,6 +129,7 @@ public class ChargingBills {
 
         Bill(ResultSet rs) throws SQLException {
             billNo = rs.getString("bill_no");
+            couponName = rs.getString("coupon_name");
             createdAt = rs.getLong("created_ms");
             energyKwh = rs.getBigDecimal("energy_kwh");
             electricityFee = rs.getBigDecimal("electricity_fee");
@@ -209,7 +220,9 @@ public class ChargingBills {
         view.order = orders.get(0);
         List<Bill> bills =
                 db.query(
-                        "SELECT * FROM charge_bill WHERE order_no=?",
+                        "SELECT b.*,c.name AS coupon_name FROM charge_bill b LEFT JOIN"
+                            + " charge_owner_coupon c ON c.used_order=b.order_no WHERE"
+                            + " b.order_no=?",
                         (rs, i) -> new Bill(rs),
                         order);
         if (bills.isEmpty()) return view;

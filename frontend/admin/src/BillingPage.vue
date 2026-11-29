@@ -7,6 +7,7 @@ import {
   type BillingOrder,
   type BillReview,
 } from "../../shared/billing";
+import IssueCoupon from "./IssueCoupon.vue";
 import ChargeBill from "../../shared/ChargeBill.vue";
 const props = defineProps<{ stationId: string }>();
 const rows = ref<BillingOrder[]>([]),
@@ -170,6 +171,12 @@ const labels: Record<string, string> = {
         <h2>{{ view.detail.order.stationName }}</h2>
         <p>{{ view.detail.order.orderNo }}</p>
         <ChargeBill :detail="view.detail" />
+        <IssueCoupon
+          v-if="view.canReview"
+          :key="view.detail.order.orderNo"
+          :station-id="stationId"
+          :order-no="view.detail.order.orderNo"
+        />
         <form
           v-if="
             view.canReview &&
