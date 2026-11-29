@@ -134,7 +134,14 @@ onMounted(init);
         </div>
       </div>
       <div class="actions" v-if="access?.managedOperators.length">
-        <router-link v-for="operator in access.managedOperators" :key="operator.id" class="action" :to="`/operators/${operator.id}/finance`">{{operator.name}} · 每日资金对账</router-link>
+        <template v-for="operator in access.managedOperators" :key="operator.id">
+          <router-link class="action" :to="`/operators/${operator.id}/finance`">
+            {{ operator.name }} · 每日资金对账
+          </router-link>
+          <router-link class="action" :to="`/operators/${operator.id}/reports`">
+            {{ operator.name }} · 财务报表
+          </router-link>
+        </template>
       </div>
       <p role="status" class="notice" v-if="notice">{{ notice }}</p>
       <section class="panel">
@@ -158,6 +165,7 @@ onMounted(init);
             ><router-link class="action" :to="`/stations/${s.id}/billing`"
               >订单核账</router-link
             ><router-link class="action" :to="`/operators/${s.tenantId}/finance/${s.id}`">站点资金对账</router-link
+            ><router-link class="action" :to="`/operators/${s.tenantId}/reports/${s.id}`">站点财务报表</router-link
             ><template v-if="canEdit(s)"
               ><button @click="edit(s)">编辑</button
               ><button @click="manage(s)">分配站长</button

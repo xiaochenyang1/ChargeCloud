@@ -170,6 +170,7 @@ class AdminAccessTest {
         String finance = "/api/v1/admin/operators/{tenantId}/reconciliation/{day}";
         assertEquals("binary", paths.get(finance + "/statement").at("/post/requestBody/content/multipart~1form-data/schema/properties/file/format").asText());
         assertEquals("string", spec.at("/components/schemas/Totals/properties/net/type").asText());
+        assertTrue(spec.at("/components/schemas/CashFlow/nullable").asBoolean());
         assertTrue(paths.get("/api/v1/admin/me").at("/get/security/0").has("adminBearer"));
         assertFalse(paths.get(LOGIN).get("post").has("security"));
         assertFalse(paths.get("/api/v1/stations").get("get").has("security"));
@@ -188,6 +189,12 @@ class AdminAccessTest {
                 assertTrue(tags.isArray() && tags.size() > 0, operationId);
                 for (JsonNode tag : tags) {
                     assertTrue(tag.asText().matches(".*[\\p{IsHan}].*"), operationId);
+                }
+                if ("exportFinancialReport".equals(operationId)) {
+                    JsonNode binary = operation.at("/responses/200/content").path(com.starcharge.server.admin.FinancialReportController.XLSX).path("schema");
+                    assertEquals("string", binary.path("type").asText());
+                    assertEquals("binary", binary.path("format").asText());
+                    continue;
                 }
                 String responseType = "alipayNotification".equals(operationId) ? "text/plain" : "application/json";
                 assertTrue(operation.at("/responses/200/content").has(responseType),

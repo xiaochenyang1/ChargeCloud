@@ -202,9 +202,15 @@ public class DailyReconciliation {
         return revision + 1;
     }
 
-    private void requireReportAccess(long actor, long tenant) {
-        if (operators.access(actor).managedOperators.stream()
-                .noneMatch(o -> o.id.equals(String.valueOf(tenant)))) throw AdminProblem.notFound();
+    String reportScope(long actor, long tenant, Long station) {
+        if (station != null) {
+            AdminStation site = stations.detail(actor, station);
+            if (site == null || site.tenantId != tenant) throw AdminProblem.notFound();
+            return site.getName();
+        }
+        return operators.access(actor).managedOperators.stream()
+                .filter(o -> o.id.equals(String.valueOf(tenant)))
+                .findFirst().orElseThrow(AdminProblem::notFound).name;
     }
 
     private int revision(long tenant, Date day) {
@@ -225,14 +231,12 @@ public class DailyReconciliation {
             boolean differencesOnly,
             int page,
             int size) {
-        if (station != null) {
-            AdminStation site = stations.detail(actor, station);
-            if (site == null || site.tenantId != tenant) throw AdminProblem.notFound();
-        } else requireReportAccess(actor, tenant);
+        reportScope(actor, tenant, station);
+        LedgerDay ledger = ledgerDays(tenant, day, day, station).get(day);
         Report report = new Report();
-        report.revision = revision(tenant, Date.valueOf(day));
+        report.revision = ledger.revision;
         int offset = (page - 1) * size;
-        for (Entry row : rows(tenant, day, station, report.revision).values()) {
+        for (Entry row : ledger.rows.values()) {
             report.local.add(row.kind, row.localAmount);
             if (row.successful()) report.channel.add(row.kind, row.channelAmount);
             boolean different = "DIFFERENCE".equals(row.result);
@@ -246,11 +250,25 @@ public class DailyReconciliation {
         return report;
     }
 
-    private Map<String, Entry> rows(long tenant, LocalDate day, Long station, int revision) {
-        long start = day.atStartOfDay(AlipayStatementCsv.ZONE).toInstant().toEpochMilli();
-        long end = day.plusDays(1).atStartOfDay(AlipayStatementCsv.ZONE).toInstant().toEpochMilli();
-        Date date = Date.valueOf(day);
-        Map<String, Entry> rows = new TreeMap<>();
+    static class LedgerDay {
+        int revision;
+        final Map<String, Entry> rows = new TreeMap<>();
+        final Map<String, String> notes = new HashMap<>();
+    }
+
+    private static long midnight(LocalDate day) {
+        return day.atStartOfDay(AlipayStatementCsv.ZONE).toInstant().toEpochMilli();
+    }
+
+    Map<LocalDate, LedgerDay> ledgerDays(long tenant, LocalDate first, LocalDate last, Long station) {
+        long start = midnight(first), end = midnight(last.plusDays(1));
+        Date from = Date.valueOf(first), through = Date.valueOf(last);
+        Map<LocalDate, LedgerDay> days = new LinkedHashMap<>();
+        for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+            days.put(day, new LedgerDay());
+        }
+        db.query("SELECT bill_day,revision FROM finance_statement WHERE tenant_id=? AND bill_day BETWEEN ? AND ?",
+                rs -> { days.get(rs.getDate(1).toLocalDate()).revision = rs.getInt(2); }, tenant, from, through);
         for (boolean refund : Arrays.asList(false, true)) {
             String kind = refund ? "REFUND" : "PAYMENT",
                     table = refund ? "refund_record" : "payment_record",
@@ -258,17 +276,17 @@ public class DailyReconciliation {
             String sql =
                     "SELECT "
                             + number
-                            + " AS entry_no,l.*,o.order_no AS original_order,o.station_id FROM "
+                            + " AS entry_no,l.*,c.bill_day,o.order_no AS original_order,o.station_id FROM "
                             + table
                             + " l JOIN payment_order p ON p.payment_no=l.payment_no AND"
                             + " p.tenant_id=l.tenant_id JOIN charge_order o ON"
                             + " o.order_no=p.order_no LEFT JOIN finance_statement_line c ON"
                             + " c.entry_kind=? AND c.entry_no="
                             + number
-                            + " AND c.tenant_id=l.tenant_id WHERE l.tenant_id=? AND (c.bill_day=?"
+                            + " AND c.tenant_id=l.tenant_id WHERE l.tenant_id=? AND (c.bill_day BETWEEN ? AND ?"
                             + " OR (c.bill_day IS NULL AND COALESCE(l.channel_ms,l.recorded_ms)>=?"
                             + " AND COALESCE(l.channel_ms,l.recorded_ms)<?))";
-            List<Object> args = new ArrayList<>(Arrays.asList(kind, tenant, date, start, end));
+            List<Object> args = new ArrayList<>(Arrays.asList(kind, tenant, from, through, start, end));
             if (station != null) {
                 sql += " AND o.station_id=?";
                 args.add(station);
@@ -286,7 +304,12 @@ public class DailyReconciliation {
                         e.localAmount = rs.getBigDecimal("amount");
                         e.recordedAt = rs.getLong("recorded_ms");
                         e.verifiedAt = (Long) rs.getObject("channel_ms");
-                        rows.put(kind + ":" + e.number, e);
+                        Date billDay = rs.getDate("bill_day");
+                        LocalDate day = billDay == null
+                                ? Instant.ofEpochMilli(e.verifiedAt == null ? e.recordedAt : e.verifiedAt)
+                                        .atZone(AlipayStatementCsv.ZONE).toLocalDate()
+                                : billDay.toLocalDate();
+                        days.get(day).rows.put(kind + ":" + e.number, e);
                     },
                     args.toArray());
         }
@@ -303,8 +326,8 @@ public class DailyReconciliation {
                     " LEFT JOIN charge_order pay_site ON pay_site.order_no=p.order_no LEFT JOIN"
                         + " charge_order trade_site ON trade_site.order_no=paid.order_no";
         }
-        channelSql += " WHERE c.tenant_id=? AND c.bill_day=?";
-        List<Object> args = new ArrayList<>(Arrays.asList(tenant, date));
+        channelSql += " WHERE c.tenant_id=? AND c.bill_day BETWEEN ? AND ?";
+        List<Object> args = new ArrayList<>(Arrays.asList(tenant, from, through));
         if (station != null) {
             // Conflicting station references require an operator to investigate the full evidence.
             channelSql +=
@@ -317,7 +340,8 @@ public class DailyReconciliation {
                 channelSql,
                 rs -> {
                     String kind = rs.getString("entry_kind"), number = rs.getString("entry_no");
-                    Entry e = rows.computeIfAbsent(kind + ":" + number, k -> new Entry());
+                    LedgerDay ledger = days.get(rs.getDate("bill_day").toLocalDate());
+                    Entry e = ledger.rows.computeIfAbsent(kind + ":" + number, k -> new Entry());
                     e.kind = kind;
                     e.number = number;
                     e.stationId = rs.getString("station_id");
@@ -329,23 +353,20 @@ public class DailyReconciliation {
                     e.completedAt = rs.getLong("completed_ms");
                 },
                 args.toArray());
-        Map<String, String> notes = new HashMap<>();
-        db.query(
-                "SELECT evidence_hash,note FROM finance_difference_review WHERE tenant_id=? AND"
-                        + " bill_day=?",
-                rs -> {
-                    notes.put(rs.getString(1), rs.getString(2));
-                },
-                tenant,
-                date);
-        for (Entry e : rows.values()) {
-            e.compare(revision, start, end);
-            if ("DIFFERENCE".equals(e.result)) {
-                e.evidenceHash = hash(encode(e).getBytes(StandardCharsets.UTF_8));
-                e.reviewNote = notes.get(e.evidenceHash);
+        db.query("SELECT bill_day,evidence_hash,note FROM finance_difference_review WHERE tenant_id=? AND bill_day BETWEEN ? AND ?",
+                rs -> { days.get(rs.getDate(1).toLocalDate()).notes.put(rs.getString(2), rs.getString(3)); },
+                tenant, from, through);
+        days.forEach((day, ledger) -> {
+            long dayStart = midnight(day), dayEnd = midnight(day.plusDays(1));
+            for (Entry e : ledger.rows.values()) {
+                e.compare(ledger.revision, dayStart, dayEnd);
+                if ("DIFFERENCE".equals(e.result)) {
+                    e.evidenceHash = hash(encode(e).getBytes(StandardCharsets.UTF_8));
+                    e.reviewNote = ledger.notes.get(e.evidenceHash);
+                }
             }
-        }
-        return rows;
+        });
+        return days;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -354,7 +375,7 @@ public class DailyReconciliation {
         operators.requireOperator(actor, tenant);
         Date date = Date.valueOf(day);
         Entry e =
-                rows(tenant, day, null, revision(tenant, date))
+                ledgerDays(tenant, day, day, null).get(day).rows
                         .get(decision.kind + ":" + decision.number);
         if (e == null || !decision.evidenceHash.equals(e.evidenceHash)) throw changed();
         String note = decision.note.trim();
@@ -377,7 +398,7 @@ public class DailyReconciliation {
 
     @Transactional(readOnly = true)
     public List<ReviewRecord> history(long actor, long tenant, LocalDate day, int page, int size) {
-        requireReportAccess(actor, tenant);
+        reportScope(actor, tenant, null);
         return db.query(
                 "SELECT r.*,a.username FROM finance_difference_review r JOIN sys_admin a ON"
                         + " a.id=r.actor_id WHERE tenant_id=? AND bill_day=? ORDER BY reviewed_ms"

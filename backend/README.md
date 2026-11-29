@@ -167,6 +167,18 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 `finance_statement` 以运营商和交易日标识账单，保存当前版本和文件 SHA-256。`finance_statement_line` 保存逐笔金融字段，`finance_difference_review` 保存处理快照。导入按运营商加锁，替换、归属校验和导入审计在同一事务内完成。只有本地入账时间的历史流水初期按入账日展示，导入对应单号后归入渠道账单日。新流水若取得签名渠道确认时间，则优先按该时间匹配未导入的流水。对账保留原支付、退款金额和状态。[V16 迁移](star-charge-server/src/main/resources/db/migration/V16__daily_reconciliation.sql) · [后台使用步骤](../README.md#运营商每日资金对账)
 
+## 财务日报、月报与 Excel 导出
+
+三个 GET 接口共用 `/api/v1/admin/operators/{tenantId}/financial-reports`。运营商管理员可以查询全运营商或指定站点，站长必须传获授权的 `stationId`。未登录返回 401，超出授权范围返回 404，无效交易日或月份返回 400。
+
+| 相对路径 | 返回内容 |
+| --- | --- |
+| `/daily/{day}` | `day` 形如 `2026-11-10`。返回充电收退款笔数、金额、净收款、渠道账单版本及差异笔数。 |
+| `/monthly/{month}` | `month` 形如 `2026-11`。`days` 含北京时间自然月所有日期，`total` 为同期合计。`coveredDays` 表示已导入账单的天数。 |
+| `/export/{period}` | 期间接受上述日期或月份，返回 `.xlsx`，包含报表汇总和每日明细。`sys_operation_log` 记录 `FINANCE_REPORT_EXPORT`、操作人、运营商、站点和期间。 |
+
+查询与导出复用 V16 的流水归属、差异证据和权限规则。每次请求在同一个可重复读事务里统计。`local` 始终汇总本地实际收退款，`channel` 只含已导入账单的成功流水。未导入的单日或全月没有任何账单时 `channel` 为空，已导入的空账单则有明确的零金额。跨站归属冲突与无法归属站点的渠道流水由运营商核查。API 金额以两位小数字符串返回，Excel 常规金额按数值写入，超过 15 位精度的金额按文本保留到分。无 SQL 变更。[后台使用步骤](../README.md#查看财务日报月报和导出-excel)
+
 ## 接口验收
 
 ```sh

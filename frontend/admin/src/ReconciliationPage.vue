@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { api, errorText } from "../../shared/api";
 interface Entry {
   kind: string;
@@ -48,6 +49,10 @@ const day = ref(
     Date.now() - 86400000,
   ),
 );
+const route = useRoute();
+watch(() => route.query.day, (value) => {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) day.value = value;
+}, {immediate: true});
 const path = computed(
   () => `/admin/operators/${props.tenantId}/reconciliation/${day.value}`,
 );

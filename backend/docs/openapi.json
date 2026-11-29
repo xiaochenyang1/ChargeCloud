@@ -9,6 +9,300 @@
     "description" : "Generated server url"
   } ],
   "paths" : {
+    "/api/v1/admin/operators/{tenantId}/financial-reports/monthly/{month}" : {
+      "get" : {
+        "tags" : [ "财务报表" ],
+        "summary" : "查询财务月报",
+        "description" : "按北京时间自然月逐日汇总。本地流水覆盖整月，渠道仅合计已导入日，coveredDays 为已导入天数。站长须指定获授权的站点 ID。",
+        "operationId" : "monthlyFinancialReport",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "month",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[1-9][0-9]{3}-[0-9]{2}",
+            "type" : "string"
+          }
+        }, {
+          "name" : "stationId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "日期、月份或站点参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商或站点不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "财务报表",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseFinancialReport"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/operators/{tenantId}/financial-reports/export/{period}" : {
+      "get" : {
+        "tags" : [ "财务报表" ],
+        "summary" : "导出财务报表 Excel",
+        "description" : "period 填 YYYY-MM-DD 或 YYYY-MM。沿用对应查询的运营商与站点权限，生成汇总和每日明细两张工作表，并记录导出操作。",
+        "operationId" : "exportFinancialReport",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "period",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "stationId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "日期、月份或站点参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Excel 财务报表",
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商或站点不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/operators/{tenantId}/financial-reports/daily/{day}" : {
+      "get" : {
+        "tags" : [ "财务报表" ],
+        "summary" : "查询财务日报",
+        "description" : "按北京时间交易日统计充电支付与退款，含笔数、金额和对账差异。站长须指定获授权的站点 ID。",
+        "operationId" : "dailyFinancialReport",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "day",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}",
+            "type" : "string"
+          }
+        }, {
+          "name" : "stationId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "日期、月份或站点参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商或站点不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "财务报表",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseFinancialReport"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/price-rules/{ruleId}" : {
       "get" : {
         "tags" : [ "站点计费" ],
@@ -4352,6 +4646,128 @@
   },
   "components" : {
     "schemas" : {
+      "ApiResponseFinancialReport" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/FinancialReport"
+          }
+        }
+      },
+      "FinancialReport" : {
+        "type" : "object",
+        "properties" : {
+          "period" : {
+            "type" : "string"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "stationId" : {
+            "type" : "string"
+          },
+          "scopeName" : {
+            "type" : "string"
+          },
+          "coveredDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/FinancialFigures"
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FinancialDay"
+            }
+          }
+        }
+      },
+      "FinancialDay" : {
+        "type" : "object",
+        "properties" : {
+          "local" : {
+            "$ref" : "#/components/schemas/CashFlow"
+          },
+          "channel" : {
+            "$ref" : "#/components/schemas/CashFlow"
+          },
+          "differences" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "openDifferences" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "day" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "revision" : {
+            "type" : "integer",
+            "description" : "渠道日账单版本，0 表示未导入",
+            "format" : "int32"
+          }
+        }
+      },
+      "CashFlow" : {
+        "type" : "object",
+        "properties" : {
+          "paid" : {
+            "type" : "string",
+            "description" : "人民币元，两位小数",
+            "example" : "5.46"
+          },
+          "refunded" : {
+            "type" : "string",
+            "description" : "人民币元，两位小数",
+            "example" : "5.46"
+          },
+          "payments" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "net" : {
+            "type" : "string",
+            "description" : "人民币元，两位小数",
+            "example" : "5.46"
+          }
+        },
+        "description" : "收退款笔数和金额。没有已导入账单时，渠道流水返回 null。",
+        "nullable" : true
+      },
+      "FinancialFigures" : {
+        "type" : "object",
+        "properties" : {
+          "local" : {
+            "$ref" : "#/components/schemas/CashFlow"
+          },
+          "channel" : {
+            "$ref" : "#/components/schemas/CashFlow"
+          },
+          "differences" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "openDifferences" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "description" : "local 为本地流水。channel 为已导入账单的成功流水，完全未导入时为空。差异笔数仅统计已导入日。"
+      },
       "ApiResponseVoid" : {
         "type" : "object",
         "properties" : {
