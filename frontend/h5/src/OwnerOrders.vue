@@ -118,11 +118,16 @@ watch(
           "CHARGING",
           "STOPPING",
           "AWAITING_REVIEW",
+          "PENDING_PAYMENT",
         ].includes(order.value.state)
       )
         timer = window.setTimeout(
           load,
-          order.value?.state === "AWAITING_REVIEW" ? 6000 : 2500,
+          order.value?.state === "PENDING_PAYMENT"
+            ? 10000
+            : order.value?.state === "AWAITING_REVIEW"
+              ? 6000
+              : 2500,
         );
     }
     void load();
@@ -151,7 +156,15 @@ function refresh() {
     }}</router-link>
     <h1>{{ orderNo ? "充电订单详情" : "我的充电订单" }}</h1>
     <p v-if="!signedIn">
-      <router-link :to="{ path: '/account', query: { orders: '1' } }"
+      <router-link
+        :to="{
+          path: '/account',
+          query: {
+            orders: '1',
+            orderNo,
+            paymentReturn: $route.query.paymentReturn,
+          },
+        }"
         >登录车主账户查看订单</router-link
       >
     </p>
@@ -212,6 +225,7 @@ function refresh() {
           v-if="order.endedAt != null"
           :order-no="order.orderNo"
           :state="order.state"
+          @paid="refresh"
           @unauthorized="sessionExpired"
         />
         <LiveMeter

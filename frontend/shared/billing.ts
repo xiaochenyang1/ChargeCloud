@@ -13,6 +13,9 @@ export interface BillLine {
 export interface Bill {
   billNo: string;
   couponName: string | null;
+  paymentNo: string | null;
+  tradeNo: string | null;
+  recordedAt: number | null;
   createdAt: number;
   energyKwh: number;
   electricityFee: number;

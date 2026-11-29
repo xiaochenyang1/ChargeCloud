@@ -138,6 +138,14 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 运营商管理员向 `POST /api/v1/admin/stations/{stationId}/billing/{orderNo}/coupons` 提交 `requestId`、`name`、`amount`、`minimumAmount`、`validDays`。订单确定站点和领取人，重复相同请求返回原券。车主使用 `GET /api/v1/owners/coupons` 查看本人券，`usedOrder` 指向实际抵扣订单。按停充时刻检查有效期，券核销和唯一账单在同一事务提交。抵扣上限为本次账单金额，已生成的账单沿用原费用。[V13 迁移](star-charge-server/src/main/resources/db/migration/V13__station_charging_coupons.sql)
 
+## 充电账单支付宝沙箱支付
+
+车主以 Bearer 身份调用 `POST /api/v1/owners/orders/{orderNo}/payment` 获取已签名的手机网站收银台地址。服务读取已结算账单的应付金额，待付期间复用商户支付单号。`POST /api/v1/owners/orders/{orderNo}/payment/query` 返回 `NOT_STARTED`、`PENDING`、`CLOSED` 或 `PAID`。当前统一使用一个沙箱商户收款，支付单与流水保留原充电订单的运营商归属。[IDEA 沙箱配置与操作](../README.md#在-idea-配置支付宝沙箱支付)
+
+`POST /api/v1/payments/alipay/notify` 接收支付宝 `application/x-www-form-urlencoded` 原始通知。RSA2 验签通过后核对 AppID、卖家 PID、商户单号、支付宝交易号和金额。成功通知或官方 SDK 验签成功的查单结果，均在同一事务内完成充电订单并登记唯一流水。回调成功返回纯文本 `success`，校验失败返回 `failure`。
+
+收银台有效期为 15 分钟。到期后先查单，已成功的交易补记入账，等待买家支付的交易向渠道关单。确认关闭后可发起新的支付单。渠道查无交易时，再次付款沿用原商户单号。查单或关单结果不确定时保留原单待核对。支付记录可从车主账单和获授权站点的账单详情读取。[V14 迁移](star-charge-server/src/main/resources/db/migration/V14__alipay_charging_payments.sql)
+
 ## 接口验收
 
 ```sh
@@ -163,7 +171,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V13 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V14 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

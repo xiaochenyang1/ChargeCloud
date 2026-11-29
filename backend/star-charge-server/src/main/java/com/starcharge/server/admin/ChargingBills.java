@@ -117,7 +117,8 @@ public class ChargingBills {
     }
 
     public static class Bill {
-        public String billNo, couponName;
+        public String billNo, couponName, paymentNo, tradeNo;
+        public Long recordedAt;
         public long createdAt;
         public BigDecimal energyKwh,
                 electricityFee,
@@ -130,6 +131,9 @@ public class ChargingBills {
         Bill(ResultSet rs) throws SQLException {
             billNo = rs.getString("bill_no");
             couponName = rs.getString("coupon_name");
+            paymentNo = rs.getString("payment_no");
+            tradeNo = rs.getString("trade_no");
+            recordedAt = rs.getObject("recorded_ms", Long.class);
             createdAt = rs.getLong("created_ms");
             energyKwh = rs.getBigDecimal("energy_kwh");
             electricityFee = rs.getBigDecimal("electricity_fee");
@@ -220,7 +224,7 @@ public class ChargingBills {
         view.order = orders.get(0);
         List<Bill> bills =
                 db.query(
-                        "SELECT b.*,c.name AS coupon_name FROM charge_bill b LEFT JOIN"
+                        "SELECT b.*,c.name AS coupon_name,p.payment_no,p.trade_no,p.recorded_ms FROM charge_bill b LEFT JOIN payment_record p ON p.order_no=b.order_no LEFT JOIN"
                             + " charge_owner_coupon c ON c.used_order=b.order_no WHERE"
                             + " b.order_no=?",
                         (rs, i) -> new Bill(rs),

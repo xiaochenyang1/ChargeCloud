@@ -186,7 +186,8 @@ class AdminAccessTest {
                 for (JsonNode tag : tags) {
                     assertTrue(tag.asText().matches(".*[\\p{IsHan}].*"), operationId);
                 }
-                assertTrue(operation.at("/responses/200/content").has("application/json"),
+                String responseType = "alipayNotification".equals(operationId) ? "text/plain" : "application/json";
+                assertTrue(operation.at("/responses/200/content").has(responseType),
                         operation.path("operationId").asText());
             }
         }

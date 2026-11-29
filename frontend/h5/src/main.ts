@@ -2,6 +2,17 @@ import { createApp } from "vue";
 import { createRouter, createWebHashHistory, RouterView } from "vue-router";
 import Directory from "./Directory.vue";
 import "../../shared/theme.css";
+const returnedOrder = new URLSearchParams(window.location.search).get("order");
+if (
+  returnedOrder &&
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(returnedOrder)
+) {
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}#/orders/${returnedOrder}?paymentReturn=1`,
+  );
+}
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [

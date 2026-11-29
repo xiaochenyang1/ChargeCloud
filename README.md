@@ -1,12 +1,12 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量和车主主动停充。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、充电券及支付宝沙箱支付接入。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已升级到 V11 的本机库会依次执行 V12、V13，自动创建充电账单、分段明细、复核依据、设备补读和车主优惠券表。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已升级到 V13 的本机库会执行 V14，自动创建 `payment_order` 支付单和 `payment_record` 入账流水表。较早版本会先补齐中间迁移。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
 4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `13` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
@@ -28,6 +28,7 @@ ORDER BY installed_rank;
 | [V11 车主停充](backend/star-charge-server/src/main/resources/db/migration/V11__charging_order_stop.sql) | 新增 `charge_stop_command` 和 `charge_stop_receipt`，每笔订单保留一条停充指令及收到的设备证据。 |
 | [V12 分段账单](backend/star-charge-server/src/main/resources/db/migration/V12__charging_bills.sql) | 保存每笔订单的唯一账单、分段金额、设备补读和人工复核依据。 |
 | [V13 站点充电券](backend/star-charge-server/src/main/resources/db/migration/V13__station_charging_coupons.sql) | 创建 `charge_owner_coupon`，按车主和站点保存优惠券、有效期及核销订单。 |
+| [V14 充电账单支付](backend/star-charge-server/src/main/resources/db/migration/V14__alipay_charging_payments.sql) | 创建支付单、唯一支付流水及运营商关联约束。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -156,8 +157,23 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 结算时以实际停充时刻判断券是否有效，在满足门槛的本站券中自动选一张实际抵扣最多的券。抵扣相同时优先到期早的券。账单显示券名、实际抵扣及应付金额，抵扣后应付为零直接完成订单。
 
+## 在 IDEA 配置支付宝沙箱支付
+
+在支付宝开放平台的沙箱应用中启用手机网站支付，配置 RSA2 应用公钥。打开 IDEA 的「运行 → 编辑配置 → ServerApplication → 环境变量」，将下列值填写在本机运行配置中。应用私钥保存在本机。[支付宝开放平台沙箱](https://open.alipay.com/develop/sandbox/app)
+
+| 环境变量 | 填写内容 |
+| --- | --- |
+| `ALIPAY_APP_ID` | 沙箱应用的 AppID。 |
+| `ALIPAY_SELLER_ID` | 同一应用收款商户的 PID。 |
+| `ALIPAY_PRIVATE_KEY` | 与已上传应用公钥配对的应用私钥，使用 PKCS#8，填写去掉 PEM 首尾行及换行的 Base64 内容。 |
+| `ALIPAY_PUBLIC_KEY` | 沙箱平台提供的**支付宝公钥**，填写 Base64 内容，用来验证支付宝签名。 |
+| `ALIPAY_NOTIFY_URL` | 支付宝可从公网访问的 HTTPS 完整回调地址，路径为 `/api/v1/payments/alipay/notify`。 |
+| `ALIPAY_H5_URL` | 买家浏览器可访问的车主 H5 首页完整地址，使用付款前登录的同一站点，填到首页路径为止。服务会自动添加原订单参数。 |
+
+重启 `ServerApplication`，在 H5 的「我的充电订单」打开待支付账单，点击「支付宝沙箱付款」，使用沙箱买家完成付款。回到订单页可点「查询支付结果」。入账后，车主订单和后台对应站点的「订单核账」都能看到商户支付单号、支付宝交易号和入账时间。未填写支付配置时，其他模块可正常使用，发起付款会提示收款配置尚未就绪。
+
 ## 在已有 Apifox 项目更新接口
 
-打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 47 个 HTTP 接口、15 个中文分组。本次新增「充电账单与核账」和「站点充电优惠券」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
+打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 50 个 HTTP 接口、16 个中文分组。本次新增「充电账单支付」分组下的发起付款、查询结果和异步通知接口。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
 
 仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 const modes = {
@@ -18,12 +18,19 @@ const error = ref(""),
   restoring = ref(false);
 import { ownerTokenKey as key } from "./orders";
 const account = ref<{ id: string; maskedPhone: string } | null>(null);
-const route = useRoute();
+const route = useRoute(),
+  router = useRouter();
+const returnOrder = computed(() =>
+  typeof route.query.orderNo === "string" &&
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(route.query.orderNo)
+    ? `/orders/${route.query.orderNo}${route.query.paymentReturn === "1" ? "?paymentReturn=1" : ""}`
+    : "",
+);
 const back = computed(() =>
   typeof route.query.gun === "string"
     ? `/scan/${encodeURIComponent(route.query.gun)}`
     : route.query.orders === "1"
-      ? "/orders"
+      ? returnOrder.value || "/orders"
       : "/",
 );
 const waitUntil = ref<Record<string, number>>({}),
@@ -117,6 +124,8 @@ async function submit() {
     password.value = "";
     code.value = "";
     await restore();
+    if (account.value && returnOrder.value)
+      await router.replace(returnOrder.value);
   } catch (e) {
     error.value = errorText(e);
   } finally {
@@ -129,7 +138,7 @@ async function submit() {
     <router-link :to="back">{{
       back === "/"
         ? "返回站点目录"
-        : back === "/orders"
+        : back.startsWith("/orders")
           ? "返回我的订单"
           : "返回充电枪"
     }}</router-link>

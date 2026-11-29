@@ -872,6 +872,66 @@
         } ]
       }
     },
+    "/api/v1/payments/alipay/notify" : {
+      "post" : {
+        "tags" : [ "充电账单支付" ],
+        "summary" : "接收支付宝异步支付通知",
+        "description" : "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。处理或幂等重放成功返回纯文本 success。",
+        "operationId" : "alipayNotification",
+        "requestBody" : {
+          "content" : {
+            "application/x-www-form-urlencoded" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlipayNotifyForm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/owners/registration" : {
       "post" : {
         "tags" : [ "车主账户" ],
@@ -1136,6 +1196,128 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/orders/{orderNo}/payment" : {
+      "post" : {
+        "tags" : [ "充电账单支付" ],
+        "summary" : "发起支付宝沙箱付款",
+        "description" : "按本人账单应付金额创建或复用支付单。待付款时返回有时效的沙箱收银台地址。",
+        "operationId" : "checkout",
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePaymentResult"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/orders/{orderNo}/payment/query" : {
+      "post" : {
+        "tags" : [ "充电账单支付" ],
+        "summary" : "核对我的支付结果",
+        "description" : "待付款时向渠道查单，核验成功后入账。尚未发起返回 NOT_STARTED。",
+        "operationId" : "queryPayment",
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePaymentResult"
                 }
               }
             }
@@ -3755,6 +3937,45 @@
           }
         }
       },
+      "AlipayNotifyForm" : {
+        "required" : [ "app_id", "out_trade_no", "seller_id", "sign", "sign_type", "total_amount", "trade_no", "trade_status" ],
+        "type" : "object",
+        "properties" : {
+          "app_id" : {
+            "type" : "string",
+            "description" : "沙箱应用 ID"
+          },
+          "seller_id" : {
+            "type" : "string",
+            "description" : "收款商户 PID"
+          },
+          "out_trade_no" : {
+            "type" : "string",
+            "description" : "商户支付单号"
+          },
+          "trade_no" : {
+            "type" : "string",
+            "description" : "支付宝交易号"
+          },
+          "trade_status" : {
+            "type" : "string",
+            "description" : "交易状态"
+          },
+          "total_amount" : {
+            "type" : "string",
+            "description" : "交易总金额（元）"
+          },
+          "sign_type" : {
+            "type" : "string",
+            "example" : "RSA2"
+          },
+          "sign" : {
+            "type" : "string",
+            "description" : "支付宝签名"
+          }
+        },
+        "description" : "支付宝签名表单，其他渠道字段也参与验签"
+      },
       "Registration" : {
         "required" : [ "code", "password", "phone" ],
         "type" : "object",
@@ -3917,6 +4138,45 @@
           },
           "stopAcknowledged" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "ApiResponsePaymentResult" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PaymentResult"
+          }
+        }
+      },
+      "PaymentResult" : {
+        "type" : "object",
+        "properties" : {
+          "paymentNo" : {
+            "type" : "string",
+            "description" : "商户支付单号"
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "支付状态",
+            "enum" : [ "NOT_STARTED", "PENDING", "PAID", "CLOSED" ]
+          },
+          "checkoutUrl" : {
+            "type" : "string",
+            "description" : "发起付款时返回的已签名沙箱收银台地址"
+          },
+          "amount" : {
+            "type" : "number"
+          },
+          "expiresAt" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
@@ -4296,6 +4556,16 @@
           },
           "couponName" : {
             "type" : "string"
+          },
+          "paymentNo" : {
+            "type" : "string"
+          },
+          "tradeNo" : {
+            "type" : "string"
+          },
+          "recordedAt" : {
+            "type" : "integer",
+            "format" : "int64"
           },
           "createdAt" : {
             "type" : "integer",

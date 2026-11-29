@@ -32,6 +32,14 @@ const when = (time: number) =>
         <dd>¥{{ detail.bill.discountAmount.toFixed(2) }}</dd>
         <dt>账单号</dt>
         <dd>{{ detail.bill.billNo }}</dd>
+        <template v-if="detail.bill.paymentNo">
+          <dt>支付宝交易号</dt>
+          <dd>{{ detail.bill.tradeNo }}</dd>
+          <dt>商户支付单号</dt>
+          <dd>{{ detail.bill.paymentNo }}</dd>
+          <dt>入账时间</dt>
+          <dd>{{ when(detail.bill.recordedAt!) }}</dd>
+        </template>
       </dl>
       <details>
         <summary>分段计费明细（{{ detail.bill.lines.length }} 段）</summary>

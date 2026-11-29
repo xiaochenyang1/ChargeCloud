@@ -2,11 +2,12 @@
 import { ref, watch } from "vue";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
+import OwnerPayment from "./OwnerPayment.vue";
 import ChargeBill from "../../shared/ChargeBill.vue";
 import type { BillDetail } from "../../shared/billing";
 import { ownerHeaders } from "./orders";
 const props = defineProps<{ orderNo: string; state: string }>();
-const emit = defineEmits<{ (event: "unauthorized"): void }>();
+const emit = defineEmits<{ (event: "unauthorized" | "paid"): void }>();
 const detail = ref<BillDetail | null>(null),
   error = ref(""),
   retry = ref(0);
@@ -45,6 +46,14 @@ watch(
 </script>
 <template>
   <ChargeBill v-if="detail" :detail="detail" />
+  <OwnerPayment
+    v-if="detail?.bill && detail.order.state === 'PENDING_PAYMENT'"
+    :key="orderNo"
+    :order-no="orderNo"
+    :amount="detail.bill.payable"
+    @unauthorized="emit('unauthorized')"
+    @paid="emit('paid')"
+  />
   <p v-if="error" role="alert">
     {{ error }} <button @click="retry++">重新查询账单</button>
   </p>
