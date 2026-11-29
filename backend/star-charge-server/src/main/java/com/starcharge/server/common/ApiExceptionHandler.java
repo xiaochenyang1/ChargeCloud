@@ -1,5 +1,8 @@
 package com.starcharge.server.common;
 
+import com.starcharge.server.admin.AdminProblem;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.ResponseEntity;
 import javax.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +24,17 @@ public class ApiExceptionHandler {
             MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
     public ApiResponse<Void> invalidParameter() {
         return ApiResponse.error("INVALID_PARAMETER", "请求参数格式或取值范围有误");
+    }
+
+    @ExceptionHandler(AdminProblem.class)
+    public ResponseEntity<ApiResponse<Void>> adminProblem(AdminProblem problem) {
+        return ResponseEntity.status(problem.status).body(ApiResponse.error(problem.code, problem.getMessage()));
+    }
+
+    @ResponseStatus(HttpStatus.CONFLICT)
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ApiResponse<Void> duplicate() {
+        return ApiResponse.error("ALREADY_EXISTS", "账号或编号已被使用");
     }
 
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)

@@ -166,7 +166,8 @@ class AdminAccessTest {
         assertTrue(spec.path("openapi").asText().startsWith("3."));
         assertEquals("bearer", spec.at("/components/securitySchemes/adminBearer/scheme").asText());
         JsonNode paths = spec.get("paths");
-        assertEquals(5, paths.size());
+        assertTrue(paths.has("/api/v1/admin/operators"));
+        assertTrue(paths.get("/api/v1/admin/me").at("/get/security/0").has("adminBearer"));
         assertFalse(paths.get(LOGIN).get("post").has("security"));
         assertFalse(paths.get("/api/v1/stations").get("get").has("security"));
         assertFalse(spec.has("security"));

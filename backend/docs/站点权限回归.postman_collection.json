@@ -1,0 +1,305 @@
+{
+  "info": {
+    "name": "星能充 · 示例库站点权限验收",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "登录 demo_admin_a",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/admin/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"username\": \"demo_admin_a\", \"password\": \"DemoA-Local-2026\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.environment.set('a', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "登录 demo_admin_b",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/admin/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"username\": \"demo_admin_b\", \"password\": \"DemoB-Local-2026\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.environment.set('b', pm.response.json().data.accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "匿名访问后台",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/admin/stations",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "甲的两个站点",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/admin/stations",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{a}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const rows = pm.response.json().data.items;",
+              "pm.test('甲的站点', () => pm.expect(rows).to.have.length(2));",
+              "pm.environment.set('draft', rows.find(s => s.stationCode === 'DRAFT').id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "乙的一个站点",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/admin/stations",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{b}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const rows = pm.response.json().data.items;",
+              "pm.test('乙的站点', () => pm.expect(rows).to.have.length(1));",
+              "pm.environment.set('foreign', rows[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "跨租户读取",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/admin/stations/{{foreign}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{a}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "跨租户发布",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/v1/admin/stations/{{foreign}}/publication",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{a}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"published\": true}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "发布草稿",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/v1/admin/stations/{{draft}}/publication",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{a}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"published\": true}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "检查公开目录",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/stations",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test('公开站点数量', () => pm.expect(pm.response.json().data.items).to.have.length(3));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "撤回草稿",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/v1/admin/stations/{{draft}}/publication",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{a}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"published\": false}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "检查公开目录",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/stations",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test('公开站点数量', () => pm.expect(pm.response.json().data.items).to.have.length(2));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
