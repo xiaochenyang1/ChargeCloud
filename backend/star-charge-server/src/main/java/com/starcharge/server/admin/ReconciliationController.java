@@ -35,7 +35,8 @@ public class ReconciliationController {
     @GetMapping
     @Operation(
             summary = "查询每日资金对账",
-            description = "北京时间交易日。运营商查看全量，站长须传获授权的站点 ID。汇总覆盖全日，明细可仅看差异并分页。金额以元为单位。")
+            description =
+                    "北京时间交易日。运营商可对账充电收退款和会员实付，会员流水可回查购买快照，站点仅含本站充电流水。汇总覆盖全日，明细可仅看差异并分页。金额以元为单位。")
     public ApiResponse<DailyReconciliation.Report> dailyReconciliation(
             @Parameter(hidden = true) Authentication actor,
             @PathVariable long tenantId,
@@ -71,7 +72,7 @@ public class ReconciliationController {
     @Operation(
             summary = "导入支付宝日交易明细",
             description =
-                    "运营商管理员上传本运营商单日交易明细 CSV，最多 1 MiB、5000 笔。expectedRevision 首次为"
+                    "运营商管理员上传本运营商单日充电与会员交易明细 CSV，最多 1 MiB、5000 笔。expectedRevision 首次为"
                             + " 0，替换时使用查询到的版本。相同文件可重试。")
     public ApiResponse<Integer> importDailyStatement(
             @Parameter(hidden = true) Authentication actor,

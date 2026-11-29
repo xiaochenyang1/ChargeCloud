@@ -11,6 +11,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.Charset;
@@ -34,6 +35,14 @@ class DailyReconciliationTest {
     static final String PAYMENT = "11111111111111111111111111111111",
             FIRST = "22222222222222222222222222222222",
             SECOND = "33333333333333333333333333333333";
+    static final String MEMBER = "Maaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            FOREIGN_MEMBER = "Mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            PENDING_MEMBER = "Mcccccccccccccccccccccccccccccccc";
+
+    static String memberLine(String no, String trade, String amount) {
+        return line("交易", no, "", amount).replace("2026111001", trade);
+    }
+
     static final LocalDate DAY = LocalDate.parse("2026-11-10");
     @Autowired DailyReconciliation finance;
     @Autowired JdbcTemplate db;
@@ -253,5 +262,110 @@ class DailyReconciliationTest {
                 () ->
                         finance.importFile(
                                 admin, tenant, DAY, 1, file(line("退款", PAYMENT, "", "2.00"))));
+    }
+
+    @Test
+    @Sql("classpath:membership_finance_fixture.sql")
+    void countsOnlyPaidLocalPurchasesAndShowsPendingChannelReceiptsSeparately() {
+        assertEquals("19.90", report(DAY).local.membershipPaid.toPlainString());
+        finance.importFile(
+                admin,
+                tenant,
+                DAY,
+                0,
+                file(
+                        paid()
+                                + memberLine(MEMBER, "20261110991", "19.90")
+                                + memberLine(PENDING_MEMBER, "20261110993", "29.90")));
+        DailyReconciliation.Report r = report(DAY);
+        assertEquals("25.36", r.local.paid.toPlainString());
+        assertEquals("49.80", r.channel.membershipPaid.toPlainString());
+        assertEquals(2, r.channel.membershipPayments);
+        DailyReconciliation.Entry pending =
+                r.items.stream().filter(e -> PENDING_MEMBER.equals(e.number)).findFirst().get();
+        assertEquals(PENDING_MEMBER, pending.membershipPurchaseNo);
+        assertNull(pending.localAmount);
+        assertTrue(pending.reason.contains("仅渠道"));
+        DailyReconciliation.Report scoped =
+                finance.report(admin, tenant, DAY, station, false, 1, 30);
+        assertEquals(0, scoped.local.membershipPayments);
+        assertEquals("5.46", scoped.channel.paid.toPlainString());
+        assertTrue(scoped.items.stream().noneMatch(e -> e.membershipPurchaseNo != null));
+    }
+
+    @Test
+    @Sql("classpath:membership_finance_fixture.sql")
+    void conflictingReferencesStayAtOperator() {
+        finance.importFile(admin, tenant, DAY, 0, file(memberLine(MEMBER, "2026111001", "19.90")));
+        DailyReconciliation.Report all = report(DAY);
+        DailyReconciliation.Entry mixed =
+                all.items.stream().filter(e -> MEMBER.equals(e.number)).findFirst().get();
+        assertTrue(mixed.conflictingReferences);
+        assertEquals(MEMBER, mixed.membershipPurchaseNo);
+        assertEquals("19.90", all.channel.paid.toPlainString());
+        assertEquals(0, all.channel.membershipPayments);
+        assertEquals(
+                0, finance.report(admin, tenant, DAY, station, false, 1, 30).channel.paid.signum());
+    }
+
+    @Test
+    @Sql("classpath:membership_finance_fixture.sql")
+    void membershipDateMismatchUsesStatementDayOnceAndKeepsReviewHistory() {
+        long previous =
+                DAY.minusDays(1)
+                        .atStartOfDay(ZoneId.of("Asia/Shanghai"))
+                        .toInstant()
+                        .toEpochMilli();
+        db.update("UPDATE member_purchase SET channel_ms=? WHERE purchase_no=?", previous, MEMBER);
+        assertEquals(1, report(DAY.minusDays(1)).local.membershipPayments);
+        finance.importFile(admin, tenant, DAY, 0, file(memberLine(MEMBER, "20261110991", "18.90")));
+        DailyReconciliation.Entry e =
+                report(DAY).items.stream().filter(i -> MEMBER.equals(i.number)).findFirst().get();
+        assertTrue(e.reason.contains("日期"));
+        assertTrue(e.reason.contains("金额"));
+        assertEquals(0, report(DAY.minusDays(1)).local.membershipPayments);
+        ReconciliationController.Decision d = new ReconciliationController.Decision();
+        d.kind = "PAYMENT";
+        d.number = MEMBER;
+        d.evidenceHash = e.evidenceHash;
+        d.note = "已核查会员原单";
+        finance.review(admin, tenant, DAY, d);
+        finance.importFile(admin, tenant, DAY, 1, file(memberLine(MEMBER, "20261110991", "19.90")));
+        assertEquals(
+                MEMBER,
+                finance.history(admin, tenant, DAY, 1, 30).get(0).evidence.membershipPurchaseNo);
+        assertNull(
+                report(DAY).items.stream()
+                        .filter(i -> MEMBER.equals(i.number))
+                        .findFirst()
+                        .get()
+                        .reviewNote);
+    }
+
+    @Test
+    @Sql("classpath:membership_finance_fixture.sql")
+    void archivedReviewsFollowOwnershipEvenAfterTheStatementIsReplaced() {
+        String unknown = "oldmerchantref", trade = "20261110998";
+        finance.importFile(
+                admin,
+                tenant,
+                DAY,
+                0,
+                file(paid().replace("5.46", "5.45") + memberLine(unknown, trade, "19.90")));
+        for (DailyReconciliation.Entry entry : report(DAY).items) {
+            if (!java.util.Arrays.asList(unknown, PAYMENT).contains(entry.number)) continue;
+            ReconciliationController.Decision d = new ReconciliationController.Decision();
+            d.kind = entry.kind;
+            d.number = entry.number;
+            d.evidenceHash = entry.evidenceHash;
+            d.note = "已查原始证据";
+            finance.review(admin, tenant, DAY, d);
+        }
+        assertEquals(2, finance.history(admin, tenant, DAY, 1, 10).size());
+        finance.importFile(admin, tenant, DAY, 1, file(paid()));
+        db.update(
+                "UPDATE member_purchase SET trade_no=? WHERE purchase_no=?", trade, FOREIGN_MEMBER);
+        assertEquals(PAYMENT, finance.history(admin, tenant, DAY, 1, 1).get(0).number);
+        assertTrue(finance.history(admin, tenant, DAY, 2, 1).isEmpty());
     }
 }

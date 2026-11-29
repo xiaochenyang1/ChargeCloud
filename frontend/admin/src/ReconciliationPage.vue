@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { api, errorText } from "../../shared/api";
+import FinanceMembershipPurchase from "./FinanceMembershipPurchase.vue";
 interface Entry {
+  membershipPurchaseNo?: string;
   kind: string;
   number: string;
   orderNo: string | null;
@@ -23,6 +25,8 @@ interface Entry {
   evidenceHash: string | null;
 }
 interface Totals {
+  membershipPaid: string;
+  membershipPayments: number;
   paid: string;
   refunded: string;
   net: string;
@@ -207,6 +211,7 @@ const labels: Record<string, string> = {
             <tr>
               <th>来源</th>
               <th>收款（元）</th>
+              <th v-if="!stationId">其中会员（笔 / 元）</th>
               <th>退款（元）</th>
               <th>净收款（元）</th>
             </tr>
@@ -215,12 +220,14 @@ const labels: Record<string, string> = {
             <tr>
               <th>本地流水</th>
               <td>{{ report.local.paid }}</td>
+              <td v-if="!stationId">{{ report.local.membershipPayments }} / {{ report.local.membershipPaid }}</td>
               <td>{{ report.local.refunded }}</td>
               <td>{{ report.local.net }}</td>
             </tr>
             <tr>
               <th>支付宝</th>
               <td>{{ report.revision ? report.channel.paid : "—" }}</td>
+              <td v-if="!stationId">{{ report.revision ? `${report.channel.membershipPayments} / ${report.channel.membershipPaid}` : "—" }}</td>
               <td>{{ report.revision ? report.channel.refunded : "—" }}</td>
               <td>{{ report.revision ? report.channel.net : "—" }}</td>
             </tr>
@@ -272,7 +279,7 @@ const labels: Record<string, string> = {
             <tbody>
               <tr v-for="e in report.items" :key="e.kind + e.number">
                 <td>
-                  {{ e.kind === "PAYMENT" ? "支付" : "退款"
+                  {{ e.kind === "PAYMENT" ? (e.membershipPurchaseNo ? "会员支付" : "支付") : "退款"
                   }}<small>{{ e.number }}</small
                   ><router-link
                     v-if="e.stationId && e.orderNo"
@@ -280,8 +287,8 @@ const labels: Record<string, string> = {
                       path: `/stations/${e.stationId}/billing`,
                       query: { order: e.orderNo },
                     }"
-                    >查看原订单</router-link
-                  >
+                    >查看原订单</router-link>
+                  <FinanceMembershipPurchase v-if="!stationId && e.membershipPurchaseNo" :key="tenantId + e.membershipPurchaseNo" :tenant-id="tenantId" :purchase-no="e.membershipPurchaseNo" />
                 </td>
                 <td>{{ e.localAmount ?? "—" }}</td>
                 <td>{{ e.channelAmount ?? "—" }}</td>

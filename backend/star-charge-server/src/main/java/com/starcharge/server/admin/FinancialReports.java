@@ -1,16 +1,18 @@
 package com.starcharge.server.admin;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.math.BigDecimal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class FinancialReports {
@@ -29,9 +31,9 @@ public class FinancialReports {
         public int payments, refunds;
 
         @Override
-        void add(String kind, BigDecimal amount) {
+        void add(String kind, BigDecimal amount, boolean membership) {
             if (amount == null) return;
-            super.add(kind, amount);
+            super.add(kind, amount, membership);
             if ("PAYMENT".equals(kind)) payments++;
             else refunds++;
         }
@@ -39,6 +41,8 @@ public class FinancialReports {
         void add(CashFlow other) {
             paid = paid.add(other.paid);
             refunded = refunded.add(other.refunded);
+            membershipPaid = membershipPaid.add(other.membershipPaid);
+            membershipPayments += other.membershipPayments;
             payments += other.payments;
             refunds += other.refunds;
         }
@@ -72,8 +76,8 @@ public class FinancialReports {
             day.revision = ledger.revision;
             if (day.revision > 0) day.channel = new CashFlow();
             for (DailyReconciliation.Entry e : ledger.rows.values()) {
-                day.local.add(e.kind, e.localAmount);
-                if (day.channel != null && e.successful()) day.channel.add(e.kind, e.channelAmount);
+                day.local.addLocal(e);
+                if (day.channel != null) day.channel.addChannel(e);
                 if ("DIFFERENCE".equals(e.result)) {
                     day.differences++;
                     if (e.reviewNote == null) day.openDifferences++;

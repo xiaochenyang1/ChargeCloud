@@ -2,6 +2,7 @@ package com.starcharge.server.payment;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.starcharge.server.admin.AdminProblem;
+import com.starcharge.server.admin.OperatorService;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -29,7 +30,11 @@ public class MembershipPurchases {
     private final Clock clock;
     private final AlipaySandbox channel;
 
-    MembershipPurchases(JdbcTemplate db, Clock clock, AlipaySandbox channel) {
+    private final OperatorService operators;
+
+    MembershipPurchases(
+            JdbcTemplate db, Clock clock, AlipaySandbox channel, OperatorService operators) {
+        this.operators = operators;
         this.db = db;
         this.clock = clock;
         this.channel = channel;
@@ -158,8 +163,28 @@ public class MembershipPurchases {
                         MemberPurchase::new,
                         owner,
                         number);
-        if (rows.isEmpty() || !number.equals(rows.get(0).purchaseNo))
-            throw new AdminProblem(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "会员购买单不存在或未获授权");
+        return requireMatch(rows, number);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public MemberPurchase operatorDetail(long actor, long tenant, String number) {
+        if (operators.access(actor).managedOperators.stream()
+                .noneMatch(o -> o.id.equals(String.valueOf(tenant)))) throw missingPurchase();
+        return requireMatch(
+                db.query(
+                        SELECT + "WHERE p.tenant_id=? AND p.purchase_no=?",
+                        MemberPurchase::new,
+                        tenant,
+                        number),
+                number);
+    }
+
+    private static AdminProblem missingPurchase() {
+        return new AdminProblem(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "会员购买单不存在或未获授权");
+    }
+
+    private static MemberPurchase requireMatch(List<MemberPurchase> rows, String number) {
+        if (rows.isEmpty() || !number.equals(rows.get(0).purchaseNo)) throw missingPurchase();
         return rows.get(0);
     }
 

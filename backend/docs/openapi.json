@@ -603,7 +603,7 @@
       "get" : {
         "tags" : [ "财务报表" ],
         "summary" : "查询财务月报",
-        "description" : "按北京时间自然月逐日汇总。本地流水覆盖整月，渠道仅合计已导入日，coveredDays 为已导入天数。站长须指定获授权的站点 ID。",
+        "description" : "按北京时间自然月逐日汇总充电流水与会员实付，站点仅汇总本站充电流水。本地流水覆盖整月，渠道仅合计已导入日，coveredDays 为已导入天数。站长须指定获授权的站点 ID。",
         "operationId" : "monthlyFinancialReport",
         "parameters" : [ {
           "name" : "tenantId",
@@ -701,7 +701,7 @@
       "get" : {
         "tags" : [ "财务报表" ],
         "summary" : "导出财务报表 Excel",
-        "description" : "period 填 YYYY-MM-DD 或 YYYY-MM。沿用对应查询的运营商与站点权限，生成汇总和每日明细两张工作表，并记录导出操作。",
+        "description" : "period 填 YYYY-MM-DD 或 YYYY-MM。沿用对应查询的运营商与站点权限，生成汇总和每日明细两张工作表，运营商文件单列其中会员收款，并记录导出操作。",
         "operationId" : "exportFinancialReport",
         "parameters" : [ {
           "name" : "tenantId",
@@ -799,7 +799,7 @@
       "get" : {
         "tags" : [ "财务报表" ],
         "summary" : "查询财务日报",
-        "description" : "按北京时间交易日统计充电支付与退款，含笔数、金额和对账差异。站长须指定获授权的站点 ID。",
+        "description" : "按北京时间交易日统计充电收退款和运营商会员实付，会员笔数与金额含在总收款内。站长须指定获授权的站点 ID。",
         "operationId" : "dailyFinancialReport",
         "parameters" : [ {
           "name" : "tenantId",
@@ -3832,7 +3832,7 @@
       "post" : {
         "tags" : [ "每日资金对账" ],
         "summary" : "导入支付宝日交易明细",
-        "description" : "运营商管理员上传本运营商单日交易明细 CSV，最多 1 MiB、5000 笔。expectedRevision 首次为 0，替换时使用查询到的版本。相同文件可重试。",
+        "description" : "运营商管理员上传本运营商单日充电与会员交易明细 CSV，最多 1 MiB、5000 笔。expectedRevision 首次为 0，替换时使用查询到的版本。相同文件可重试。",
         "operationId" : "importDailyStatement",
         "parameters" : [ {
           "name" : "tenantId",
@@ -5077,7 +5077,7 @@
       "get" : {
         "tags" : [ "每日资金对账" ],
         "summary" : "查询每日资金对账",
-        "description" : "北京时间交易日。运营商查看全量，站长须传获授权的站点 ID。汇总覆盖全日，明细可仅看差异并分页。金额以元为单位。",
+        "description" : "北京时间交易日。运营商可对账充电收退款和会员实付，会员流水可回查购买快照，站点仅含本站充电流水。汇总覆盖全日，明细可仅看差异并分页。金额以元为单位。",
         "operationId" : "dailyReconciliation",
         "parameters" : [ {
           "name" : "tenantId",
@@ -5550,6 +5550,95 @@
           "ownerBearer" : [ ]
         } ]
       }
+    },
+    "/api/v1/admin/operators/{tenantId}/financial-reports/membership-purchases/{purchaseNo}" : {
+      "get" : {
+        "tags" : [ "财务报表" ],
+        "summary" : "核查运营商会员购买单",
+        "description" : "运营商管理员按购买单号查看下单时的套餐、金额、支付及权益期限。站长和其他运营商返回 404。",
+        "operationId" : "financialMembershipPurchase",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "purchaseNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期、月份或站点参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商或站点不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "会员购买单快照",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMemberPurchase"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -5965,6 +6054,15 @@
             "type" : "string",
             "description" : "人民币元，两位小数",
             "example" : "5.46"
+          },
+          "membershipPaid" : {
+            "type" : "string",
+            "description" : "收款中归属于会员购买单的金额，人民币元",
+            "example" : "19.9"
+          },
+          "membershipPayments" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         },
         "description" : "收退款笔数和金额。没有已导入账单时，渠道流水返回 null。",
@@ -8150,6 +8248,14 @@
           },
           "reviewNote" : {
             "type" : "string"
+          },
+          "membershipPurchaseNo" : {
+            "type" : "string",
+            "description" : "可回查的本运营商会员购买单号"
+          },
+          "conflictingReferences" : {
+            "type" : "boolean",
+            "description" : "渠道标识指向不同业务单时为 true"
           }
         }
       },
@@ -8203,6 +8309,15 @@
             "type" : "string",
             "description" : "人民币元，两位小数",
             "example" : "5.46"
+          },
+          "membershipPaid" : {
+            "type" : "string",
+            "description" : "收款中归属于会员购买单的金额，人民币元",
+            "example" : "19.9"
+          },
+          "membershipPayments" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },

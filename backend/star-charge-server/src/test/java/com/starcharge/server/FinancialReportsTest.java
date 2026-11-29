@@ -1,13 +1,13 @@
 package com.starcharge.server;
 
 import static com.starcharge.server.DailyReconciliationTest.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.starcharge.server.admin.*;
 import com.starcharge.server.admin.FinancialReports.FinancialReport;
-import java.io.ByteArrayInputStream;
-import java.time.*;
-import javax.sql.DataSource;
+import com.starcharge.server.payment.MembershipPurchases;
+
 import org.apache.poi.ss.usermodel.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,7 +15,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.io.ByteArrayInputStream;
+import java.time.*;
+
+import javax.sql.DataSource;
 
 @SpringBootTest(
         properties = {
@@ -29,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class FinancialReportsTest {
     @Autowired FinancialReports reports;
+    @Autowired MembershipPurchases purchases;
     @Autowired DailyReconciliation reconciliation;
     @Autowired StationManagementService managers;
     @Autowired JdbcTemplate db;
@@ -153,7 +160,9 @@ class FinancialReportsTest {
         assertEquals(
                 2,
                 id(
-                        "SELECT COUNT(*) FROM sys_operation_log WHERE operation='FINANCE_REPORT_EXPORT' AND admin_id=? AND tenant_id=? AND reason='2026-11'",
+                        "SELECT COUNT(*) FROM sys_operation_log WHERE"
+                            + " operation='FINANCE_REPORT_EXPORT' AND admin_id=? AND tenant_id=?"
+                            + " AND reason='2026-11'",
                         admin,
                         tenant));
     }
@@ -207,8 +216,60 @@ class FinancialReportsTest {
         assertEquals(
                 1,
                 id(
-                        "SELECT COUNT(*) FROM sys_operation_log WHERE operation='FINANCE_REPORT_EXPORT' AND station_id=? AND admin_id=?",
+                        "SELECT COUNT(*) FROM sys_operation_log WHERE"
+                            + " operation='FINANCE_REPORT_EXPORT' AND station_id=? AND admin_id=?",
                         station,
                         manager));
+    }
+
+    @Test
+    @Sql("classpath:membership_finance_fixture.sql")
+    void operatorMonthlyDailyAndWorkbookIncludeMembershipOnce() throws Exception {
+        reconciliation.importFile(
+                admin, tenant, DAY, 0, file(paid() + memberLine(MEMBER, "20261110991", "19.90")));
+        for (String period : new String[] {DAY.toString(), "2026-11"}) {
+            FinancialReport report = report(period);
+            assertEquals(1, report.total.local.membershipPayments);
+            assertEquals(1, report.total.channel.membershipPayments);
+            assertEquals("25.36", report.total.local.paid.toPlainString());
+            assertEquals("19.90", report.total.local.getNet().toPlainString());
+            assertEquals("19.90", report.total.channel.membershipPaid.toPlainString());
+            try (Workbook book =
+                    WorkbookFactory.create(
+                            new ByteArrayInputStream(
+                                    reports.export(admin, tenant, period, null)))) {
+                Row day = book.getSheet("每日明细").getRow(period.length() == 7 ? 10 : 1);
+                assertEquals(1, day.getCell(14).getNumericCellValue());
+                assertEquals(19.90, day.getCell(17).getNumericCellValue(), 0.0001);
+            }
+        }
+        try (Workbook book =
+                WorkbookFactory.create(
+                        new ByteArrayInputStream(
+                                reports.export(admin, tenant, "2026-11", station)))) {
+            assertEquals(14, book.getSheet("每日明细").getRow(0).getLastCellNum());
+            assertEquals(
+                    5.46,
+                    book.getSheet("每日明细").getRow(10).getCell(8).getNumericCellValue(),
+                    0.0001);
+        }
+    }
+
+    @Test
+    @Sql("classpath:membership_finance_fixture.sql")
+    void financialPurchaseDetailChecksScopeAndUsesPurchasedTerms() {
+        MembershipPurchases.MemberPurchase p = purchases.operatorDetail(admin, tenant, MEMBER);
+        assertEquals("19.90", p.price.toPlainString());
+        assertEquals("购买时的权益", p.benefits);
+        assertThrows(
+                AdminProblem.class, () -> purchases.operatorDetail(admin, tenant, FOREIGN_MEMBER));
+        long other = id("SELECT id FROM sys_admin WHERE username='demo_admin_b'");
+        assertThrows(AdminProblem.class, () -> purchases.operatorDetail(other, tenant, MEMBER));
+        OperatorController.Credentials c = new OperatorController.Credentials();
+        c.username = "member_finance_station";
+        c.password = "StationTests-2026";
+        managers.createManager(admin, station, c);
+        long manager = id("SELECT id FROM sys_admin WHERE username=?", c.username);
+        assertThrows(AdminProblem.class, () -> purchases.operatorDetail(manager, tenant, MEMBER));
     }
 }

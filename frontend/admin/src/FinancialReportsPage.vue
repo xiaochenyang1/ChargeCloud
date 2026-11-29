@@ -5,6 +5,8 @@ import { api, errorText } from "../../shared/api";
 interface CashFlow {
   payments: number;
   refunds: number;
+  membershipPayments: number;
+  membershipPaid: string;
   paid: string;
   refunded: string;
   net: string;
@@ -153,6 +155,7 @@ async function exportReport() {
                 <th>资金来源</th>
                 <th>收款笔数</th>
                 <th>收款（元）</th>
+                <th v-if="!stationId">其中会员（笔 / 元）</th>
                 <th>退款笔数</th>
                 <th>退款（元）</th>
                 <th>净收款（元）</th>
@@ -169,6 +172,7 @@ async function exportReport() {
                 <th>{{ row.label }}</th>
                 <td>{{ row.flow?.payments ?? "—" }}</td>
                 <td>{{ row.flow?.paid ?? "—" }}</td>
+                <td v-if="!stationId">{{ row.flow ? `${row.flow.membershipPayments} / ${row.flow.membershipPaid}` : "—" }}</td>
                 <td>{{ row.flow?.refunds ?? "—" }}</td>
                 <td>{{ row.flow?.refunded ?? "—" }}</td>
                 <td>{{ row.flow?.net ?? "—" }}</td>
@@ -193,6 +197,8 @@ async function exportReport() {
                 <th>本地退款（元）</th>
                 <th>本地净收（元）</th>
                 <th>渠道净收（元）</th>
+                <th v-if="!stationId">本地会员收款（元）</th>
+                <th v-if="!stationId">渠道会员收款（元）</th>
                 <th>差异 / 待处理</th>
               </tr>
             </thead>
@@ -212,6 +218,8 @@ async function exportReport() {
                 <td>{{ item.local.refunded }}</td>
                 <td>{{ item.local.net }}</td>
                 <td>{{ item.channel?.net ?? "—" }}</td>
+                <td v-if="!stationId">{{ item.local.membershipPaid }}</td>
+                <td v-if="!stationId">{{ item.channel?.membershipPaid ?? "—" }}</td>
                 <td>
                   {{
                     item.channel

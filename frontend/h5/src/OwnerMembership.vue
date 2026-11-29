@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
+import type { MemberPurchase as Purchase } from "../../shared/membership";
 import { ownerHeaders, ownerTokenKey } from "./orders";
 const props = defineProps<{ purchaseNo?: string }>();
 const route = useRoute(),
@@ -13,21 +14,7 @@ const labels = {
   PAID: "已付款",
   CLOSED: "交易已关闭",
 };
-interface Purchase {
-  purchaseNo: string;
-  tenantId: string;
-  operatorName: string;
-  planName: string;
-  planRevision: number;
-  benefits: string;
-  price: string;
-  durationDays: number;
-  state: keyof typeof labels;
-  createdAt: number;
-  startsAt: number | null;
-  endsAt: number | null;
-  tradeNo: string | null;
-}
+
 interface Current {
   tenantId: string;
   operatorName: string;

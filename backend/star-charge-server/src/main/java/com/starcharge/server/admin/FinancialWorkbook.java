@@ -6,6 +6,7 @@ import com.alibaba.excel.metadata.data.DataFormatData;
 import com.alibaba.excel.metadata.data.WriteCellData;
 import com.alibaba.excel.write.style.column.LongestMatchColumnWidthStyleStrategy;
 import com.starcharge.server.admin.FinancialReports.*;
+
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.util.*;
@@ -36,9 +37,14 @@ final class FinancialWorkbook {
                     Arrays.asList(
                             "其中待处理笔数",
                             report.coveredDays == 0 ? null : report.total.openDifferences));
-            summary.add(Arrays.asList("来源", "收款笔数", "收款（元）", "退款笔数", "退款（元）", "净收款（元）"));
-            summary.add(flow("本地流水", report.total.local));
-            summary.add(flow("渠道成功流水（已导入日）", report.total.channel));
+            boolean operator = report.stationId == null;
+            List<Object> flowHeader =
+                    new ArrayList<>(
+                            Arrays.asList("来源", "收款笔数", "收款（元）", "退款笔数", "退款（元）", "净收款（元）"));
+            if (operator) flowHeader.addAll(Arrays.asList("其中会员笔数", "其中会员收款（元）"));
+            summary.add(flowHeader);
+            summary.add(flow("本地流水", report.total.local, operator));
+            summary.add(flow("渠道成功流水（已导入日）", report.total.channel, operator));
             writer.write(summary, EasyExcel.writerSheet(0, "报表汇总").build());
 
             List<List<Object>> detail = new ArrayList<>();
@@ -52,6 +58,10 @@ final class FinancialWorkbook {
                 row.addAll(values(day.channel));
                 row.add(day.channel == null ? null : day.differences);
                 row.add(day.channel == null ? null : day.openDifferences);
+                if (operator) {
+                    addMembership(row, day.local);
+                    addMembership(row, day.channel);
+                }
                 detail.add(row);
             }
             List<List<String>> columns =
@@ -73,16 +83,27 @@ final class FinancialWorkbook {
                             .stream()
                             .map(Collections::singletonList)
                             .collect(Collectors.toList());
+            if (operator) {
+                for (String label :
+                        Arrays.asList("本地其中会员笔数", "本地其中会员收款（元）", "渠道其中会员笔数", "渠道其中会员收款（元）"))
+                    columns.add(Collections.singletonList(label));
+            }
             writer.write(detail, EasyExcel.writerSheet(1, "每日明细").head(columns).build());
         }
         return out.toByteArray();
     }
 
-    private static List<Object> flow(String source, CashFlow cash) {
+    private static List<Object> flow(String source, CashFlow cash, boolean operator) {
         List<Object> row = new ArrayList<>();
         row.add(source);
         row.addAll(values(cash));
+        if (operator) addMembership(row, cash);
         return row;
+    }
+
+    private static void addMembership(List<Object> row, CashFlow cash) {
+        row.add(cash == null ? null : cash.membershipPayments);
+        row.add(cash == null ? null : money(cash.membershipPaid));
     }
 
     private static List<Object> values(CashFlow cash) {
