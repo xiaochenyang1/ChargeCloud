@@ -154,6 +154,12 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 服务以原支付商户、支付宝交易号和固定的 `out_request_no` 提交退款。核对任务使用 `alipay.trade.fastpay.refund.query`，验签并核对原商户支付单号、支付宝交易号、退款请求号、单笔退款金额和 `REFUND_SUCCESS` 状态后写入唯一流水。收款通知地址同时接收带退款标识的支付宝通知，验签后唤醒原单的查单任务。渠道结果不明时保留原退款号和额度，服务重启后继续核对。[V15 迁移](star-charge-server/src/main/resources/db/migration/V15__charging_refunds.sql)
 
+## 车主钱包交易明细
+
+`GET /api/v1/owners/wallet` 使用车主 `ownerBearer` 令牌，身份取自当前登录账号。`tenantId` 可限定运营商，`kind` 可选 `PAYMENT`（充电实付）、`DISCOUNT`（优惠抵扣）或 `REFUND`（已入账的原路退款）。`size` 默认 20，范围 1 至 100。翻页时把上次的 `nextCursor` 原样传入 `cursor`，并沿用原筛选。未登录或账号停用返回 401，无效游标或筛选参数返回 400。
+
+`operators` 只列出本人有流水的运营商。`summary` 按所选运营商统计所有类型的累计金额，金额以两位小数字符串返回。`items` 按本地入账时间倒序排列，每条记录含原订单、站点快照、运营商及可核对的业务单号。支付与退款取自成功入账流水，优惠取自原账单的实际抵扣金额。旧账单缺少核销券资料时仍显示原抵扣金额。`bookedAt` 为本地入账毫秒时间戳，`channelAt` 为可取得的渠道确认时间。无 SQL 变更。[H5 操作说明](../README.md#在-h5-查看我的钱包)
+
 ## 运营商每日资金对账
 
 四个接口共用路径 `/api/v1/admin/operators/{tenantId}/reconciliation/{day}`。`day` 使用北京时间的 `yyyy-MM-dd`。站长通过 `stationId` 限定授权站点；导入、处理差异和查询处理历史使用运营商管理员权限。

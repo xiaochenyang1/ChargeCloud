@@ -151,7 +151,15 @@ function refresh() {
 </script>
 <template>
   <main class="orders">
-    <router-link :to="orderNo ? '/orders' : '/account'">{{
+    <router-link
+      v-if="orderNo && $route.query.from === 'wallet'"
+      :to="{
+        path: '/wallet',
+        query: { tenantId: $route.query.tenantId, kind: $route.query.kind },
+      }"
+      >返回我的钱包</router-link
+    >
+    <router-link v-else :to="orderNo ? '/orders' : '/account'">{{
       orderNo ? "返回我的订单" : "返回车主账户"
     }}</router-link>
     <h1>{{ orderNo ? "充电订单详情" : "我的充电订单" }}</h1>

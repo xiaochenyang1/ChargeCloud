@@ -9,6 +9,107 @@
     "description" : "Generated server url"
   } ],
   "paths" : {
+    "/api/v1/owners/wallet" : {
+      "get" : {
+        "tags" : [ "车主钱包" ],
+        "summary" : "查询我的钱包交易明细",
+        "description" : "按登录车主查询。tenantId 可限定运营商，kind 可筛选实付 PAYMENT、优惠 DISCOUNT 或退款 REFUND。summary 为所选运营商各类型累计金额，operators 只列本人有流水的运营商。明细按本地入账时间倒序，翻页时沿用原筛选和 nextCursor。",
+        "operationId" : "ownerWalletEntries",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "kind",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "PAYMENT", "DISCOUNT", "REFUND" ]
+          }
+        }, {
+          "name" : "cursor",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的车主令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "钱包汇总、可选运营商及本页交易明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseWalletPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/operators/{tenantId}/financial-reports/monthly/{month}" : {
       "get" : {
         "tags" : [ "财务报表" ],
@@ -4646,6 +4747,135 @@
   },
   "components" : {
     "schemas" : {
+      "ApiResponseWalletPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/WalletPage"
+          }
+        }
+      },
+      "WalletPage" : {
+        "type" : "object",
+        "properties" : {
+          "summary" : {
+            "$ref" : "#/components/schemas/WalletTotals"
+          },
+          "operators" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WalletOperator"
+            }
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WalletEntry"
+            }
+          },
+          "nextCursor" : {
+            "type" : "string",
+            "description" : "下一页游标，末页为空",
+            "nullable" : true
+          }
+        }
+      },
+      "WalletEntry" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PAYMENT", "DISCOUNT", "REFUND" ]
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "referenceNo" : {
+            "type" : "string"
+          },
+          "tradeNo" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "paymentNo" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "couponName" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "couponNo" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "bookedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "channelAt" : {
+            "type" : "integer",
+            "format" : "int64",
+            "nullable" : true
+          },
+          "amount" : {
+            "type" : "string",
+            "description" : "实际入账或抵扣金额，人民币元，两位小数",
+            "example" : "2.0"
+          }
+        }
+      },
+      "WalletOperator" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "WalletTotals" : {
+        "type" : "object",
+        "properties" : {
+          "paid" : {
+            "type" : "string",
+            "description" : "人民币元，两位小数",
+            "example" : "5.46"
+          },
+          "discounted" : {
+            "type" : "string",
+            "description" : "人民币元，两位小数",
+            "example" : "5.46"
+          },
+          "refunded" : {
+            "type" : "string",
+            "description" : "人民币元，两位小数",
+            "example" : "5.46"
+          },
+          "netPaid" : {
+            "type" : "string",
+            "description" : "实付减去已入账退款，人民币元",
+            "example" : "0.0"
+          }
+        }
+      },
       "ApiResponseFinancialReport" : {
         "type" : "object",
         "properties" : {
