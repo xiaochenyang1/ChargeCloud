@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LiveMeter from "./LiveMeter.vue";
 import { ref, watch } from "vue";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
@@ -75,6 +76,10 @@ watch(
   },
   { immediate: true },
 );
+function sessionExpired() {
+  signedIn.value = false;
+  sessionStorage.removeItem(ownerTokenKey);
+}
 function loadMore() {
   if (!busy.value) {
     more.value = true;
@@ -111,6 +116,12 @@ function refresh() {
           枪位已为本单保留。系统正在查询设备，请稍后查看。
         </p>
         <p v-if="order.reason">{{ order.reason }}</p>
+        <LiveMeter
+          v-if="order.startedAt != null || order.state === 'AWAITING_REVIEW'"
+          :key="order.orderNo"
+          :order-no="order.orderNo"
+          @unauthorized="sessionExpired"
+        />
         <dl>
           <dt>站点</dt>
           <dd>{{ order.stationName }}</dd>

@@ -99,18 +99,11 @@ final class DeviceSimulator {
                                     .put("online", !"offline".equals(mode));
                     if (continuous) sessions.snapshot(body, body.get("reportedAt").asLong());
                     else body.set("guns", guns);
-                    String report = json.writeValueAsString(body);
-                    String signature =
-                            Base64.getEncoder()
-                                    .encodeToString(
-                                            SimulatorSessions.sign(key, code + "\n" + report));
-                    byte[] envelope =
-                            json.writeValueAsBytes(
-                                    json.createObjectNode()
-                                            .put("report", report)
-                                            .put("signature", signature));
-                    client.publish(
-                            HeartbeatMqtt.PREFIX + code + HeartbeatMqtt.SUFFIX, envelope, 1, false);
+                    publish(client, json, code, key, HeartbeatMqtt.SUFFIX, "", body);
+                    if (continuous)
+                        for (ObjectNode sample :
+                                sessions.meterSamples(body.get("reportedAt").asLong()))
+                            publish(client, json, code, key, "/meter", "meter\n", sample);
                     System.out.println("已向 MQTT 发布设备状态：" + code + " " + mode);
                 } catch (MqttException e) {
                     if (!"continuous".equals(mode)) throw e;
@@ -123,6 +116,27 @@ final class DeviceSimulator {
             if (client.isConnected()) client.disconnect();
             client.close();
         }
+    }
+
+    private static void publish(
+            MqttClient client,
+            ObjectMapper json,
+            String code,
+            byte[] key,
+            String suffix,
+            String domain,
+            ObjectNode body)
+            throws Exception {
+        String report = json.writeValueAsString(body);
+        String signature =
+                Base64.getEncoder()
+                        .encodeToString(SimulatorSessions.sign(key, domain + code + "\n" + report));
+        client.publish(
+                HeartbeatMqtt.PREFIX + code + suffix,
+                json.writeValueAsBytes(
+                        json.createObjectNode().put("report", report).put("signature", signature)),
+                1,
+                false);
     }
 
     private DeviceSimulator() {}

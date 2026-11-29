@@ -1,11 +1,11 @@
 # 星能充后端
 
-本工程使用 JDK 8、Maven 3.9.x 和 Spring Boot 2.7.18。本机开发使用已安装的 MySQL，当前实测 9.7.1，需求目标版本为 8。IDEA 升级已有库、初始化平台管理员和启动两个前端的步骤见[本地开发指南](../README.md)。父工程统一管理两个可独立启动的服务。当前实现范围和验证记录见 [后端开发进度](docs/后端开发进度.md)。
+本工程使用 JDK 8、Maven 3.9.x 和 Spring Boot 2.7.18。本机开发使用已安装的 MySQL，本机已在 MySQL 9.7.1 完成前后端联调，并在目标系列 MySQL 8.4.9 原生实例验证订单升级与实时计量。IDEA 升级已有库、初始化平台管理员和启动两个前端的步骤见[本地开发指南](../README.md)。父工程统一管理两个可独立启动的服务。当前实现范围和验证记录见 [后端开发进度](docs/后端开发进度.md)。
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、业务迁移和 OpenAPI。 |
-| `star-charge-device` | 8081 | MQTT 心跳转发、签名启动与查询指令下发，以及带持久化会话的设备模拟器。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、业务迁移和 OpenAPI。 |
+| `star-charge-device` | 8081 | MQTT 心跳和计量转发、签名启动与查询指令下发，以及带持久化会话的设备模拟器。 |
 
 ## 构建和启动
 
@@ -110,6 +110,16 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 在签名心跳中附上 `startReceipt`，带相同的 `commandId`、`orderNo`、`sessionId`、`gunNo` 和 `outcome`。`RECEIVED` 确认收到。`STARTED` 需要该枪在本次快照中正在供电，并附原始 `eventAt` 和非负 `meterKwh`。`REJECTED` 证明设备已终止这条指令且从未开始供电。`ENDED` 附本会话结束时间、原因及可取得的表读数。`REJECTED` 和 `ENDED` 的 `eventAt` 均取设备事件发生时刻。时钟使用 Unix 毫秒，重发保留事件原值。`UNKNOWN` 表示尚无确证，系统保留枪位，继续核对。[本机联调步骤](../README.md#在本机验证扫码启动充电)
 
+## 实时充电计量协议
+
+设备将每把正在供电的枪独立发布到 `starcharge/devices/<设备编号>/meter`，使用 QoS 1、非保留消息。外层字段为 `report` 和 `signature`。对 UTF-8 字节串 `meter\n<设备编号>\n<原始 report>` 计算 HMAC-SHA256，其中 `\n` 表示一个换行符，密钥沿用本设备心跳密钥。网关将原始 report 和 Base64 签名转发到 `POST /api/v1/device-events/{deviceCode}/meter`，签名放在 `X-Device-Signature`。采样独立于心跳，在线租约由心跳续期。
+
+`report` 包含 `orderNo`、`sessionId`、`gunNo`、`sampledAt`（Unix 毫秒）、`meterKwh`（累计表读数）、`powerKw`、`voltageV` 和 `currentA`。设备在线、枪在供电、订单处于「充电中」且会话匹配时可入库。`data.disposition` 区分 `ACCEPTED`、`DUPLICATE`、`CONFLICT`（同一时间内容不同）、`OUT_OF_ORDER`、`INVALID_TIME`、`INACTIVE_SESSION` 和 `METER_ROLLBACK`。回退的原始读数存档，页面继续显示最后一次有效采样。[V10 迁移](star-charge-server/src/main/resources/db/migration/V10__charging_meter_samples.sql)
+
+车主用 Bearer 令牌查询 `GET /api/v1/owners/orders/{orderNo}/meter`。`sampledAt` 为空表示尚无有效采样；`fresh` 表示本次读数是否仍可作为当前充电数据展示。`energyKwh` 取最新有效表读数与起始表读数之差。`estimatedAmount` 按订单费率快照计算，分别累计电费和服务费，展示时各自四舍五入到分，再相加。跨费率切换缺少分界读数或有表读数回退时，该值为空，原因见 `priceIssue`。
+
+实时订阅路径为 `/ws/v1/owner-meter`。连接后 5 秒内发送首条 JSON 文本 `{"orderNo":"<订单号>","token":"<车主令牌>"}`。服务每秒核验令牌、账号状态及订单归属，向已授权订阅发送变化后的计量快照，空闲时约每 12 秒重发快照。帧为与 HTTP `data` 相同的 JSON 对象。令牌失效以 `4401` 关闭，订单不可访问以 `4404` 关闭。外部 HTTPS 部署使用同源 `wss`。车主页面同时支持重连和手动刷新。[H5 操作步骤](../README.md#查看实时充电计量)
+
 ## 接口验收
 
 ```sh
@@ -135,7 +145,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V9 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V10 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

@@ -29,8 +29,8 @@ import javax.annotation.PreDestroy;
 class MqttHeartbeatGateway implements MqttCallback {
     private static final Logger LOG = LoggerFactory.getLogger(MqttHeartbeatGateway.class);
     private static final Pattern TOPIC =
-            Pattern.compile(HeartbeatMqtt.PREFIX + "([A-Z0-9_-]{1,64})" + HeartbeatMqtt.SUFFIX);
-    private final MqttClient client;
+            Pattern.compile(HeartbeatMqtt.PREFIX + "([A-Z0-9_-]{1,64})/(heartbeat|meter)");
+    private final MqttAsyncClient client;
     private final MqttConnectOptions options;
     private final RestTemplate http;
     private final String server;
@@ -53,8 +53,7 @@ class MqttHeartbeatGateway implements MqttCallback {
                         .setReadTimeout(Duration.ofSeconds(5))
                         .build();
         options = HeartbeatMqtt.options(user, password, false);
-        client = new MqttClient(broker, id, new MemoryPersistence());
-        client.setTimeToWait(6000);
+        client = new MqttAsyncClient(broker, id, new MemoryPersistence());
         client.setCallback(this);
     }
 
@@ -63,12 +62,18 @@ class MqttHeartbeatGateway implements MqttCallback {
         try {
             if (!client.isConnected()) {
                 subscribed = false;
-                client.connect(options);
+                client.connect(options).waitForCompletion(6000);
             }
             if (!subscribed) {
-                client.subscribe(HeartbeatMqtt.PREFIX + "+" + HeartbeatMqtt.SUFFIX, 1);
+                client.subscribe(
+                                new String[] {
+                                    HeartbeatMqtt.PREFIX + "+/heartbeat",
+                                    HeartbeatMqtt.PREFIX + "+/meter"
+                                },
+                                new int[] {1, 1})
+                        .waitForCompletion(6000);
                 subscribed = true;
-                LOG.info("已订阅设备心跳");
+                LOG.info("已订阅设备心跳及计量采样");
             }
         } catch (MqttException e) {
             LOG.warn("MQTT 连接或订阅失败，原因码 {}", e.getReasonCode());
@@ -104,29 +109,48 @@ class MqttHeartbeatGateway implements MqttCallback {
         try {
             JsonNode response =
                     http.postForObject(
-                            server + "/api/v1/device-events/{code}/heartbeat",
+                            server + "/api/v1/device-events/{code}/{kind}",
                             request,
                             JsonNode.class,
-                            match.group(1));
+                            match.group(1),
+                            match.group(2));
+            if (!"heartbeat".equals(match.group(2))) return;
             JsonNode command = response == null ? null : response.at("/data/command");
+            // Returning from the inbound callback lets Paho process queued QoS 1 acknowledgements.
             if (command != null
                     && command.path("payload").isTextual()
                     && command.path("signature").isTextual())
-                client.publish(
-                        HeartbeatMqtt.PREFIX + match.group(1) + "/commands",
-                        json.writeValueAsBytes(command),
-                        1,
-                        false);
+                publishCommand(match.group(1), command);
         } catch (HttpClientErrorException e) {
             if (e.getRawStatusCode() == 429) throw e;
-            LOG.warn("设备 {} 心跳被拒绝，HTTP {}", match.group(1), e.getRawStatusCode());
+            LOG.warn(
+                    "设备 {} 上报 {} 被拒绝，HTTP {}",
+                    match.group(1),
+                    match.group(2),
+                    e.getRawStatusCode());
         }
         // A transient delivery failure escapes the callback. QoS 1 can redeliver after reconnect.
     }
 
+    private void publishCommand(String code, JsonNode command)
+            throws MqttException, JsonProcessingException {
+        try {
+            client.publish(
+                    HeartbeatMqtt.PREFIX + code + "/commands",
+                    json.writeValueAsBytes(command),
+                    1,
+                    false);
+        } catch (MqttException e) {
+            // Unacknowledged commands remain in MySQL and are offered again on subsequent
+            // heartbeats.
+            if (e.getReasonCode() != MqttException.REASON_CODE_MAX_INFLIGHT) throw e;
+            LOG.debug("设备 {} 的下行队列已满，等待后续心跳", code);
+        }
+    }
+
     @PreDestroy
     synchronized void close() throws MqttException {
-        if (client.isConnected()) client.disconnect();
+        if (client.isConnected()) client.disconnect().waitForCompletion(6000);
         client.close();
     }
 }

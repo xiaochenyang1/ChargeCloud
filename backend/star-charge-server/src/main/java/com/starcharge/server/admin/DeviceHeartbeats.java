@@ -11,16 +11,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.Base64;
 import java.util.List;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import javax.validation.Validator;
 
 @Service
@@ -33,6 +28,7 @@ public class DeviceHeartbeats {
     private final Clock clock;
     private final int timeout;
     private final StartCommands commands;
+    private final DeviceReportAuth auth;
     private final SecureRandom random = new SecureRandom();
 
     DeviceHeartbeats(
@@ -42,6 +38,7 @@ public class DeviceHeartbeats {
             ObjectMapper json,
             Validator validator,
             StartCommands commands,
+            DeviceReportAuth auth,
             Clock clock,
             @Value("${DEVICE_HEARTBEAT_TIMEOUT_SECONDS:45}") int timeout) {
         this.db = db;
@@ -50,6 +47,7 @@ public class DeviceHeartbeats {
         this.json = json;
         this.validator = validator;
         this.commands = commands;
+        this.auth = auth;
         this.clock = clock;
         this.timeout = timeout;
         if (timeout < 1 || timeout > 3600)
@@ -85,30 +83,7 @@ public class DeviceHeartbeats {
     @Transactional
     public DeviceHeartbeatController.HeartbeatReceipt accept(
             String code, String signature, String report) {
-        byte[] supplied;
-        if (signature == null || signature.length() != 44) throw unauthorized();
-        try {
-            supplied = Base64.getDecoder().decode(signature);
-        } catch (IllegalArgumentException e) {
-            throw unauthorized();
-        }
-        List<Device> devices =
-                db.query(
-                        "SELECT d.id,d.heartbeat_key,d.last_report_ms,(d.connection_status='ONLINE'"
-                            + " AND d.heartbeat_until>CURRENT_TIMESTAMP(3)) FROM charge_device d"
-                            + " JOIN operator_tenant t ON t.id=d.tenant_id WHERE d.device_code=?"
-                            + " AND t.enabled=TRUE FOR UPDATE",
-                        (rs, n) ->
-                                new Device(
-                                        rs.getLong(1),
-                                        rs.getBytes(2),
-                                        rs.getLong(3),
-                                        rs.getBoolean(4)),
-                        code);
-        if (devices.isEmpty()) throw unauthorized();
-        Device device = devices.get(0);
-        if (device.key == null || !MessageDigest.isEqual(sign(device.key, code, report), supplied))
-            throw unauthorized();
+        DeviceReportAuth.Device device = auth.lockAndVerify(code, "", signature, report);
         Heartbeat event;
         try {
             event = json.readValue(report, Heartbeat.class);
@@ -167,34 +142,7 @@ public class DeviceHeartbeats {
         for (long device : devices) commands.expire(device, now);
     }
 
-    static byte[] sign(byte[] key, String code, String report) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(key, "HmacSHA256"));
-            return mac.doFinal((code + "\n" + report).getBytes(StandardCharsets.UTF_8));
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static AdminProblem unauthorized() {
-        return new AdminProblem(HttpStatus.UNAUTHORIZED, "DEVICE_AUTH_FAILED", "设备身份校验失败");
-    }
-
     private static AdminProblem invalid(String message) {
         return new AdminProblem(HttpStatus.BAD_REQUEST, "INVALID_HEARTBEAT", message);
-    }
-
-    private static class Device {
-        final long id, lastReport;
-        final byte[] key;
-        final boolean wasOnline;
-
-        Device(long id, byte[] key, long lastReport, boolean wasOnline) {
-            this.wasOnline = wasOnline;
-            this.id = id;
-            this.key = key;
-            this.lastReport = lastReport;
-        }
     }
 }

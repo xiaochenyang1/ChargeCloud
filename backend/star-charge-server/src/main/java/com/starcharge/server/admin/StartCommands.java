@@ -110,7 +110,7 @@ public class StartCommands {
                 payload,
                 Base64.getEncoder()
                         .encodeToString(
-                                DeviceHeartbeats.sign(key, "start-command\n" + code, payload)));
+                                DeviceReportAuth.sign(key, "start-command\n" + code, payload)));
     }
 
     // The caller holds the device row lock for the gun snapshot and all receipt transitions.

@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单及 MQTT 设备启动回执。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启动回执及实时充电计量。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已完成设备建档的 V5 库将依次执行 V6 至 V9，创建计费、车主和订单相关表，并为设备增加心跳字段。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `9` 应各有一条记录，`success` 均为 `1`。
+3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已完成设备建档的 V5 库将依次执行 V6 至 V10，创建计费、车主、订单和计量采样相关表，并为设备增加心跳字段。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `10` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -24,6 +24,7 @@ ORDER BY installed_rank;
 | [V7 车主账户](backend/star-charge-server/src/main/resources/db/migration/V7__owner_accounts.sql) | 创建 `charge_owner`、`owner_sms_challenge`、`owner_sms_quota`。 |
 | [V8 设备心跳](backend/star-charge-server/src/main/resources/db/migration/V8__device_heartbeats.sql) | 为 `charge_device` 增加通信密钥、最近上报时间、心跳接收时间和超时索引。 |
 | [V9 扫码充电订单](backend/star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql) | 新增充电订单、订单费率时段、启动指令和设备回执四张表。 |
+| [V10 实时计量](backend/star-charge-server/src/main/resources/db/migration/V10__charging_meter_samples.sql) | 新增 `charge_order_energy_record`，按订单和采样时间保存电表读数、功率、电压、电流及费用计算结果。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -126,8 +127,14 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 业务服务的 `DEVICE_START_TIMEOUT_SECONDS` 默认 60 秒。模拟器的 `SIM_START_DELAY_MS` 默认 1500 毫秒，在下一次心跳时检查。要在页面观察「已收到指令」，可将心跳间隔设为 `SIM_INTERVAL_SECONDS=1`，启动延时设为 `SIM_START_DELAY_MS=5000`。
 
+## 查看实时充电计量
+
+重新加载 Maven 项目，重启业务服务 `ServerApplication`，让 Flyway 自动建表。启动新版设备服务 `DeviceApplication`、持续模式的设备模拟器和 H5。扫码启动充电后，打开「我的充电订单」中的对应订单，即可在「充电计量」看到已充电量、功率、电压、电流、时长、预估费用和采样时间。模拟器使用 240 V、15 A，以 3.6 kW 模拟供电；设置 `SIM_INTERVAL_SECONDS=1` 可以观察电量逐秒增加。
+
+点击「刷新计量」可立即查最新采样。设备离线时保留最后一次有效读数与采样时间，恢复原会话后继续更新。WebSocket 暂不可用时页面会定时查询 HTTP 接口并尝试重连。H5 的同源代理需同时转发 `/api` 请求和 `/ws/v1/owner-meter` 的 WebSocket 升级请求，Vite 开发配置已包含两者。
+
 ## 在已有 Apifox 项目更新接口
 
-打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 38 个接口、12 个中文分组。本轮的建单、我的订单和订单详情在「车主充电订单」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
+打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 40 个 HTTP 接口、13 个中文分组。「设备计量」下可找到「接收设备充电计量采样」，「车主充电订单」下可找到「查看我的充电实时计量」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
 
 仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)

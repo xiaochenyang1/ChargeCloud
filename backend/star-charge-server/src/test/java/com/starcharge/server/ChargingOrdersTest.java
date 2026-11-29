@@ -46,6 +46,7 @@ class ChargingOrdersTest {
     void fixtures() throws Exception {
         for (String table :
                 Arrays.asList(
+                        "charge_order_energy_record",
                         "charge_start_receipt",
                         "charge_start_command",
                         "charge_order_price_period",
@@ -283,5 +284,144 @@ class ChargingOrdersTest {
         heartbeat("IDLE", receipt(newCommand, "REJECTED").put("reason", "设备已拒绝"));
         assertEquals("CANCELLED", detail(next).get("state").asText());
         submit(other, request(), 200);
+    }
+
+    private JsonNode runningOrder() throws Exception {
+        submit(owner, request(), 200);
+        JsonNode cmd = heartbeat("IDLE", null);
+        heartbeat("CHARGING", receipt(cmd, "STARTED").put("meterKwh", 100));
+        return cmd;
+    }
+
+    private ObjectNode sample(JsonNode cmd, long at, double meter) {
+        return json.createObjectNode()
+                .put("orderNo", cmd.get("orderNo").asText())
+                .put("sessionId", cmd.get("sessionId").asText())
+                .put("gunNo", "01")
+                .put("sampledAt", at)
+                .put("meterKwh", meter)
+                .put("powerKw", 3.6)
+                .put("voltageV", 240)
+                .put("currentA", 15);
+    }
+
+    private ResultActions meterReport(ObjectNode s, String signature) throws Exception {
+        return http.perform(
+                post("/api/v1/device-events/" + CODE + "/meter")
+                        .header("X-Device-Signature", signature)
+                        .contentType("application/json")
+                        .content(s.toString()));
+    }
+
+    private String sendSample(ObjectNode s) throws Exception {
+        return data(meterReport(s, sign("meter\n" + CODE + "\n" + s)).andExpect(status().isOk()))
+                .get("disposition")
+                .asText();
+    }
+
+    private JsonNode meterView(JsonNode cmd) throws Exception {
+        return data(
+                http.perform(
+                                get(ORDERS + "/" + cmd.get("orderNo").asText() + "/meter")
+                                        .header("Authorization", owner))
+                        .andExpect(status().isOk()));
+    }
+
+    @Test
+    void samplesRequireTheActualSessionAndNeverExtendTheLeaseOrChangeTheOrder() throws Exception {
+        JsonNode cmd = runningOrder();
+        String order = cmd.get("orderNo").asText(), path = ORDERS + "/" + order + "/meter";
+        long start = detail(order).get("startedAt").asLong();
+        ObjectNode s = sample(cmd, start + 200, 101.25);
+        assertTrue(meterView(cmd).get("sampledAt").isNull());
+        http.perform(get(path)).andExpect(status().isUnauthorized());
+        http.perform(get(path).header("Authorization", other)).andExpect(status().isNotFound());
+        meterReport(s, sign(CODE + "\n" + s)).andExpect(status().isUnauthorized());
+        assertEquals(
+                "INACTIVE_SESSION",
+                sendSample(s.deepCopy().put("sessionId", UUID.randomUUID().toString())));
+        assertEquals("INACTIVE_SESSION", sendSample(s.deepCopy().put("gunNo", "02")));
+        assertEquals("INVALID_TIME", sendSample(sample(cmd, start - 1, 100)));
+        assertEquals(
+                "INVALID_TIME", sendSample(sample(cmd, System.currentTimeMillis() + 60000, 100)));
+        assertEquals("ACCEPTED", sendSample(s));
+        assertEquals("DUPLICATE", sendSample(s));
+        assertEquals("CONFLICT", sendSample(s.deepCopy().put("powerKw", 9)));
+        assertEquals("OUT_OF_ORDER", sendSample(sample(cmd, start + 100, 100.25)));
+        assertEquals(1.25, meterView(cmd).get("energyKwh").asDouble());
+        assertEquals("METER_ROLLBACK", sendSample(sample(cmd, start + 300, 99)));
+        JsonNode view = meterView(cmd);
+        assertEquals(101.25, view.get("meterKwh").asDouble());
+        assertFalse(view.get("fresh").asBoolean());
+        assertEquals("METER_ROLLBACK", view.get("priceIssue").asText());
+        assertTrue(view.get("estimatedAmount").isNull());
+        assertEquals("ACCEPTED", sendSample(sample(cmd, start + 400, 102)));
+        assertTrue(meterView(cmd).get("estimatedAmount").isNull());
+        assertEquals(
+                3,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM charge_order_energy_record", Integer.class));
+        db.update(
+                "UPDATE charge_device SET heartbeat_until=CURRENT_TIMESTAMP WHERE device_code=?",
+                CODE);
+        assertEquals("INACTIVE_SESSION", sendSample(sample(cmd, start + 500, 110)));
+        assertFalse(meterView(cmd).get("online").asBoolean());
+        heartbeat("IDLE", receipt(cmd, "ENDED").put("meterKwh", 102));
+        submit(other, request(), 200);
+        assertEquals("INACTIVE_SESSION", sendSample(sample(cmd, start + 600, 115)));
+        assertEquals("AWAITING_REVIEW", detail(order).get("state").asText());
+    }
+
+    private long midnight(String date) {
+        return java.time.LocalDate.parse(date)
+                .atStartOfDay(java.time.ZoneId.of("Asia/Shanghai"))
+                .toInstant()
+                .toEpochMilli();
+    }
+
+    @Test
+    void peakValleyAndHolidayDeltasUseFrozenRatesWithSeparateRounding() throws Exception {
+        JsonNode cmd = runningOrder();
+        String order = cmd.get("orderNo").asText();
+        long boundary = midnight("2025-11-30") - 2 * 3600000;
+        db.update(
+                "UPDATE charge_order SET started_ms=? WHERE order_no=?", boundary - 600000, order);
+        db.update(
+                "UPDATE charge_order_price_period SET electricity_rate=1,service_rate=0.3 WHERE"
+                    + " order_no=? AND day_key='DAILY'",
+                order);
+        db.update(
+                "INSERT INTO charge_order_price_period"
+                    + " VALUES(?,'DAILY','22:00','VALLEY',0.5,0.3),(?,'2025-11-30','00:00','FLAT',0,0)",
+                order,
+                order);
+        publish(2, 1.99);
+        assertEquals("ACCEPTED", sendSample(sample(cmd, boundary, 102.505)));
+        assertEquals("ACCEPTED", sendSample(sample(cmd, boundary + 1200000, 106.515)));
+        JsonNode view = meterView(cmd);
+        assertEquals(4.51, view.get("electricityFee").asDouble());
+        assertEquals(1.95, view.get("serviceFee").asDouble());
+        assertEquals(6.46, view.get("estimatedAmount").asDouble());
+        assertFalse(view.get("fresh").asBoolean());
+        long holiday = midnight("2025-11-30");
+        sendSample(sample(cmd, holiday, 106.515));
+        sendSample(sample(cmd, holiday + 60000, 107.515));
+        assertEquals(6.46, meterView(cmd).get("estimatedAmount").asDouble());
+    }
+
+    @Test
+    void missingBoundaryKeepsUsageAndWithholdsTheAmount() throws Exception {
+        JsonNode cmd = runningOrder();
+        String order = cmd.get("orderNo").asText();
+        long boundary = midnight("2025-12-25");
+        db.update("UPDATE charge_order SET started_ms=? WHERE order_no=?", boundary - 30000, order);
+        db.update(
+                "INSERT INTO charge_order_price_period VALUES(?,'2025-12-25','00:00','VALLEY',0,0)",
+                order);
+        sendSample(sample(cmd, boundary + 30000, 103));
+        JsonNode view = meterView(cmd);
+        assertEquals(3, view.get("energyKwh").asInt());
+        assertEquals("MISSING_BOUNDARY", view.get("priceIssue").asText());
+        assertTrue(view.get("estimatedAmount").isNull());
     }
 }

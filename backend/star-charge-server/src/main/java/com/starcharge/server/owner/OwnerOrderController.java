@@ -1,5 +1,6 @@
 package com.starcharge.server.owner;
 
+import com.starcharge.server.admin.ChargingMeters;
 import com.starcharge.server.common.ApiResponse;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,7 +25,10 @@ import javax.validation.constraints.*;
 public class OwnerOrderController {
     private final ChargingOrders orders;
 
-    OwnerOrderController(ChargingOrders orders) {
+    private final ChargingMeters meters;
+
+    OwnerOrderController(ChargingOrders orders, ChargingMeters meters) {
+        this.meters = meters;
         this.orders = orders;
     }
 
@@ -50,6 +54,15 @@ public class OwnerOrderController {
     public ApiResponse<ChargingOrders.OrderView> getOwnerOrder(
             @Parameter(hidden = true) Authentication actor, @PathVariable String orderNo) {
         return ApiResponse.success(orders.detail((Long) actor.getPrincipal(), orderNo));
+    }
+
+    @GetMapping("/{orderNo}/meter")
+    @Operation(
+            summary = "查看我的充电实时计量",
+            description = "返回最近一次有效采样、电量和按订单费率快照计算的预估费用。缺少分界读数或表读数回退时金额待核对。")
+    public ApiResponse<ChargingMeters.Snapshot> getOwnerMeter(
+            @Parameter(hidden = true) Authentication actor, @PathVariable String orderNo) {
+        return ApiResponse.success(meters.snapshot((Long) actor.getPrincipal(), orderNo));
     }
 
     public static class StartCharging {

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.math.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
@@ -115,7 +116,7 @@ final class SimulatorSessions {
                                 .put("outcome", "ENDED")
                                 .put("eventAt", now)
                                 .put("reason", "模拟设备因枪位故障停止供电");
-                ended.remove("meterKwh");
+                ended.put("meterKwh", meterAt(receipt, now).stripTrailingZeros());
                 saveReceipt(id, record, ended);
             } else if (baseGuns.has(gun)) guns.put(gun, "CHARGING");
         }
@@ -131,7 +132,7 @@ final class SimulatorSessions {
                 next.put("outcome", "REJECTED")
                         .put("reason", expired ? "启动指令已过期，设备未供电" : "枪位不可用，设备未供电");
             } else {
-                next.put("outcome", "STARTED").put("meterKwh", 0);
+                next.put("outcome", "STARTED").put("meterKwh", lastMeter(gun).stripTrailingZeros());
                 guns.put(gun, "CHARGING");
             }
             saveReceipt(id, record, next);
@@ -142,6 +143,49 @@ final class SimulatorSessions {
             body.set("startReceipt", pending.next());
             pending.remove();
         }
+    }
+
+    // The simulator supplies 240 V at 15 A (3.6 kW). The journal fixes the time and meter origin
+    // across restarts.
+    private BigDecimal meterAt(JsonNode start, long now) {
+        return start.get("meterKwh")
+                .decimalValue()
+                .add(BigDecimal.valueOf(Math.max(0, now - start.get("eventAt").asLong()), 6))
+                .setScale(3, RoundingMode.DOWN);
+    }
+
+    private BigDecimal lastMeter(String gun) {
+        BigDecimal last = BigDecimal.ZERO;
+        for (JsonNode record : records) {
+            JsonNode receipt = record.get("receipt");
+            if ("ENDED".equals(receipt.path("outcome").asText())
+                    && gun.equals(receipt.path("gunNo").asText())
+                    && receipt.path("meterKwh").isNumber())
+                last = last.max(receipt.get("meterKwh").decimalValue());
+        }
+        return last;
+    }
+
+    synchronized List<ObjectNode> meterSamples(long now) {
+        List<ObjectNode> samples = new ArrayList<>();
+        for (JsonNode record : records) {
+            JsonNode receipt = record.get("receipt");
+            String gun = receipt.get("gunNo").asText();
+            if (!"STARTED".equals(receipt.get("outcome").asText())
+                    || !baseGuns.has(gun)
+                    || now < receipt.get("eventAt").asLong()) continue;
+            samples.add(
+                    json.createObjectNode()
+                            .put("orderNo", receipt.get("orderNo").asText())
+                            .put("sessionId", receipt.get("sessionId").asText())
+                            .put("gunNo", gun)
+                            .put("sampledAt", now)
+                            .put("meterKwh", meterAt(receipt, now))
+                            .put("powerKw", new BigDecimal("3.6"))
+                            .put("voltageV", 240)
+                            .put("currentA", 15));
+        }
+        return samples;
     }
 
     private void saveReceipt(String id, ObjectNode record, ObjectNode receipt) throws IOException {

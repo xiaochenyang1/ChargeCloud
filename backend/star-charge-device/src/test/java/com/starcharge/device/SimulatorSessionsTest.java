@@ -2,6 +2,7 @@ package com.starcharge.device;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -111,5 +112,28 @@ class SimulatorSessionsTest {
         ObjectNode replay = snapshot(device, 61);
         assertEquals(end.get("startReceipt").toString(), replay.get("startReceipt").toString());
         assertEquals("IDLE", replay.at("/guns/01").asText());
+    }
+
+    @Test
+    void metersSurviveRestartAndTheNextSessionStartsAtThePreviousEndReading() throws Exception {
+        SimulatorSessions device = open();
+        ObjectNode c = command();
+        device.command(envelope(c, key), 10);
+        snapshot(device, 20);
+        ObjectNode first = device.meterSamples(10020).get(0);
+        assertEquals(0.010, first.get("meterKwh").asDouble());
+        assertEquals(c.get("sessionId"), first.get("sessionId"));
+        device = open();
+        assertEquals(first, device.meterSamples(10020).get(0));
+        device = open("FAULT");
+        JsonNode end = snapshot(device, 20020).get("startReceipt");
+        assertEquals(0.020, end.get("meterKwh").asDouble());
+        assertTrue(device.meterSamples(21020).isEmpty());
+        device = open();
+        ObjectNode next = command().put("expiresAt", 40000);
+        device.command(envelope(next, key), 21000);
+        JsonNode started = snapshot(device, 21020).get("startReceipt");
+        assertEquals(0.020, started.get("meterKwh").asDouble());
+        assertEquals(0.021, device.meterSamples(22020).get(0).get("meterKwh").asDouble());
     }
 }

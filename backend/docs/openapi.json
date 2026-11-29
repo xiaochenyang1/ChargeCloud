@@ -543,22 +543,22 @@
               }
             }
           },
-          "200" : {
-            "description" : "成功",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseAdminStation"
-                }
-              }
-            }
-          },
           "401" : {
             "description" : "需要有效的后台令牌",
             "content" : {
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAdminStation"
                 }
               }
             }
@@ -706,22 +706,22 @@
               }
             }
           },
-          "200" : {
-            "description" : "成功",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseAdminStation"
-                }
-              }
-            }
-          },
           "401" : {
             "description" : "需要有效的后台令牌",
             "content" : {
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAdminStation"
                 }
               }
             }
@@ -1241,6 +1241,78 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/device-events/{deviceCode}/meter" : {
+      "post" : {
+        "tags" : [ "设备计量" ],
+        "summary" : "接收设备充电计量采样",
+        "description" : "按设备、枪号、订单和会话核对。签名为 Base64(HMAC-SHA256(设备密钥, meter + 换行 + 设备编号 + 换行 + 原始正文))。相同采样时间只入库一次。",
+        "operationId" : "acceptMeterSample",
+        "parameters" : [ {
+          "name" : "deviceCode",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[A-Z0-9_-]{1,64}",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Sample"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseResult"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "deviceSignature" : [ ]
+        } ]
       }
     },
     "/api/v1/device-events/{deviceCode}/heartbeat" : {
@@ -2543,6 +2615,67 @@
         } ]
       }
     },
+    "/api/v1/owners/orders/{orderNo}/meter" : {
+      "get" : {
+        "tags" : [ "车主充电订单" ],
+        "summary" : "查看我的充电实时计量",
+        "description" : "返回最近一次有效采样、电量和按订单费率快照计算的预估费用。缺少分界读数或表读数回退时金额待核对。",
+        "operationId" : "getOwnerMeter",
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSnapshot"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/owners/me" : {
       "get" : {
         "tags" : [ "车主账户" ],
@@ -2654,22 +2787,22 @@
               }
             }
           },
-          "200" : {
-            "description" : "成功",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseStationPageAdminStation"
-                }
-              }
-            }
-          },
           "401" : {
             "description" : "需要有效的后台令牌",
             "content" : {
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseStationPageAdminStation"
                 }
               }
             }
@@ -3296,6 +3429,73 @@
           }
         }
       },
+      "Sample" : {
+        "required" : [ "currentA", "gunNo", "meterKwh", "orderNo", "powerKw", "sampledAt", "sessionId", "voltageV" ],
+        "type" : "object",
+        "properties" : {
+          "orderNo" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "sessionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "gunNo" : {
+            "pattern" : "[A-Z0-9_-]{1,32}",
+            "type" : "string"
+          },
+          "sampledAt" : {
+            "type" : "integer",
+            "description" : "设备采样时间，Unix 毫秒",
+            "format" : "int64"
+          },
+          "meterKwh" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "description" : "累计电表读数（kWh）"
+          },
+          "powerKw" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "voltageV" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "currentA" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          }
+        }
+      },
+      "ApiResponseResult" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Result"
+          }
+        }
+      },
+      "Result" : {
+        "type" : "object",
+        "properties" : {
+          "disposition" : {
+            "type" : "string",
+            "enum" : [ "ACCEPTED", "DUPLICATE", "CONFLICT", "OUT_OF_ORDER", "INVALID_TIME", "INACTIVE_SESSION", "METER_ROLLBACK" ]
+          }
+        }
+      },
       "Heartbeat" : {
         "required" : [ "guns", "online", "reportedAt" ],
         "type" : "object",
@@ -3822,6 +4022,79 @@
             }
           },
           "nextBeforeId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseSnapshot" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Snapshot"
+          }
+        }
+      },
+      "Snapshot" : {
+        "type" : "object",
+        "properties" : {
+          "orderNo" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "online" : {
+            "type" : "boolean"
+          },
+          "startMeterKwh" : {
+            "type" : "number"
+          },
+          "sampledAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "durationSeconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "meterKwh" : {
+            "type" : "number"
+          },
+          "energyKwh" : {
+            "type" : "number"
+          },
+          "powerKw" : {
+            "type" : "number"
+          },
+          "voltageV" : {
+            "type" : "number"
+          },
+          "currentA" : {
+            "type" : "number"
+          },
+          "electricityFee" : {
+            "type" : "number"
+          },
+          "serviceFee" : {
+            "type" : "number"
+          },
+          "estimatedAmount" : {
+            "type" : "number"
+          },
+          "fresh" : {
+            "type" : "boolean"
+          },
+          "priceIssue" : {
             "type" : "string"
           }
         }
