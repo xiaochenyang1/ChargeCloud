@@ -876,7 +876,7 @@
       "post" : {
         "tags" : [ "充电账单支付" ],
         "summary" : "接收支付宝异步支付通知",
-        "description" : "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。处理或幂等重放成功返回纯文本 success。",
+        "description" : "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。已签名的退款通知触发原单的退款核对。处理或幂等重放成功返回纯文本 success。",
         "operationId" : "alipayNotification",
         "requestBody" : {
           "content" : {
@@ -1196,6 +1196,155 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/orders/{orderNo}/refunds" : {
+      "get" : {
+        "tags" : [ "充电订单退款" ],
+        "summary" : "查看我的退款记录和可退金额",
+        "operationId" : "myRefunds",
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRefundHistory"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "充电订单退款" ],
+        "summary" : "申请充电订单原路退款",
+        "description" : "相同请求编号可安全重试，累计申请金额受原支付流水可退额度限制。",
+        "operationId" : "applyRefund",
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundApplication"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRefundItem"
                 }
               }
             }
@@ -1647,6 +1796,85 @@
         },
         "security" : [ {
           "deviceSignature" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/refunds/{refundNo}/review" : {
+      "post" : {
+        "tags" : [ "充电订单退款" ],
+        "summary" : "审核站点订单退款申请",
+        "description" : "运营商管理员批准或驳回。批准后后台使用固定退款单号向原支付宝交易提交并核对结果。",
+        "operationId" : "reviewRefund",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "refundNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundDecision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRefundItem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
         } ]
       }
     },
@@ -3368,6 +3596,87 @@
         } ]
       }
     },
+    "/api/v1/admin/stations/{stationId}/refunds/pending" : {
+      "get" : {
+        "tags" : [ "充电订单退款" ],
+        "summary" : "查询本站待审核退款",
+        "operationId" : "pendingRefunds",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRefundPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/billing" : {
       "get" : {
         "tags" : [ "充电账单与核账" ],
@@ -3507,6 +3816,94 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseReview"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/billing/{orderNo}/refunds" : {
+      "get" : {
+        "tags" : [ "充电订单退款" ],
+        "summary" : "查看站点订单退款明细",
+        "operationId" : "stationRefunds",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRefundHistory"
                 }
               }
             }
@@ -3938,7 +4335,7 @@
         }
       },
       "AlipayNotifyForm" : {
-        "required" : [ "app_id", "out_trade_no", "seller_id", "sign", "sign_type", "total_amount", "trade_no", "trade_status" ],
+        "required" : [ "app_id", "out_trade_no", "seller_id", "sign", "sign_type", "trade_no" ],
         "type" : "object",
         "properties" : {
           "app_id" : {
@@ -3959,11 +4356,23 @@
           },
           "trade_status" : {
             "type" : "string",
-            "description" : "交易状态"
+            "description" : "支付通知必填，支付宝交易状态"
           },
           "total_amount" : {
             "type" : "string",
-            "description" : "交易总金额（元）"
+            "description" : "支付通知必填，交易总金额（元）"
+          },
+          "out_biz_no" : {
+            "type" : "string",
+            "description" : "退款通知对应的商户退款请求号"
+          },
+          "gmt_refund" : {
+            "type" : "string",
+            "description" : "渠道退款时间"
+          },
+          "refund_fee" : {
+            "type" : "string",
+            "description" : "渠道通知的退款金额"
           },
           "sign_type" : {
             "type" : "string",
@@ -4138,6 +4547,78 @@
           },
           "stopAcknowledged" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "RefundApplication" : {
+        "required" : [ "amount", "reason", "requestId" ],
+        "type" : "object",
+        "properties" : {
+          "requestId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "amount" : {
+            "minimum" : 0.01,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "reason" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseRefundItem" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RefundItem"
+          }
+        }
+      },
+      "RefundItem" : {
+        "type" : "object",
+        "properties" : {
+          "refundNo" : {
+            "type" : "string"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "reviewNote" : {
+            "type" : "string"
+          },
+          "lastIssue" : {
+            "type" : "string"
+          },
+          "amount" : {
+            "type" : "number"
+          },
+          "createdAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "reviewedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recordedAt" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
@@ -4429,6 +4910,20 @@
             "type" : "string"
           },
           "signature" : {
+            "type" : "string"
+          }
+        }
+      },
+      "RefundDecision" : {
+        "required" : [ "approve", "note" ],
+        "type" : "object",
+        "properties" : {
+          "approve" : {
+            "type" : "boolean"
+          },
+          "note" : {
+            "maxLength" : 200,
+            "minLength" : 0,
             "type" : "string"
           }
         }
@@ -5168,6 +5663,46 @@
           }
         }
       },
+      "ApiResponseRefundHistory" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RefundHistory"
+          }
+        }
+      },
+      "RefundHistory" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RefundItem"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string"
+          },
+          "paid" : {
+            "type" : "number"
+          },
+          "refunded" : {
+            "type" : "number"
+          },
+          "reserved" : {
+            "type" : "number"
+          },
+          "available" : {
+            "type" : "number"
+          }
+        }
+      },
       "ApiResponseSnapshot" : {
         "type" : "object",
         "properties" : {
@@ -5335,6 +5870,34 @@
             "type" : "string",
             "description" : "下一页的 afterId，末页为空",
             "nullable" : true
+          }
+        }
+      },
+      "ApiResponseRefundPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RefundPage"
+          }
+        }
+      },
+      "RefundPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RefundItem"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string"
           }
         }
       },

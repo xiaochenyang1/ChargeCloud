@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
+import OrderRefunds from "../../shared/OrderRefunds.vue";
 import OwnerPayment from "./OwnerPayment.vue";
 import ChargeBill from "../../shared/ChargeBill.vue";
 import type { BillDetail } from "../../shared/billing";
@@ -46,6 +47,13 @@ watch(
 </script>
 <template>
   <ChargeBill v-if="detail" :detail="detail" />
+  <OrderRefunds
+    v-if="detail?.bill?.paymentNo"
+    :key="orderNo"
+    :order-no="orderNo"
+    :auth-headers="ownerHeaders"
+    @unauthorized="emit('unauthorized')"
+  />
   <OwnerPayment
     v-if="detail?.bill && detail.order.state === 'PENDING_PAYMENT'"
     :key="orderNo"

@@ -60,7 +60,7 @@ public class AdminStationService {
                 Integer.class, station, actor) > 0;
     }
 
-    AdminStation writable(long adminId, long stationId) {
+    public AdminStation writable(long adminId, long stationId) {
         List<AdminStation> rows = db.query(SELECT + "WHERE s.id = ? AND " + CAN_PUBLISH + " FOR UPDATE",
                 STATION, stationId, adminId);
         if (rows.isEmpty()) {

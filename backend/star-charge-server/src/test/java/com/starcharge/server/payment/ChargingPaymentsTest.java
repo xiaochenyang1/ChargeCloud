@@ -20,6 +20,7 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
@@ -35,19 +36,26 @@ import java.util.function.Function;
             "spring.datasource.password=",
             "billing.worker.enabled=false",
             "payment.reconciliation-cron=-",
+            "refund.reconciliation-cron=-",
             "ALIPAY_APP_ID=2026000000000000",
             "ALIPAY_SELLER_ID=2088000000000000",
             "ALIPAY_NOTIFY_URL=https://api.example.test/api/v1/payments/alipay/notify",
             "ALIPAY_H5_URL=https://h5.example.test/"
         })
 @AutoConfigureMockMvc
-@Sql({"classpath:fixtures/demo.sql", "classpath:fixtures/demo_equipment.sql"})
+@Sql({
+    "classpath:fixtures/demo.sql",
+    "classpath:fixtures/demo_equipment.sql",
+    "classpath:fixtures/demo_admin.sql"
+})
 class ChargingPaymentsTest {
     private static final KeyPair MERCHANT = keys(), CHANNEL = keys();
     private static final AtomicInteger OWNERS = new AtomicInteger();
     @Autowired MockMvc http;
     @Autowired ChargingPayments payments;
     @Autowired PaymentLedger ledger;
+    @Autowired RefundLedger refunds;
+    @Autowired RefundWorker refundWorker;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
     @Autowired AlipaySandbox channel;
@@ -181,9 +189,13 @@ class ChargingPaymentsTest {
                         String query =
                                 URLDecoder.decode(exchange.getRequestURI().getRawQuery(), "UTF-8");
                         String method =
-                                query.contains("method=alipay.trade.close")
-                                        ? "alipay_trade_close_response"
-                                        : "alipay_trade_query_response";
+                                Arrays.stream(query.split("&"))
+                                                .filter(q -> q.startsWith("method="))
+                                                .findFirst()
+                                                .get()
+                                                .substring(7)
+                                                .replace('.', '_')
+                                        + "_response";
                         String body = reply.apply(method).toString();
                         byte[] wire =
                                 ("{\""
@@ -223,6 +235,11 @@ class ChargingPaymentsTest {
             ReflectionTestUtils.setField(channel, "client", original);
             server.stop(0);
         }
+        db.update(
+                "DELETE FROM refund_record WHERE refund_no IN (SELECT refund_no FROM refund_order"
+                    + " WHERE order_no=?)",
+                order);
+        db.update("DELETE FROM refund_order WHERE order_no=?", order);
         db.update("DELETE FROM payment_record WHERE order_no=?", order);
         db.update("DELETE FROM payment_order WHERE order_no=?", order);
     }
@@ -359,5 +376,110 @@ class ChargingPaymentsTest {
         assertEquals(number, payments.checkout(owner, order).paymentNo);
         assertTrue(ledger.byNumber(number).expiresAt > System.currentTimeMillis());
         assertEquals(0, records());
+    }
+
+    private String payBill() {
+        String payment = payments.checkout(owner, order).paymentNo;
+        ledger.apply(notification(payment, "5.46"));
+        return payment;
+    }
+
+    private RefundController.RefundApplication application(String amount) {
+        RefundController.RefundApplication body = new RefundController.RefundApplication();
+        body.amount = new BigDecimal(amount);
+        body.reason = "费用复核";
+        body.requestId = UUID.randomUUID();
+        return body;
+    }
+
+    private RefundLedger.RefundItem decide(String refund, boolean approve) {
+        long admin =
+                db.queryForObject(
+                        "SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        long station =
+                db.queryForObject(
+                        "SELECT station_id FROM charge_order WHERE order_no=?", Long.class, order);
+        RefundController.RefundDecision decision = new RefundController.RefundDecision();
+        decision.approve = approve;
+        decision.note = "核对完成";
+        return refunds.review(admin, station, refund, decision);
+    }
+
+    private void checkAgain(String refund) {
+        db.update("UPDATE refund_order SET next_check_ms=0 WHERE refund_no=?", refund);
+        refundWorker.process(refund);
+    }
+
+    private RefundLedger.RefundHistory history() {
+        return refunds.owner(owner, order, Long.MAX_VALUE, 20);
+    }
+
+    @Test
+    void refundReservationIsIdempotentAndReleasedByRejection() {
+        payBill();
+        RefundController.RefundApplication body = application("2.46");
+        String refund = refunds.apply(owner, order, body).refundNo;
+        assertEquals(refund, refunds.apply(owner, order, body).refundNo);
+        assertThrows(AdminProblem.class, () -> refunds.apply(owner, order, application("3.01")));
+        assertThrows(AdminProblem.class, () -> refunds.apply(owner + 100, order, body));
+        assertEquals("REJECTED", decide(refund, false).state);
+        assertEquals("REJECTED", decide(refund, false).state);
+        assertThrows(AdminProblem.class, () -> decide(refund, true));
+        assertEquals(0, new BigDecimal("5.46").compareTo(history().available));
+    }
+
+    @Test
+    void partialRefundNeedsSignedPerRequestAmountAndIdentifiers() throws Exception {
+        String payment = payBill();
+        String refund = refunds.apply(owner, order, application("2.00")).refundNo;
+        decide(refund, true);
+        AtomicInteger queries = new AtomicInteger();
+        channelReplies(
+                method -> {
+                    ObjectNode response = success(payment, "TRADE_SUCCESS");
+                    if (method.equals("alipay_trade_refund_response"))
+                        return response.put("refund_fee", "5.46").put("fund_change", "Y");
+                    int n = queries.incrementAndGet();
+                    return response.put("refund_status", "REFUND_SUCCESS")
+                            .put("out_request_no", n == 1 ? "wrong" : refund)
+                            .put("refund_amount", n == 2 ? "5.46" : "2.00");
+                },
+                CHANNEL);
+        refundWorker.process(refund);
+        assertEquals("PROCESSING", history().items.get(0).state);
+        checkAgain(refund);
+        checkAgain(refund);
+        assertEquals("PROCESSING", history().items.get(0).state);
+        checkAgain(refund);
+        checkAgain(refund);
+        assertEquals("REFUNDED", history().items.get(0).state);
+        assertEquals(3, queries.get());
+        assertEquals(0, new BigDecimal("2.00").compareTo(history().refunded));
+        assertEquals(
+                1,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM refund_record WHERE refund_no=?",
+                        Integer.class,
+                        refund));
+    }
+
+    @Test
+    void badRefundSignatureRetainsReservationUntilVerified() throws Exception {
+        String payment = payBill();
+        String refund = refunds.apply(owner, order, application("5.46")).refundNo;
+        decide(refund, true);
+        channelReplies(
+                method ->
+                        success(payment, "TRADE_SUCCESS")
+                                .put("out_request_no", refund)
+                                .put("refund_status", "REFUND_SUCCESS")
+                                .put("refund_amount", "5.46"),
+                MERCHANT);
+        refundWorker.process(refund);
+        checkAgain(refund);
+        assertEquals("PROCESSING", history().items.get(0).state);
+        assertNotNull(history().items.get(0).lastIssue);
+        assertEquals(0, history().available.signum());
+        assertEquals(0, history().refunded.signum());
     }
 }

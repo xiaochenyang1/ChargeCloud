@@ -63,3 +63,25 @@ export interface BillReview {
     createdAt: number;
   }[];
 }
+
+export interface RefundItem {
+  refundNo: string;
+  orderNo: string;
+  state: "REQUESTED" | "REJECTED" | "PROCESSING" | "REFUNDED";
+  amount: number;
+  reason: string;
+  reviewNote: string | null;
+  lastIssue: string | null;
+  createdAt: number;
+  recordedAt: number | null;
+}
+export interface RefundPage {
+  items: RefundItem[];
+  nextBeforeId: string | null;
+}
+export interface RefundHistory extends RefundPage {
+  paid: number;
+  available: number;
+  refunded: number;
+  reserved: number;
+}

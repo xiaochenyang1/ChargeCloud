@@ -130,7 +130,7 @@ class AlipaySandbox {
         }
     }
 
-    Trade notification(Map<String, String> fields) {
+    void verifyNotification(Map<String, String> fields) {
         requireConfigured();
         if (!"RSA2".equals(fields.get("sign_type"))
                 || !appId.equals(fields.get("app_id"))
@@ -142,6 +142,10 @@ class AlipaySandbox {
         } catch (AlipayApiException | IllegalArgumentException e) {
             throw invalid();
         }
+    }
+
+    Trade notification(Map<String, String> fields) {
+        verifyNotification(fields);
         return new Trade(
                 fields.get("out_trade_no"),
                 fields.get("trade_no"),
@@ -184,6 +188,72 @@ class AlipaySandbox {
             if (!response.isSuccess()
                     || !p.paymentNo.equals(response.getOutTradeNo())
                     || !trade.tradeNo.equals(response.getTradeNo())) throw unavailable();
+        } catch (AlipayApiException e) {
+            throw unavailable();
+        }
+    }
+
+    private void refundMerchant(RefundLedger.Work w) {
+        requireConfigured();
+        if (!appId.equals(w.appId) || !sellerId.equals(w.sellerId))
+            throw RefundLedger.conflict("退款商户与原收款商户不符");
+    }
+
+    void submitRefund(RefundLedger.Work w) {
+        refundMerchant(w);
+        AlipayTradeRefundModel model = new AlipayTradeRefundModel();
+        model.setOutTradeNo(w.paymentNo);
+        model.setTradeNo(w.tradeNo);
+        model.setOutRequestNo(w.refundNo);
+        model.setRefundAmount(w.amount.toPlainString());
+        model.setRefundReason(w.reason);
+        AlipayTradeRefundRequest request = new AlipayTradeRefundRequest();
+        request.setBizModel(model);
+        try {
+            AlipayTradeRefundResponse response = client.execute(request);
+            if (!response.isSuccess()
+                    || !w.paymentNo.equals(response.getOutTradeNo())
+                    || !w.tradeNo.equals(response.getTradeNo())) throw unavailable();
+            // refund_fee 为整笔交易累计退款金额。逐笔入账以退款查询结果为准。
+        } catch (AlipayApiException e) {
+            throw unavailable();
+        }
+    }
+
+    boolean refundConfirmed(RefundLedger.Work w) {
+        refundMerchant(w);
+        AlipayTradeFastpayRefundQueryModel model = new AlipayTradeFastpayRefundQueryModel();
+        model.setOutTradeNo(w.paymentNo);
+        model.setTradeNo(w.tradeNo);
+        model.setOutRequestNo(w.refundNo);
+        AlipayTradeFastpayRefundQueryRequest request = new AlipayTradeFastpayRefundQueryRequest();
+        request.setBizModel(model);
+        try {
+            AlipayTradeFastpayRefundQueryResponse response = client.execute(request);
+            if (!response.isSuccess()) {
+                if ("ACQ.TRADE_NOT_EXIST".equals(response.getSubCode())
+                        || "ACQ.REFUND_NOT_EXIST".equals(response.getSubCode())) return false;
+                throw unavailable();
+            }
+            String status = response.getRefundStatus();
+            if (status == null || status.isEmpty()) {
+                if ((response.getOutTradeNo() != null
+                                && !w.paymentNo.equals(response.getOutTradeNo()))
+                        || (response.getTradeNo() != null
+                                && !w.tradeNo.equals(response.getTradeNo()))
+                        || (response.getOutRequestNo() != null
+                                && !w.refundNo.equals(response.getOutRequestNo()))) throw invalid();
+                return false;
+            }
+            if (!"REFUND_SUCCESS".equals(status)
+                    || !w.refundNo.equals(response.getOutRequestNo())
+                    || !w.paymentNo.equals(response.getOutTradeNo())
+                    || !w.tradeNo.equals(response.getTradeNo())) throw invalid();
+            String amount = response.getRefundAmount();
+            if (amount == null
+                    || !amount.matches("[0-9]{1,22}(\\.[0-9]{1,2})?")
+                    || w.amount.compareTo(new BigDecimal(amount)) != 0) throw invalid();
+            return true;
         } catch (AlipayApiException e) {
             throw unavailable();
         }

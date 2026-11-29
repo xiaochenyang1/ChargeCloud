@@ -7,9 +7,12 @@ import {
   type BillingOrder,
   type BillReview,
 } from "../../shared/billing";
+import OrderRefunds from "../../shared/OrderRefunds.vue";
+import PendingRefunds from "./PendingRefunds.vue";
 import IssueCoupon from "./IssueCoupon.vue";
 import ChargeBill from "../../shared/ChargeBill.vue";
 const props = defineProps<{ stationId: string }>();
+const queue = ref<InstanceType<typeof PendingRefunds> | null>(null);
 const rows = ref<BillingOrder[]>([]),
   view = ref<BillReview | null>(null),
   cursor = ref<string | null>(null),
@@ -138,6 +141,7 @@ const labels: Record<string, string> = {
         :disabled="busy || saving"
         @click="
           load();
+          queue?.load();
           if (selected) open(selected);
         "
       >
@@ -145,6 +149,12 @@ const labels: Record<string, string> = {
       </button>
     </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
+    <PendingRefunds
+      ref="queue"
+      :key="stationId"
+      :station-id="stationId"
+      @open="open"
+    />
     <div class="billing-layout">
       <section class="panel">
         <h2>已结束订单</h2>
@@ -171,6 +181,14 @@ const labels: Record<string, string> = {
         <h2>{{ view.detail.order.stationName }}</h2>
         <p>{{ view.detail.order.orderNo }}</p>
         <ChargeBill :detail="view.detail" />
+        <OrderRefunds
+          v-if="view.detail.bill?.paymentNo"
+          :key="view.detail.order.orderNo"
+          :order-no="view.detail.order.orderNo"
+          :station-id="stationId"
+          :can-review="view.canReview"
+          @reviewed="queue?.load()"
+        />
         <IssueCoupon
           v-if="view.canReview"
           :key="view.detail.order.orderNo"

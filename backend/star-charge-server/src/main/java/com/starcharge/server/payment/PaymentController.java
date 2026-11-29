@@ -13,8 +13,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.core.Authentication;
 import org.springframework.util.MultiValueMap;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.*;
 
 @RestController
@@ -24,9 +26,15 @@ public class PaymentController {
     private static final Logger log = LoggerFactory.getLogger(PaymentController.class);
     private final ChargingPayments payments;
     private final PaymentLedger ledger;
+    private final RefundLedger refunds;
     private final AlipaySandbox channel;
 
-    PaymentController(ChargingPayments payments, PaymentLedger ledger, AlipaySandbox channel) {
+    PaymentController(
+            ChargingPayments payments,
+            PaymentLedger ledger,
+            AlipaySandbox channel,
+            RefundLedger refunds) {
+        this.refunds = refunds;
         this.payments = payments;
         this.ledger = ledger;
         this.channel = channel;
@@ -62,11 +70,20 @@ public class PaymentController {
         @Schema(required = true, description = "支付宝交易号")
         public String trade_no;
 
-        @Schema(required = true, description = "交易状态")
+        @Schema(description = "支付通知必填，支付宝交易状态")
         public String trade_status;
 
-        @Schema(required = true, description = "交易总金额（元）")
+        @Schema(description = "支付通知必填，交易总金额（元）")
         public String total_amount;
+
+        @Schema(description = "退款通知对应的商户退款请求号")
+        public String out_biz_no;
+
+        @Schema(description = "渠道退款时间")
+        public String gmt_refund;
+
+        @Schema(description = "渠道通知的退款金额")
+        public String refund_fee;
 
         @Schema(required = true, example = "RSA2")
         public String sign_type;
@@ -81,7 +98,9 @@ public class PaymentController {
             produces = "text/plain")
     @Operation(
             summary = "接收支付宝异步支付通知",
-            description = "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。处理或幂等重放成功返回纯文本 success。")
+            description =
+                    "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。已签名的退款通知触发原单的退款核对。处理或幂等重放成功返回纯文本"
+                            + " success。")
     public String alipayNotification(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
                             required = true,
@@ -100,7 +119,16 @@ public class PaymentController {
             values.put(field.getKey(), field.getValue().get(0));
         }
         try {
-            ledger.apply(channel.notification(values));
+            if (isRefundNotice(values)) {
+                channel.verifyNotification(values);
+                PaymentLedger.Attempt payment = ledger.byNumber(values.get("out_trade_no"));
+                channel.merchant(payment);
+                String number = values.get("out_biz_no");
+                refunds.notifyRefund(
+                        payment,
+                        values.get("trade_no"),
+                        StringUtils.hasText(number) ? number : null);
+            } else ledger.apply(channel.notification(values));
             return "success";
         } catch (DataAccessException e) {
             log.warn("支付宝回执入账失败，将由渠道重试（{}）", e.getClass().getSimpleName());
@@ -108,5 +136,14 @@ public class PaymentController {
         } catch (AdminProblem e) {
             return "failure";
         }
+    }
+
+    private static boolean isRefundNotice(Map<String, String> fields) {
+        if (StringUtils.hasText(fields.get("gmt_refund"))) return true;
+        String fee = fields.get("refund_fee");
+        return StringUtils.hasText(fields.get("out_biz_no"))
+                && fee != null
+                && fee.matches("[0-9]{1,22}(\\.[0-9]{1,2})?")
+                && new BigDecimal(fee).signum() > 0;
     }
 }

@@ -146,6 +146,14 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 收银台有效期为 15 分钟。到期后先查单，已成功的交易补记入账，等待买家支付的交易向渠道关单。确认关闭后可发起新的支付单。渠道查无交易时，再次付款沿用原商户单号。查单或关单结果不确定时保留原单待核对。支付记录可从车主账单和获授权站点的账单详情读取。[V14 迁移](star-charge-server/src/main/resources/db/migration/V14__alipay_charging_payments.sql)
 
+## 充电账单原路退款
+
+车主在 `/api/v1/owners/orders/{orderNo}/refunds` 使用 `GET` 查看退款明细和可退余额，使用 `POST` 提交 `requestId`、`amount` 和 `reason`。同一请求号重复提交相同内容会返回原申请。不同请求在原订单下串行核对额度，累计已退和已占用的总额以原支付流水实付金额为限。
+
+站点接口位于 `/api/v1/admin/stations/{stationId}` 下。`GET /refunds/pending` 列出待审核申请，`GET /billing/{orderNo}/refunds` 查询订单退款明细。运营商管理员用 `POST /refunds/{refundNo}/review` 提交 `approve` 和 `note`。审批与操作日志同事务保存。批准的退款单占用额度至退款确认，驳回即时释放额度。
+
+服务以原支付商户、支付宝交易号和固定的 `out_request_no` 提交退款。核对任务使用 `alipay.trade.fastpay.refund.query`，验签并核对原商户支付单号、支付宝交易号、退款请求号、单笔退款金额和 `REFUND_SUCCESS` 状态后写入唯一流水。收款通知地址同时接收带退款标识的支付宝通知，验签后唤醒原单的查单任务。渠道结果不明时保留原退款号和额度，服务重启后继续核对。[V15 迁移](star-charge-server/src/main/resources/db/migration/V15__charging_refunds.sql)
+
 ## 接口验收
 
 ```sh
@@ -171,7 +179,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V14 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V15 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 
