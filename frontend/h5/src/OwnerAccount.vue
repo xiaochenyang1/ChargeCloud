@@ -443,16 +443,20 @@ async function submit() {
 .credential-fields :deep(.van-field) {
   padding: 12px 0;
 }
+.credential-fields :deep(.van-field__label),
+.credential-fields :deep(.van-field__body) {
+  min-height: 44px;
+}
 .credential-fields :deep(.van-field__label) {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
   width: 5em;
   font-weight: 550;
 }
 .credential-fields :deep(.van-cell::after) {
   left: 0;
   right: 0;
-}
-.credential-fields :deep(.van-field__body) {
-  min-height: 36px;
 }
 .field-action {
   min-height: 44px;
@@ -534,7 +538,6 @@ async function submit() {
     padding: 14px;
   }
   .credential-fields :deep(.van-field__label) {
-    width: 4.2em;
     margin-right: 6px;
   }
 }
