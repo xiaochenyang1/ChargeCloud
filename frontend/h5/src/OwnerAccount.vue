@@ -158,6 +158,7 @@ async function submit() {
     <section v-else-if="account">
       <h2>{{ account.maskedPhone }}</h2>
       <p><router-link to="/orders">我的充电订单</router-link></p>
+      <p><router-link to="/membership-plans">会员套餐</router-link></p>
       <p><router-link to="/wallet">我的钱包</router-link></p>
       <p><router-link to="/coupons">我的充电优惠券</router-link></p>
       <button @click="logout">退出登录</button>

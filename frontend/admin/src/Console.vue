@@ -135,6 +135,9 @@ onMounted(init);
       </div>
       <div class="actions" v-if="access?.managedOperators.length">
         <template v-for="operator in access.managedOperators" :key="operator.id">
+          <router-link class="action" :to="`/operators/${operator.id}/membership-plans`">
+            {{ operator.name }} · 会员套餐
+          </router-link>
           <router-link class="action" :to="`/operators/${operator.id}/finance`">
             {{ operator.name }} · 每日资金对账
           </router-link>

@@ -4,7 +4,7 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、分段账单、充电券、支付退款、每日资金对账、业务迁移和 OpenAPI。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、分段账单、充电券、支付退款、车主钱包、运营商会员套餐管理与公开目录、每日资金对账、财务报表、业务迁移和 OpenAPI。 |
 | `star-charge-device` | 8081 | MQTT 心跳和计量转发、签名启停与查询指令下发，以及带持久化会话的设备模拟器。 |
 
 ## 构建和启动
@@ -154,6 +154,22 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 服务以原支付商户、支付宝交易号和固定的 `out_request_no` 提交退款。核对任务使用 `alipay.trade.fastpay.refund.query`，验签并核对原商户支付单号、支付宝交易号、退款请求号、单笔退款金额和 `REFUND_SUCCESS` 状态后写入唯一流水。收款通知地址同时接收带退款标识的支付宝通知，验签后唤醒原单的查单任务。渠道结果不明时保留原退款号和额度，服务重启后继续核对。[V15 迁移](star-charge-server/src/main/resources/db/migration/V15__charging_refunds.sql)
 
+## 运营商会员套餐与车主目录
+
+后台接口的共同前缀是 `/api/v1/admin/operators/{tenantId}/membership-plans`。使用该运营商管理员的 Bearer 令牌。缺少有效令牌返回 401，站长或未获该运营商授权的管理员访问返回 404。
+
+| 接口 | 参数与结果 |
+| --- | --- |
+| `GET` 共同前缀 | 查询草稿及已上架套餐。按 ID 升序，以 `afterId` 和 `size` 翻页。 |
+| `POST` 共同前缀 | 创建草稿。提交 UUID 格式的 `requestId`、`name`、`price`（元）、`durationDays`（正整数）和 `benefits`（权益说明）。同一运营商重复提交相同的创建请求只创建一份套餐。 |
+| `PUT` 共同前缀 `/{id}` | 提交上述四项套餐内容，查询参数 `expectedRevision` 取列表返回的 `revision`。已上架套餐保存后即可在公开目录查到最新内容。 |
+| `PUT` 共同前缀 `/{id}/publication` | 查询参数 `expectedRevision`、`published=true` 或 `false`，用于上架或下架。 |
+| `GET /api/v1/membership-plans` | 匿名查询启用运营商已上架的套餐。支持 `tenantId`、`afterId` 和 `size`，返回 `items`、`nextAfterId` 及可筛选的 `operators`。 |
+
+两个列表的 `size` 默认 20，范围 1 至 100。响应金额为两位小数字符串，例如 `"19.90"`。编辑或上下架携带过期版本时返回 409 `PLAN_CHANGED`，刷新后可按最新版本重试。创建、内容变更和上下架都会在同一事务内写入操作日志。
+
+Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求号的唯一约束避免重复创建套餐，用版本号校验并发修改。[V17 迁移](star-charge-server/src/main/resources/db/migration/V17__operator_membership_plans.sql) · [后台和 H5 操作步骤](../README.md#配置和查看会员套餐)
+
 ## 车主钱包交易明细
 
 `GET /api/v1/owners/wallet` 使用车主 `ownerBearer` 令牌，身份取自当前登录账号。`tenantId` 可限定运营商，`kind` 可选 `PAYMENT`（充电实付）、`DISCOUNT`（优惠抵扣）或 `REFUND`（已入账的原路退款）。`size` 默认 20，范围 1 至 100。翻页时把上次的 `nextCursor` 原样传入 `cursor`，并沿用原筛选。未登录或账号停用返回 401，无效游标或筛选参数返回 400。
@@ -210,7 +226,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V16 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V17 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 
