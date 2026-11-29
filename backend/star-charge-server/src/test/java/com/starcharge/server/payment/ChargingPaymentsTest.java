@@ -132,6 +132,7 @@ class ChargingPaymentsTest {
         f.put("trade_no", tradeNo);
         f.put("trade_status", "TRADE_SUCCESS");
         f.put("total_amount", amount);
+        f.put("gmt_payment", "2026-11-10 23:59:30");
         StringJoiner content = new StringJoiner("&");
         f.forEach((k, v) -> content.add(k + "=" + v));
         f.put("sign_type", "RSA2");
@@ -293,6 +294,14 @@ class ChargingPaymentsTest {
                 () -> ledger.apply(notification(UUID.randomUUID().toString(), "5.46")));
         assertEquals(0, records());
         assertEquals("PENDING", ledger.byNumber(number).state);
+    }
+
+    @Test
+    void signedPaymentConfirmationPreservesChannelTime() {
+        String number = payments.checkout(owner, order).paymentNo;
+        ledger.apply(notification(number, "5.46"));
+        assertEquals(java.time.Instant.parse("2026-11-10T15:59:30Z").toEpochMilli(),
+                db.queryForObject("SELECT channel_ms FROM payment_record WHERE payment_no=?", Long.class, number).longValue());
     }
 
     @Test

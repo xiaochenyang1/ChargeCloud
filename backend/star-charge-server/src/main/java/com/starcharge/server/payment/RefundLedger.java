@@ -323,7 +323,7 @@ class RefundLedger {
     }
 
     @Transactional
-    public void settle(Work w) {
+    public void settle(Work w, Long channelMs) {
         if (db.update(
                         "UPDATE refund_order SET state='REFUNDED',lease_until_ms=0,last_issue=NULL"
                                 + " WHERE refund_no=? AND state='PROCESSING'",
@@ -331,11 +331,11 @@ class RefundLedger {
                 == 0) return;
         db.update(
                 "INSERT INTO"
-                    + " refund_record(refund_no,tenant_id,payment_no,trade_no,amount,recorded_ms)"
-                    + " SELECT f.refund_no,f.tenant_id,p.payment_no,p.trade_no,f.amount,? FROM"
+                    + " refund_record(refund_no,tenant_id,payment_no,trade_no,amount,recorded_ms,channel_ms)"
+                    + " SELECT f.refund_no,f.tenant_id,p.payment_no,p.trade_no,f.amount,?,? FROM"
                     + " refund_order f JOIN payment_record p ON p.payment_no=f.payment_no WHERE"
                     + " f.refund_no=?",
-                clock.millis(),
+                clock.millis(), channelMs,
                 w.refundNo);
     }
 }

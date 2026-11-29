@@ -26,6 +26,11 @@ public class ApiExceptionHandler {
         return ApiResponse.error("INVALID_PARAMETER", "请求参数格式或取值范围有误");
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> oversizedFile() {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(ApiResponse.error("FILE_TOO_LARGE", "上传文件超过大小限制"));
+    }
+
     @ExceptionHandler(AdminProblem.class)
     public ResponseEntity<ApiResponse<Void>> adminProblem(AdminProblem problem) {
         return ResponseEntity.status(problem.status).body(ApiResponse.error(problem.code, problem.getMessage()));

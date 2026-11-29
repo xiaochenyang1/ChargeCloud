@@ -15,6 +15,7 @@ const router = createRouter({
   routes: [
     { path: "/login", component: Login },
     { path: "/", component: Console },
+    { path: "/operators/:tenantId/finance/:stationId?", component: () => import("./ReconciliationPage.vue"), props: true },
     {
       path: "/stations/:stationId/billing",
       component: () => import("./BillingPage.vue"),

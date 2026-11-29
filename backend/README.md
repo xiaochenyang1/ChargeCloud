@@ -4,7 +4,7 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、业务迁移和 OpenAPI。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、分段账单、充电券、支付退款、每日资金对账、业务迁移和 OpenAPI。 |
 | `star-charge-device` | 8081 | MQTT 心跳和计量转发、签名启停与查询指令下发，以及带持久化会话的设备模拟器。 |
 
 ## 构建和启动
@@ -154,6 +154,19 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 服务以原支付商户、支付宝交易号和固定的 `out_request_no` 提交退款。核对任务使用 `alipay.trade.fastpay.refund.query`，验签并核对原商户支付单号、支付宝交易号、退款请求号、单笔退款金额和 `REFUND_SUCCESS` 状态后写入唯一流水。收款通知地址同时接收带退款标识的支付宝通知，验签后唤醒原单的查单任务。渠道结果不明时保留原退款号和额度，服务重启后继续核对。[V15 迁移](star-charge-server/src/main/resources/db/migration/V15__charging_refunds.sql)
 
+## 运营商每日资金对账
+
+四个接口共用路径 `/api/v1/admin/operators/{tenantId}/reconciliation/{day}`。`day` 使用北京时间的 `yyyy-MM-dd`。站长通过 `stationId` 限定授权站点；导入、处理差异和查询处理历史使用运营商管理员权限。
+
+| 方法和相对路径 | 用途 |
+| --- | --- |
+| `GET` | 查询本地与渠道收款、退款、净收款和逐笔结果。支持 `stationId`、`differencesOnly`、`page`、`size`。金额以两位小数字符串返回。 |
+| `POST /statement` | 以 multipart 的 `file` 字段提交 CSV，查询参数 `expectedRevision` 首次为 `0`，替换时传最新版本。 |
+| `POST /reviews` | 提交差异行的 `kind`、`number`、`evidenceHash` 和 `note`。证据或版本变化返回 409。 |
+| `GET /reviews` | 按 `page`、`size` 查询该日历次处理说明及当时的证据快照。 |
+
+`finance_statement` 以运营商和交易日标识账单，保存当前版本和文件 SHA-256。`finance_statement_line` 保存逐笔金融字段，`finance_difference_review` 保存处理快照。导入按运营商加锁，替换、归属校验和导入审计在同一事务内完成。只有本地入账时间的历史流水初期按入账日展示，导入对应单号后归入渠道账单日。新流水若取得签名渠道确认时间，则优先按该时间匹配未导入的流水。对账保留原支付、退款金额和状态。[V16 迁移](star-charge-server/src/main/resources/db/migration/V16__daily_reconciliation.sql) · [后台使用步骤](../README.md#运营商每日资金对账)
+
 ## 接口验收
 
 ```sh
@@ -179,7 +192,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V15 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V16 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

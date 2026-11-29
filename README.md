@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、充电券、支付宝沙箱支付及原路退款。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、充电券、支付宝沙箱支付、原路退款及运营商每日资金对账。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已升级到 V14 的本机库会执行 V15，自动创建 `refund_order` 退款申请表和 `refund_record` 退款流水表。较早版本会先补齐中间迁移。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `15` 应各有一条记录，`success` 均为 `1`。
+3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。Flyway 会按顺序执行待应用的 SQL。处于 V15 的本机库会执行 V16，增加两列渠道确认时间并创建三张财务对账表。较早版本会先补齐中间迁移。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `16` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -30,6 +30,7 @@ ORDER BY installed_rank;
 | [V13 站点充电券](backend/star-charge-server/src/main/resources/db/migration/V13__station_charging_coupons.sql) | 创建 `charge_owner_coupon`，按车主和站点保存优惠券、有效期及核销订单。 |
 | [V14 充电账单支付](backend/star-charge-server/src/main/resources/db/migration/V14__alipay_charging_payments.sql) | 创建支付单、唯一支付流水及运营商关联约束。 |
 | [V15 充电订单退款](backend/star-charge-server/src/main/resources/db/migration/V15__charging_refunds.sql) | 记录退款申请、审核和逐笔入账流水，关联原支付及运营商。 |
+| [V16 每日资金对账](backend/star-charge-server/src/main/resources/db/migration/V16__daily_reconciliation.sql) | 创建 `finance_statement`、`finance_statement_line` 和 `finance_difference_review`，支付和退款流水增加可空的 `channel_ms`。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -179,8 +180,15 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 2. 运营商管理员进入本站「订单核账 → 待审核退款」，选择申请、填写审核意见，然后批准或驳回。驳回会释放本次占用的额度。站长可查看获授权站点的记录。
 3. 批准后，系统使用原收款商户和原交易号向支付宝退款。车主和后台均可点击「刷新退款记录」查看结果。逐笔核对成功后会显示「已退款」及入账时间。退款沿用上节的支付宝沙箱配置。
 
+## 运营商每日资金对账
+
+1. 用运营商管理员账号登录后台，在「站点管理」点运营商名称后的「每日资金对账」。选择北京时间交易日。站长通过获授权站点旁的「站点资金对账」查看本站流水。
+2. 从支付宝商户交易账单压缩包取出**交易明细 CSV**，选择该运营商当日文件，点「导入账单」。共享收款商户请先按运营商拆分；完全无法关联原订单的渠道单独显示给导入方的运营商管理员。支持 UTF-8、带 BOM 的 UTF-8 和 GB18030（含 GBK），每份最多 1 MiB、5000 笔。文件至少保留 `支付宝交易号`、`商户订单号`、`业务类型`、`订单金额（元）`、`退款批次号/请求号`、`完成时间` 六列。退款行填写**单笔**退款金额及退款请求号，完成时间用 `yyyy-MM-dd HH:mm:ss`。首行为表头，允许以 `#` 开头的账单注释。
+3. 查看本地与渠道的收款、退款、净收款。勾选「仅看差异」，可查单边流水、金额、状态、原支付去向和日期不一致。点「查看原订单」打开该站点的原账单，在「查看差异」填写并保存处理说明。处理历史保留当时的金额、原因、操作人和时间。
+4. 收到更正文件时，刷新页面后点「替换当日账单」。同一文件重复提交沿用原版本。付款按商户支付单号匹配，退款按每笔退款请求号匹配；更正后会重新核对，已处理的旧证据仍可在历史中查看。
+
 ## 在已有 Apifox 项目更新接口
 
-打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 55 个 HTTP 接口、17 个中文分组。本次新增「充电订单退款」分组下的 5 个接口，并更新了现有支付宝通知接口的说明。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
+打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 59 个 HTTP 接口、18 个中文分组。「每日资金对账」的 4 个接口已同步到原项目「星能充业务 API」（项目 ID `9099959`）。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
 
 仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)

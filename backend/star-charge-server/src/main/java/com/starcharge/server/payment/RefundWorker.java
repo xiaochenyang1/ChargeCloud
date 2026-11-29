@@ -37,8 +37,9 @@ class RefundWorker {
         RefundLedger.Work w = ledger.claim(number, clock.millis());
         if (w == null) return;
         try {
-            if (w.attempts > 1 && channel.refundConfirmed(w)) {
-                ledger.settle(w);
+            AlipaySandbox.RefundConfirmation confirmed = w.attempts > 1 ? channel.refundConfirmation(w) : null;
+            if (confirmed != null) {
+                ledger.settle(w, confirmed.channelMs);
                 return;
             }
             channel.submitRefund(w);

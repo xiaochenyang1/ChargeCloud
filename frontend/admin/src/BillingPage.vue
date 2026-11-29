@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from "vue";
+import { useRoute } from "vue-router";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import {
   evidenceKinds,
@@ -11,6 +12,7 @@ import OrderRefunds from "../../shared/OrderRefunds.vue";
 import PendingRefunds from "./PendingRefunds.vue";
 import IssueCoupon from "./IssueCoupon.vue";
 import ChargeBill from "../../shared/ChargeBill.vue";
+const route = useRoute();
 const props = defineProps<{ stationId: string }>();
 const queue = ref<InstanceType<typeof PendingRefunds> | null>(null);
 const rows = ref<BillingOrder[]>([]),
@@ -111,7 +113,7 @@ async function submit() {
   }
 }
 watch(
-  () => props.stationId,
+  () => [props.stationId, route.query.order],
   () => {
     detailRequest?.abort();
     view.value = null;
@@ -119,6 +121,7 @@ watch(
     rows.value = [];
     cursor.value = null;
     void load();
+    if (typeof route.query.order === "string") void open(route.query.order);
   },
   { immediate: true },
 );

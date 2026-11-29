@@ -1,0 +1,426 @@
+package com.starcharge.server.admin;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.sql.Date;
+import java.time.*;
+import java.util.*;
+
+@Service
+public class DailyReconciliation {
+    private final JdbcTemplate db;
+    private final OperatorService operators;
+    private final AdminStationService stations;
+    private final Clock clock;
+    private final ObjectMapper json;
+
+    DailyReconciliation(
+            JdbcTemplate db,
+            OperatorService operators,
+            AdminStationService stations,
+            Clock clock,
+            ObjectMapper json) {
+        this.db = db;
+        this.operators = operators;
+        this.stations = stations;
+        this.clock = clock;
+        this.json = json;
+    }
+
+    public static class Entry {
+        public String kind,
+                number,
+                orderNo,
+                stationId,
+                localPaymentNo,
+                channelPaymentNo,
+                localTradeNo,
+                channelTradeNo,
+                channelState;
+        @Schema(type = "string", example = "5.46", description = "人民币元，两位小数")
+        @JsonFormat(shape = JsonFormat.Shape.STRING)
+        public BigDecimal localAmount, channelAmount;
+        public Long recordedAt, verifiedAt, completedAt;
+        public String result, reason, evidenceHash, reviewNote;
+
+        boolean successful() {
+            return "REFUND".equals(kind)
+                    ? Arrays.asList("退款成功", "REFUND_SUCCESS").contains(channelState)
+                    : Arrays.asList("交易成功", "支付成功", "TRADE_SUCCESS", "TRADE_FINISHED")
+                            .contains(channelState);
+        }
+
+        void compare(int revision, long start, long end) {
+            if (revision == 0) {
+                result = "WAITING";
+                return;
+            }
+            List<String> reasons = new ArrayList<>();
+            if (localAmount == null) reasons.add("仅渠道有此笔流水");
+            if (channelAmount == null) reasons.add("仅本地有此笔流水");
+            if (channelAmount != null && !successful()) reasons.add("渠道状态未确认成功");
+            if (localAmount != null && channelAmount != null) {
+                if (localAmount.compareTo(channelAmount) != 0) reasons.add("金额不一致");
+                if (!localPaymentNo.equals(channelPaymentNo)
+                        || !localTradeNo.equals(channelTradeNo)) reasons.add("原支付去向或交易号不一致");
+                if (verifiedAt != null && (verifiedAt < start || verifiedAt >= end))
+                    reasons.add("渠道账单与已验签交易日期不一致");
+            }
+            result = reasons.isEmpty() ? "MATCHED" : "DIFFERENCE";
+            reason = String.join("，", reasons);
+        }
+    }
+
+    public static class Totals {
+        @Schema(type = "string", example = "5.46", description = "人民币元，两位小数")
+        @JsonFormat(shape = JsonFormat.Shape.STRING)
+        public BigDecimal paid = BigDecimal.ZERO.setScale(2),
+                refunded = BigDecimal.ZERO.setScale(2);
+
+        @Schema(type = "string", example = "5.46", description = "人民币元，两位小数")
+        @JsonFormat(shape = JsonFormat.Shape.STRING)
+        public BigDecimal getNet() {
+            return paid.subtract(refunded);
+        }
+
+        void add(String kind, BigDecimal amount) {
+            if (amount == null) return;
+            if ("PAYMENT".equals(kind)) paid = paid.add(amount);
+            else refunded = refunded.add(amount);
+        }
+    }
+
+    public static class Report {
+        public int revision, differences, openDifferences, total;
+        public Totals local = new Totals(), channel = new Totals();
+        public List<Entry> items = new ArrayList<>();
+    }
+
+    public static class ReviewRecord {
+        public String kind, number, note, reviewer;
+        public long reviewedAt;
+        public Entry evidence;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public int importFile(
+            long actor, long tenant, LocalDate day, int expected, MultipartFile file) {
+        operators.requireOperator(actor, tenant);
+        Date date = Date.valueOf(day);
+        byte[] bytes = AlipayStatementCsv.bytes(file);
+        String digest = hash(bytes);
+        List<String> current =
+                db.queryForList(
+                        "SELECT file_digest FROM finance_statement WHERE tenant_id=? AND"
+                                + " bill_day=?",
+                        String.class,
+                        tenant,
+                        date);
+        int revision = revision(tenant, date);
+        if (current.contains(digest)) return revision;
+        if (revision != expected) throw changed();
+        List<AlipayStatementCsv> parsed = AlipayStatementCsv.parse(bytes, day);
+        if (revision == 0) {
+            db.update(
+                    "INSERT INTO"
+                        + " finance_statement(tenant_id,bill_day,revision,file_digest,imported_by,imported_ms)"
+                        + " VALUES(?,?,1,?,?,?)",
+                    tenant,
+                    date,
+                    digest,
+                    actor,
+                    clock.millis());
+        } else {
+            db.update(
+                    "UPDATE finance_statement SET"
+                            + " revision=revision+1,file_digest=?,imported_by=?,imported_ms=? WHERE"
+                            + " tenant_id=? AND bill_day=?",
+                    digest,
+                    actor,
+                    clock.millis(),
+                    tenant,
+                    date);
+            db.update(
+                    "DELETE FROM finance_statement_line WHERE tenant_id=? AND bill_day=?",
+                    tenant,
+                    date);
+        }
+        try {
+            db.batchUpdate(
+                    "INSERT INTO"
+                        + " finance_statement_line(tenant_id,bill_day,entry_kind,entry_no,payment_no,trade_no,amount,channel_state,completed_ms)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?)",
+                    parsed,
+                    250,
+                    (ps, row) -> {
+                        ps.setLong(1, tenant);
+                        ps.setDate(2, date);
+                        ps.setString(3, row.kind);
+                        ps.setString(4, row.number);
+                        ps.setString(5, row.payment);
+                        ps.setString(6, row.trade);
+                        ps.setBigDecimal(7, row.amount);
+                        ps.setString(8, row.state);
+                        ps.setLong(9, row.completed);
+                    });
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw AlipayStatementCsv.invalid("同一笔渠道记录已存在，请核对交易日和单号");
+        }
+        // A shared merchant's file must not make another operator's transactions visible here.
+        int foreign =
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM finance_statement_line c LEFT JOIN payment_order p ON"
+                                + " p.payment_no=c.payment_no LEFT JOIN payment_record t ON"
+                                + " t.trade_no=c.trade_no LEFT JOIN refund_order r ON"
+                                + " c.entry_kind='REFUND' AND r.refund_no=c.entry_no WHERE"
+                                + " c.tenant_id=? AND c.bill_day=? AND (p.tenant_id<>c.tenant_id OR"
+                                + " t.tenant_id<>c.tenant_id OR r.tenant_id<>c.tenant_id)",
+                        Integer.class,
+                        tenant,
+                        date);
+        if (foreign > 0) throw AlipayStatementCsv.invalid("文件包含不属于所选运营商的交易，请按运营商拆分明细");
+        operators.audit(
+                actor,
+                tenant,
+                null,
+                "FINANCE_STATEMENT_IMPORT",
+                null,
+                day + " / " + (revision + 1) + " / " + digest);
+        return revision + 1;
+    }
+
+    private void requireReportAccess(long actor, long tenant) {
+        if (operators.access(actor).managedOperators.stream()
+                .noneMatch(o -> o.id.equals(String.valueOf(tenant)))) throw AdminProblem.notFound();
+    }
+
+    private int revision(long tenant, Date day) {
+        return db.queryForObject(
+                "SELECT COALESCE(MAX(revision),0) FROM finance_statement WHERE tenant_id=? AND"
+                        + " bill_day=?",
+                Integer.class,
+                tenant,
+                day);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Report report(
+            long actor,
+            long tenant,
+            LocalDate day,
+            Long station,
+            boolean differencesOnly,
+            int page,
+            int size) {
+        if (station != null) {
+            AdminStation site = stations.detail(actor, station);
+            if (site == null || site.tenantId != tenant) throw AdminProblem.notFound();
+        } else requireReportAccess(actor, tenant);
+        Report report = new Report();
+        report.revision = revision(tenant, Date.valueOf(day));
+        int offset = (page - 1) * size;
+        for (Entry row : rows(tenant, day, station, report.revision).values()) {
+            report.local.add(row.kind, row.localAmount);
+            if (row.successful()) report.channel.add(row.kind, row.channelAmount);
+            boolean different = "DIFFERENCE".equals(row.result);
+            if (different) {
+                report.differences++;
+                if (row.reviewNote == null) report.openDifferences++;
+            }
+            if (differencesOnly && !different) continue;
+            if (report.total++ >= offset && report.items.size() < size) report.items.add(row);
+        }
+        return report;
+    }
+
+    private Map<String, Entry> rows(long tenant, LocalDate day, Long station, int revision) {
+        long start = day.atStartOfDay(AlipayStatementCsv.ZONE).toInstant().toEpochMilli();
+        long end = day.plusDays(1).atStartOfDay(AlipayStatementCsv.ZONE).toInstant().toEpochMilli();
+        Date date = Date.valueOf(day);
+        Map<String, Entry> rows = new TreeMap<>();
+        for (boolean refund : Arrays.asList(false, true)) {
+            String kind = refund ? "REFUND" : "PAYMENT",
+                    table = refund ? "refund_record" : "payment_record",
+                    number = refund ? "l.refund_no" : "l.payment_no";
+            String sql =
+                    "SELECT "
+                            + number
+                            + " AS entry_no,l.*,o.order_no AS original_order,o.station_id FROM "
+                            + table
+                            + " l JOIN payment_order p ON p.payment_no=l.payment_no AND"
+                            + " p.tenant_id=l.tenant_id JOIN charge_order o ON"
+                            + " o.order_no=p.order_no LEFT JOIN finance_statement_line c ON"
+                            + " c.entry_kind=? AND c.entry_no="
+                            + number
+                            + " AND c.tenant_id=l.tenant_id WHERE l.tenant_id=? AND (c.bill_day=?"
+                            + " OR (c.bill_day IS NULL AND COALESCE(l.channel_ms,l.recorded_ms)>=?"
+                            + " AND COALESCE(l.channel_ms,l.recorded_ms)<?))";
+            List<Object> args = new ArrayList<>(Arrays.asList(kind, tenant, date, start, end));
+            if (station != null) {
+                sql += " AND o.station_id=?";
+                args.add(station);
+            }
+            db.query(
+                    sql,
+                    rs -> {
+                        Entry e = new Entry();
+                        e.kind = kind;
+                        e.number = rs.getString("entry_no");
+                        e.stationId = rs.getString("station_id");
+                        e.orderNo = rs.getString("original_order");
+                        e.localPaymentNo = rs.getString("payment_no");
+                        e.localTradeNo = rs.getString("trade_no");
+                        e.localAmount = rs.getBigDecimal("amount");
+                        e.recordedAt = rs.getLong("recorded_ms");
+                        e.verifiedAt = (Long) rs.getObject("channel_ms");
+                        rows.put(kind + ":" + e.number, e);
+                    },
+                    args.toArray());
+        }
+        String channelSql =
+                "SELECT c.*,o.order_no,o.station_id FROM finance_statement_line c LEFT JOIN"
+                    + " payment_order p ON p.payment_no=c.payment_no AND p.tenant_id=c.tenant_id"
+                    + " LEFT JOIN refund_order r ON c.entry_kind='REFUND' AND"
+                    + " r.refund_no=c.entry_no AND r.tenant_id=c.tenant_id LEFT JOIN payment_record"
+                    + " paid ON paid.trade_no=c.trade_no AND paid.tenant_id=c.tenant_id LEFT JOIN"
+                    + " charge_order o ON o.order_no=COALESCE(r.order_no,p.order_no,paid.order_no)"
+                    + " AND o.tenant_id=c.tenant_id";
+        if (station != null) {
+            channelSql +=
+                    " LEFT JOIN charge_order pay_site ON pay_site.order_no=p.order_no LEFT JOIN"
+                        + " charge_order trade_site ON trade_site.order_no=paid.order_no";
+        }
+        channelSql += " WHERE c.tenant_id=? AND c.bill_day=?";
+        List<Object> args = new ArrayList<>(Arrays.asList(tenant, date));
+        if (station != null) {
+            // Conflicting station references require an operator to investigate the full evidence.
+            channelSql +=
+                    " AND o.station_id=? AND (pay_site.station_id IS NULL OR"
+                        + " pay_site.station_id=o.station_id) AND (trade_site.station_id IS NULL OR"
+                        + " trade_site.station_id=o.station_id)";
+            args.add(station);
+        }
+        db.query(
+                channelSql,
+                rs -> {
+                    String kind = rs.getString("entry_kind"), number = rs.getString("entry_no");
+                    Entry e = rows.computeIfAbsent(kind + ":" + number, k -> new Entry());
+                    e.kind = kind;
+                    e.number = number;
+                    e.stationId = rs.getString("station_id");
+                    e.orderNo = rs.getString("order_no");
+                    e.channelAmount = rs.getBigDecimal("amount");
+                    e.channelTradeNo = rs.getString("trade_no");
+                    e.channelPaymentNo = rs.getString("payment_no");
+                    e.channelState = rs.getString("channel_state");
+                    e.completedAt = rs.getLong("completed_ms");
+                },
+                args.toArray());
+        Map<String, String> notes = new HashMap<>();
+        db.query(
+                "SELECT evidence_hash,note FROM finance_difference_review WHERE tenant_id=? AND"
+                        + " bill_day=?",
+                rs -> {
+                    notes.put(rs.getString(1), rs.getString(2));
+                },
+                tenant,
+                date);
+        for (Entry e : rows.values()) {
+            e.compare(revision, start, end);
+            if ("DIFFERENCE".equals(e.result)) {
+                e.evidenceHash = hash(encode(e).getBytes(StandardCharsets.UTF_8));
+                e.reviewNote = notes.get(e.evidenceHash);
+            }
+        }
+        return rows;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void review(
+            long actor, long tenant, LocalDate day, ReconciliationController.Decision decision) {
+        operators.requireOperator(actor, tenant);
+        Date date = Date.valueOf(day);
+        Entry e =
+                rows(tenant, day, null, revision(tenant, date))
+                        .get(decision.kind + ":" + decision.number);
+        if (e == null || !decision.evidenceHash.equals(e.evidenceHash)) throw changed();
+        String note = decision.note.trim();
+        if (note.equals(e.reviewNote)) return;
+        if (e.reviewNote != null) throw changed();
+        db.update(
+                "INSERT INTO"
+                    + " finance_difference_review(tenant_id,bill_day,entry_kind,entry_no,evidence_hash,evidence_json,note,actor_id,reviewed_ms)"
+                    + " VALUES(?,?,?,?,?,?,?,?,?)",
+                tenant,
+                date,
+                e.kind,
+                e.number,
+                e.evidenceHash,
+                encode(e),
+                note,
+                actor,
+                clock.millis());
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReviewRecord> history(long actor, long tenant, LocalDate day, int page, int size) {
+        requireReportAccess(actor, tenant);
+        return db.query(
+                "SELECT r.*,a.username FROM finance_difference_review r JOIN sys_admin a ON"
+                        + " a.id=r.actor_id WHERE tenant_id=? AND bill_day=? ORDER BY reviewed_ms"
+                        + " DESC,entry_kind,entry_no,evidence_hash LIMIT ? OFFSET ?",
+                (rs, i) -> {
+                    ReviewRecord r = new ReviewRecord();
+                    r.kind = rs.getString("entry_kind");
+                    r.number = rs.getString("entry_no");
+                    r.note = rs.getString("note");
+                    r.reviewer = rs.getString("username");
+                    r.reviewedAt = rs.getLong("reviewed_ms");
+                    try {
+                        r.evidence = json.readValue(rs.getString("evidence_json"), Entry.class);
+                    } catch (JsonProcessingException ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                    return r;
+                },
+                tenant,
+                Date.valueOf(day),
+                size,
+                (page - 1) * size);
+    }
+
+    private String encode(Entry e) {
+        try {
+            return json.writeValueAsString(e);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private static AdminProblem changed() {
+        return new AdminProblem(HttpStatus.CONFLICT, "RECONCILIATION_CHANGED", "账单或处理记录已更新，请刷新后核对");
+    }
+
+    private static String hash(byte[] bytes) {
+        try {
+            return new String(
+                    org.springframework.security.crypto.codec.Hex.encode(
+                            MessageDigest.getInstance("SHA-256").digest(bytes)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+}

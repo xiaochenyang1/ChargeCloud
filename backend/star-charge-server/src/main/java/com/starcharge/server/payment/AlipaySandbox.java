@@ -120,8 +120,14 @@ class AlipaySandbox {
     static class Trade {
         final String paymentNo, tradeNo, state;
         final BigDecimal amount;
+        final Long channelMs;
 
         Trade(String paymentNo, String tradeNo, String state, String amount) {
+            this(paymentNo, tradeNo, state, amount, null);
+        }
+
+        Trade(String paymentNo, String tradeNo, String state, String amount, Long channelMs) {
+            this.channelMs = channelMs;
             this.paymentNo = paymentNo;
             this.tradeNo = tradeNo;
             this.state = state;
@@ -150,7 +156,16 @@ class AlipaySandbox {
                 fields.get("out_trade_no"),
                 fields.get("trade_no"),
                 fields.get("trade_status"),
-                fields.get("total_amount"));
+                fields.get("total_amount"), channelTime(fields.get("gmt_payment")));
+    }
+
+    private static Long channelTime(String value) {
+        if (value == null || value.isEmpty()) return null;
+        try {
+            return Instant.from(EXPIRY.parse(value)).toEpochMilli();
+        } catch (DateTimeException e) {
+            throw invalid();
+        }
     }
 
     // 查单成功回包由 SDK 验签。交易不存在仅允许原商户单号重试。
@@ -170,7 +185,7 @@ class AlipaySandbox {
                     response.getOutTradeNo(),
                     response.getTradeNo(),
                     response.getTradeStatus(),
-                    response.getTotalAmount());
+                    response.getTotalAmount(), response.getSendPayDate() == null ? null : response.getSendPayDate().getTime());
         } catch (AlipayApiException e) {
             throw unavailable();
         }
@@ -220,19 +235,25 @@ class AlipaySandbox {
         }
     }
 
-    boolean refundConfirmed(RefundLedger.Work w) {
+    static class RefundConfirmation {
+        final Long channelMs;
+        RefundConfirmation(Long channelMs) { this.channelMs = channelMs; }
+    }
+
+    RefundConfirmation refundConfirmation(RefundLedger.Work w) {
         refundMerchant(w);
         AlipayTradeFastpayRefundQueryModel model = new AlipayTradeFastpayRefundQueryModel();
         model.setOutTradeNo(w.paymentNo);
         model.setTradeNo(w.tradeNo);
         model.setOutRequestNo(w.refundNo);
+        model.setQueryOptions(Collections.singletonList("gmt_refund_pay"));
         AlipayTradeFastpayRefundQueryRequest request = new AlipayTradeFastpayRefundQueryRequest();
         request.setBizModel(model);
         try {
             AlipayTradeFastpayRefundQueryResponse response = client.execute(request);
             if (!response.isSuccess()) {
                 if ("ACQ.TRADE_NOT_EXIST".equals(response.getSubCode())
-                        || "ACQ.REFUND_NOT_EXIST".equals(response.getSubCode())) return false;
+                        || "ACQ.REFUND_NOT_EXIST".equals(response.getSubCode())) return null;
                 throw unavailable();
             }
             String status = response.getRefundStatus();
@@ -243,7 +264,7 @@ class AlipaySandbox {
                                 && !w.tradeNo.equals(response.getTradeNo()))
                         || (response.getOutRequestNo() != null
                                 && !w.refundNo.equals(response.getOutRequestNo()))) throw invalid();
-                return false;
+                return null;
             }
             if (!"REFUND_SUCCESS".equals(status)
                     || !w.refundNo.equals(response.getOutRequestNo())
@@ -253,7 +274,8 @@ class AlipaySandbox {
             if (amount == null
                     || !amount.matches("[0-9]{1,22}(\\.[0-9]{1,2})?")
                     || w.amount.compareTo(new BigDecimal(amount)) != 0) throw invalid();
-            return true;
+            Date paid = response.getGmtRefundPay();
+            return new RefundConfirmation(paid == null ? null : paid.getTime());
         } catch (AlipayApiException e) {
             throw unavailable();
         }

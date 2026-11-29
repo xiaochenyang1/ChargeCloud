@@ -163,6 +163,9 @@ class PaymentLedger {
                             String.class,
                             p.paymentNo);
             if (!trade.tradeNo.equals(recorded)) throw AlipaySandbox.invalid();
+            if (paid && trade.channelMs != null) {
+                db.update("UPDATE payment_record SET channel_ms=? WHERE payment_no=? AND channel_ms IS NULL", trade.channelMs, p.paymentNo);
+            }
             return p;
         }
         if (!p.pending() && paid) throw AlipaySandbox.invalid();
@@ -171,14 +174,14 @@ class PaymentLedger {
             if (!"PENDING_PAYMENT".equals(orderState)) throw AlipaySandbox.invalid();
             db.update(
                     "INSERT INTO"
-                        + " payment_record(payment_no,tenant_id,order_no,trade_no,amount,recorded_ms)"
-                        + " VALUES(?,?,?,?,?,?)",
+                        + " payment_record(payment_no,tenant_id,order_no,trade_no,amount,recorded_ms,channel_ms)"
+                        + " VALUES(?,?,?,?,?,?,?)",
                     p.paymentNo,
                     p.tenantId,
                     p.orderNo,
                     trade.tradeNo,
                     p.amount,
-                    clock.millis());
+                    clock.millis(), trade.channelMs);
             db.update("UPDATE charge_order SET state='COMPLETED' WHERE order_no=?", p.orderNo);
         }
         db.update(
