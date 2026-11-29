@@ -7,7 +7,7 @@
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
 3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已完成设备建档的 V5 开发库会自动执行 V6，创建计费规则与分时时段两张表。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `6` 应各有一条记录，`success` 均为 `1`。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `7` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -91,8 +91,14 @@ VITE_H5_BASE_URL=http://192.168.1.20:5174/ npm run dev:admin --prefix frontend
 3. 保存后点击「发布版本」。生效时间留空可立即启用，也可填写未来的北京时间。发布后可通过「复制为新草稿」调价，原版本保留供查询。
 4. 在 H5 的「找充电站」选择该站并点击「查看费率」，或打开该站充电枪的二维码，核对电费和服务费。公开查询要求运营商已启用、站点已发布且营业。
 
+## 验证车主手机号注册与登录
+
+重启 `ServerApplication` 自动执行 V7。在 IDEA 的运行配置将 `SPRING_PROFILES_ACTIVE` 设为 `local-sms` 可以在本机联调。打开 H5「车主账户 → 注册账号」，填手机号、至少 8 位的密码，点击「获取验证码」。在本机 `~/.chargecloud/sms/<手机号>-REGISTER.txt` 读取本次六位码。验证码登录使用同目录 `<手机号>-LOGIN.txt`。注册后可刷新页面、退出并分别用密码和验证码登录。验证码 5 分钟有效，连续五次错误后失效。
+
+真实短信使用阿里云 `SendSms`，在普通运行配置设置 `SMS_ACCESS_KEY_ID`、`SMS_ACCESS_KEY_SECRET`、`SMS_SIGN_NAME`、`SMS_TEMPLATE_CODE`，模板参数名为 `code`。`OWNER_JWT_SECRET` 可配置为至少 32 字节的随机密钥的 Base64 值，使一小时车主令牌在服务重启后继续有效。
+
 ## 在已有 Apifox 项目更新接口
 
-打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 28 个接口、9 个中文分组。本次新增的 6 个后台操作在「站点计费」，「查看站点当前费率」在「公开站点」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
+打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 33 个接口、10 个中文分组，车主注册与登录在「车主账户」。本次新增的 6 个后台操作在「站点计费」，「查看站点当前费率」在「公开站点」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
 
 仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)

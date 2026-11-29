@@ -22,24 +22,25 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http, AdminTokens tokens, JdbcTemplate db, ObjectMapper json)
+    SecurityFilterChain security(HttpSecurity http, AdminTokens tokens, OwnerTokens owners, JdbcTemplate db, ObjectMapper json)
             throws Exception {
         http.csrf().disable().requestCache().disable().logout().disable()
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS);
         http.authorizeRequests()
-                .antMatchers(HttpMethod.POST, "/api/v1/admin/login").permitAll()
+                .antMatchers(HttpMethod.POST, "/api/v1/admin/login", "/api/v1/owners/codes", "/api/v1/owners/registration",
+                        "/api/v1/owners/login/password", "/api/v1/owners/login/code").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/stations", "/api/v1/stations/*/current-price", "/api/v1/scan/guns/*", "/actuator/health", "/v3/api-docs",
                         "/v3/api-docs.yaml", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
                 .antMatchers("/error").permitAll()
-                .antMatchers("/api/v1/admin/**").authenticated()
+                .antMatchers("/api/v1/admin/**", "/api/v1/owners/**").authenticated()
                 .anyRequest().denyAll();
         http.exceptionHandling()
                 .authenticationEntryPoint((req, res, ex) -> {
                     res.setHeader("WWW-Authenticate", "Bearer");
-                    writeError(res, json, 401, "UNAUTHORIZED", "请先登录后台");
+                    writeError(res, json, 401, "UNAUTHORIZED", req.getRequestURI().startsWith("/api/v1/owners/") ? "请先登录车主账号" : "请先登录后台");
                 })
                 .accessDeniedHandler((req, res, ex) -> writeError(res, json, 403, "FORBIDDEN", "无访问权限"));
-        http.addFilterBefore(new AdminBearerFilter(tokens, db), UsernamePasswordAuthenticationFilter.class);
+        http.addFilterBefore(new AccountBearerFilter(tokens, owners, db), UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 

@@ -6,7 +6,7 @@ public class AdminProblem extends RuntimeException {
     public final HttpStatus status;
     public final String code;
 
-    AdminProblem(HttpStatus status, String code, String message) {
+    public AdminProblem(HttpStatus status, String code, String message) {
         super(message);
         this.status = status;
         this.code = code;

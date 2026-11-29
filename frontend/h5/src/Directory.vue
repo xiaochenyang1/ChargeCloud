@@ -65,6 +65,7 @@ onMounted(() => load());
         <span class="mark" aria-hidden="true">ϟ</span> 星能充
         <small>StarCharge</small>
       </div>
+      <router-link to="/account">车主账户</router-link>
     </header>
     <section class="title">
       <h1>找充电站</h1>
@@ -109,6 +110,9 @@ onMounted(() => load());
   padding: 0 20px 48px;
 }
 header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   padding: 25px 0;
   border-bottom: 1px solid var(--line);
 }

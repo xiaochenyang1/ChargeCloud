@@ -69,6 +69,10 @@ watch(
       <button @click="attempt++">重新查询</button>
     </section>
     <p v-else>正在读取充电枪资料…</p>
+    <router-link :to="{ path: '/account', query: { gun: token } }"
+      >车主账户</router-link
+    >
+    ·
     <router-link to="/">查看公开站点</router-link>
   </main>
 </template>

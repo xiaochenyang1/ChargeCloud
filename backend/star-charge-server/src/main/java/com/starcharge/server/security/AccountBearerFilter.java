@@ -13,20 +13,23 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-class AdminBearerFilter extends OncePerRequestFilter {
-    private final AdminTokens tokens;
+class AccountBearerFilter extends OncePerRequestFilter {
+    private final AdminTokens admins;
+    private final OwnerTokens owners;
+    private final AntPathRequestMatcher ownerPath = new AntPathRequestMatcher("/api/v1/owners/**");
     private final JdbcTemplate db;
     private final AntPathRequestMatcher adminPath = new AntPathRequestMatcher("/api/v1/admin/**");
     private final AntPathRequestMatcher login = new AntPathRequestMatcher("/api/v1/admin/login", "POST");
 
-    AdminBearerFilter(AdminTokens tokens, JdbcTemplate db) {
-        this.tokens = tokens;
+    AccountBearerFilter(AdminTokens admins, OwnerTokens owners, JdbcTemplate db) {
+        this.admins = admins;
+        this.owners = owners;
         this.db = db;
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !adminPath.matches(request) || login.matches(request);
+        return !(adminPath.matches(request) || ownerPath.matches(request)) || login.matches(request);
     }
 
     @Override
@@ -35,8 +38,10 @@ class AdminBearerFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null && header.regionMatches(true, 0, "Bearer ", 0, 7)) {
             try {
-                long id = tokens.verify(header.substring(7));
+                boolean owner = ownerPath.matches(request);
+                long id = (owner ? owners : admins).verify(header.substring(7));
                 Integer enabled = db.queryForObject(
+                        owner ? "SELECT COUNT(*) FROM charge_owner WHERE id=? AND enabled=TRUE" :
                         "SELECT COUNT(*) FROM sys_admin WHERE id = ? AND enabled = TRUE", Integer.class, id);
                 if (enabled != null && enabled == 1) {
                     SecurityContextHolder.getContext().setAuthentication(

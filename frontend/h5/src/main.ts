@@ -6,6 +6,7 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: "/", component: Directory },
+    { path: "/account", component: () => import("./OwnerAccount.vue") },
     {
       path: "/scan/:token",
       component: () => import("./GunScan.vue"),
