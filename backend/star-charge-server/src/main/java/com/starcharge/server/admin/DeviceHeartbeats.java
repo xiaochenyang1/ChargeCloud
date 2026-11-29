@@ -28,6 +28,7 @@ public class DeviceHeartbeats {
     private final Clock clock;
     private final int timeout;
     private final StartCommands commands;
+    private final BillMeterQueries billQueries;
     private final DeviceReportAuth auth;
     private final SecureRandom random = new SecureRandom();
 
@@ -38,6 +39,7 @@ public class DeviceHeartbeats {
             ObjectMapper json,
             Validator validator,
             StartCommands commands,
+            BillMeterQueries billQueries,
             DeviceReportAuth auth,
             Clock clock,
             @Value("${DEVICE_HEARTBEAT_TIMEOUT_SECONDS:45}") int timeout) {
@@ -47,6 +49,7 @@ public class DeviceHeartbeats {
         this.json = json;
         this.validator = validator;
         this.commands = commands;
+        this.billQueries = billQueries;
         this.auth = auth;
         this.clock = clock;
         this.timeout = timeout;
@@ -127,8 +130,14 @@ public class DeviceHeartbeats {
             commands.apply(device.id, event, event.startReceipt, false, now);
         if (event.stopReceipt != null)
             commands.apply(device.id, event, event.stopReceipt, true, now);
-        return new DeviceHeartbeatController.HeartbeatReceipt(
-                true, event.online ? commands.next(device.id, code, device.key, now) : null);
+        if (event.online && event.billReading != null)
+            billQueries.accept(device.id, event.billReading, now);
+        DeviceHeartbeatController.SignedCommand next = null;
+        if (event.online) {
+            next = commands.next(device.id, code, device.key, now);
+            if (next == null) next = billQueries.next(device.id, code, device.key, now);
+        }
+        return new DeviceHeartbeatController.HeartbeatReceipt(true, next);
     }
 
     @Scheduled(fixedDelay = 5000)

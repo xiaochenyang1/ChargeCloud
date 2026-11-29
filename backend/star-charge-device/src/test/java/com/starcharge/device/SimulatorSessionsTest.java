@@ -206,4 +206,30 @@ class SimulatorSessionsTest {
         device.command(envelope(stop.put("expiresAt", 100), key, "stop-command"), 47);
         assertEquals("ENDED", snapshot(device, 48).at("/stopReceipt/outcome").asText());
     }
+
+    @Test
+    void historicalReadingUsesOnlyTheRequestedEndedSessionAfterRestart() throws Exception {
+        SimulatorSessions device = open();
+        ObjectNode c = command();
+        device.command(envelope(c, key), 10);
+        snapshot(device, 20);
+        device = open("FAULT");
+        snapshot(device, 20020);
+        device = open();
+        ObjectNode q =
+                c.deepCopy()
+                        .put("action", "QUERY_READING")
+                        .put("expiresAt", 50000)
+                        .put("commandId", UUID.randomUUID().toString())
+                        .put("startCommandId", c.get("commandId").asText())
+                        .put("readingAt", 10020);
+        device.command(envelope(q, key, "start-command"), 21000);
+        assertFalse(snapshot(device, 21001).has("billReading"));
+        device.command(envelope(q, key, "bill-reading"), 21002);
+        assertEquals(.010, snapshot(device, 21003).at("/billReading/meterKwh").asDouble());
+        device.command(
+                envelope(q.put("sessionId", UUID.randomUUID().toString()), key, "bill-reading"),
+                21004);
+        assertFalse(snapshot(device, 21005).get("billReading").has("meterKwh"));
+    }
 }

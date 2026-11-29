@@ -6,47 +6,70 @@ import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 
-/** A meter delta can be priced only if the same rates cover the whole half-open interval. */
 final class OrderMeterRates {
+    final String band;
     final BigDecimal electricity, service;
 
-    private OrderMeterRates(BigDecimal electricity, BigDecimal service) {
+    private OrderMeterRates(String band, BigDecimal electricity, BigDecimal service) {
+        this.band = band;
         this.electricity = electricity;
         this.service = service;
     }
 
-    static OrderMeterRates forInterval(
+    private boolean samePrice(OrderMeterRates other) {
+        return electricity.compareTo(other.electricity) == 0
+                && service.compareTo(other.service) == 0;
+    }
+
+    // Keyed by the first instant at which a band/rate applies, for [from, until).
+    static NavigableMap<Long, OrderMeterRates> timeline(
             JdbcTemplate db, String order, long from, long until, ZoneId zone) {
         Map<String, NavigableMap<LocalTime, OrderMeterRates>> days = new HashMap<>();
         db.query(
-                "SELECT day_key,start_time,electricity_rate,service_rate FROM"
-                        + " charge_order_price_period WHERE order_no=?",
+                "SELECT day_key,start_time,band,electricity_rate,service_rate FROM"
+                    + " charge_order_price_period WHERE order_no=?",
                 rs -> {
-                    days.computeIfAbsent(rs.getString(1), key -> new TreeMap<>())
+                    days.computeIfAbsent(rs.getString(1), k -> new TreeMap<>())
                             .put(
                                     LocalTime.parse(rs.getString(2)),
-                                    new OrderMeterRates(rs.getBigDecimal(3), rs.getBigDecimal(4)));
+                                    new OrderMeterRates(
+                                            rs.getString(3),
+                                            rs.getBigDecimal(4),
+                                            rs.getBigDecimal(5)));
                 },
                 order);
-        LocalDateTime start = LocalDateTime.ofInstant(Instant.ofEpochMilli(from), zone),
-                end = LocalDateTime.ofInstant(Instant.ofEpochMilli(until - 1), zone);
-        OrderMeterRates first = null;
-        for (LocalDate date = start.toLocalDate();
-                !date.isAfter(end.toLocalDate());
-                date = date.plusDays(1)) {
+        NavigableMap<Long, OrderMeterRates> result = new TreeMap<>();
+        ZonedDateTime begin = Instant.ofEpochMilli(from).atZone(zone);
+        LocalDate last =
+                Instant.ofEpochMilli(until > from ? until - 1 : from).atZone(zone).toLocalDate();
+        for (LocalDate day = begin.toLocalDate(); !day.isAfter(last); day = day.plusDays(1)) {
             NavigableMap<LocalTime, OrderMeterRates> periods =
-                    days.getOrDefault(date.toString(), days.get("DAILY"));
+                    days.getOrDefault(day.toString(), days.get("DAILY"));
             LocalTime lo =
-                    date.equals(start.toLocalDate()) ? start.toLocalTime() : LocalTime.MIDNIGHT;
-            LocalTime hi = date.equals(end.toLocalDate()) ? end.toLocalTime() : LocalTime.MAX;
-            if (periods == null || periods.floorKey(lo) == null) return null;
-            for (OrderMeterRates rates :
-                    periods.subMap(periods.floorKey(lo), true, hi, true).values()) {
-                if (first == null) first = rates;
-                else if (first.electricity.compareTo(rates.electricity) != 0
-                        || first.service.compareTo(rates.service) != 0) return null;
+                    day.equals(begin.toLocalDate()) ? begin.toLocalTime() : LocalTime.MIDNIGHT;
+            if (periods == null || periods.floorKey(lo) == null) return new TreeMap<>();
+            for (Map.Entry<LocalTime, OrderMeterRates> e :
+                    periods.tailMap(periods.floorKey(lo), true).entrySet()) {
+                long t =
+                        Math.max(
+                                from,
+                                day.atTime(e.getKey()).atZone(zone).toInstant().toEpochMilli());
+                if (t >= until && t != from) break;
+                OrderMeterRates rate = e.getValue(),
+                        prior = result.isEmpty() ? null : result.lastEntry().getValue();
+                if (prior == null || !rate.band.equals(prior.band) || !rate.samePrice(prior))
+                    result.put(t, rate);
             }
         }
+        return result;
+    }
+
+    static OrderMeterRates forInterval(
+            JdbcTemplate db, String order, long from, long until, ZoneId zone) {
+        NavigableMap<Long, OrderMeterRates> rates = timeline(db, order, from, until, zone);
+        if (rates.isEmpty()) return null;
+        OrderMeterRates first = rates.firstEntry().getValue();
+        for (OrderMeterRates r : rates.values()) if (!first.samePrice(r)) return null;
         return first;
     }
 }

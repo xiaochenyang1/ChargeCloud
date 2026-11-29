@@ -81,12 +81,28 @@ public class DeviceHeartbeatController {
         @NotNull public Long reportedAt;
         @NotNull public Boolean online;
         @Valid public StartReceipt startReceipt;
+        @Valid public BillReading billReading;
 
         @Valid public StartReceipt stopReceipt;
 
         @NotNull
         @Size(max = 128)
         public Map<@Pattern(regexp = "[A-Z0-9_-]{1,32}") String, @NotNull GunState> guns;
+    }
+
+    @Schema(description = "历史表底查询回执。复用原订单及会话，readingAt 须与查询一致，设备没有确证读数时 meterKwh 为空。")
+    public static class BillReading {
+        @NotNull public java.util.UUID commandId, orderNo, sessionId;
+
+        @NotBlank
+        @Pattern(regexp = "[A-Z0-9_-]{1,32}")
+        public String gunNo;
+
+        @NotNull @Positive public Long readingAt;
+
+        @DecimalMin("0")
+        @Digits(integer = 13, fraction = 3)
+        public BigDecimal meterKwh;
     }
 
     public static class DeviceKey {

@@ -33,6 +33,8 @@ let closed = false;
 function terminal() {
   return (
     meter.value?.state === "AWAITING_REVIEW" ||
+    meter.value?.state === "PENDING_PAYMENT" ||
+    meter.value?.state === "COMPLETED" ||
     meter.value?.state === "CANCELLED"
   );
 }

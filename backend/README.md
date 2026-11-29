@@ -128,6 +128,12 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 实时订阅路径为 `/ws/v1/owner-meter`。连接后 5 秒内发送首条 JSON 文本 `{"orderNo":"<订单号>","token":"<车主令牌>"}`。服务每秒核验令牌、账号状态及订单归属，向已授权订阅发送变化后的计量快照，空闲时约每 12 秒重发快照。帧为与 HTTP `data` 相同的 JSON 对象。令牌失效以 `4401` 关闭，订单不可访问以 `4404` 关闭。外部 HTTPS 部署使用同源 `wss`。车主页面同时支持重连和手动刷新。[H5 操作步骤](../README.md#查看实时充电计量)
 
+## 分段结算和表计复核
+
+`GET /api/v1/owners/orders/{orderNo}/bill` 返回本人订单的核账状态和结算明细。`GET /api/v1/admin/stations/{stationId}/billing` 按游标列出授权站点的已结束订单，后接 `/{orderNo}` 查询明细与审计记录。运营商管理员可向 `/{orderNo}/evidence` 提交 `kind`、Unix 毫秒 `at`、`meterKwh` 及 `sourceNote`。类型为 `START`、`END`、`READING` 或 `EXCLUDE`，排除采样时表底为空。
+
+缺少原会话读数时，设备心跳可收到 `QUERY_READING`。签名域为 `bill-reading`，包含独立 `commandId`、启动指令号、订单、会话、枪号、`readingAt` 及截止时间。设备通过心跳的 `billReading` 返回原标识和对应时刻的累计表底，无记录时读数为空。设备补读与人工依据均只用于同一订单。账单、分段明细及订单状态在同一事务保存。[V12 迁移](star-charge-server/src/main/resources/db/migration/V12__charging_bills.sql)
+
 ## 接口验收
 
 ```sh
@@ -153,7 +159,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V11 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V12 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

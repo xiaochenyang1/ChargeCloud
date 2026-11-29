@@ -2110,6 +2110,85 @@
         } ]
       }
     },
+    "/api/v1/admin/stations/{stationId}/billing/{orderNo}/evidence" : {
+      "post" : {
+        "tags" : [ "充电账单与核账" ],
+        "summary" : "补录表计依据并复核账单",
+        "description" : "由运营商管理员提交会话证据，系统按原费率重新核算。已出账的订单锁定金额和明细。",
+        "operationId" : "correctBill",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Correction"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseReview"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{id}/managers" : {
       "get" : {
         "tags" : [ "站点建档与授权" ],
@@ -2757,6 +2836,66 @@
         } ]
       }
     },
+    "/api/v1/owners/orders/{orderNo}/bill" : {
+      "get" : {
+        "tags" : [ "充电账单与核账" ],
+        "summary" : "查看我的分段充电账单",
+        "operationId" : "ownerBill",
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/owners/me" : {
       "get" : {
         "tags" : [ "车主账户" ],
@@ -2884,6 +3023,155 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseStationPageAdminStation"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/billing" : {
+      "get" : {
+        "tags" : [ "充电账单与核账" ],
+        "summary" : "查询本站已结束订单和核账进度",
+        "operationId" : "stationBills",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/billing/{orderNo}" : {
+      "get" : {
+        "tags" : [ "充电账单与核账" ],
+        "summary" : "查看站点账单及核账依据",
+        "operationId" : "billReview",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseReview"
                 }
               }
             }
@@ -3591,6 +3879,38 @@
           }
         }
       },
+      "BillReading" : {
+        "required" : [ "commandId", "gunNo", "orderNo", "readingAt", "sessionId" ],
+        "type" : "object",
+        "properties" : {
+          "commandId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNo" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "sessionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "gunNo" : {
+            "pattern" : "[A-Z0-9_-]{1,32}",
+            "type" : "string"
+          },
+          "readingAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "meterKwh" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          }
+        },
+        "description" : "历史表底查询回执。复用原订单及会话，readingAt 须与查询一致，设备没有确证读数时 meterKwh 为空。"
+      },
       "Heartbeat" : {
         "required" : [ "guns", "online", "reportedAt" ],
         "type" : "object",
@@ -3604,6 +3924,9 @@
           },
           "startReceipt" : {
             "$ref" : "#/components/schemas/StartReceipt"
+          },
+          "billReading" : {
+            "$ref" : "#/components/schemas/BillReading"
           },
           "stopReceipt" : {
             "$ref" : "#/components/schemas/StartReceipt"
@@ -3771,6 +4094,214 @@
           "gunNo" : {
             "pattern" : "[A-Za-z0-9_-]{1,32}",
             "type" : "string"
+          }
+        }
+      },
+      "Correction" : {
+        "required" : [ "at", "kind", "sourceNote" ],
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "pattern" : "START|END|READING|EXCLUDE",
+            "type" : "string"
+          },
+          "at" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "meterKwh" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "sourceNote" : {
+            "maxLength" : 300,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseReview" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Review"
+          }
+        }
+      },
+      "Bill" : {
+        "type" : "object",
+        "properties" : {
+          "billNo" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "energyKwh" : {
+            "type" : "number"
+          },
+          "electricityFee" : {
+            "type" : "number"
+          },
+          "serviceFee" : {
+            "type" : "number"
+          },
+          "parkingFee" : {
+            "type" : "number"
+          },
+          "discountAmount" : {
+            "type" : "number"
+          },
+          "payable" : {
+            "type" : "number"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Line"
+            }
+          }
+        }
+      },
+      "Detail" : {
+        "type" : "object",
+        "properties" : {
+          "order" : {
+            "$ref" : "#/components/schemas/Summary"
+          },
+          "bill" : {
+            "$ref" : "#/components/schemas/Bill"
+          }
+        }
+      },
+      "Evidence" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string"
+          },
+          "sourceNote" : {
+            "type" : "string"
+          },
+          "reviewer" : {
+            "type" : "string"
+          },
+          "at" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "createdAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "meterKwh" : {
+            "type" : "number"
+          }
+        }
+      },
+      "Line" : {
+        "type" : "object",
+        "properties" : {
+          "fromAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "untilAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "band" : {
+            "type" : "string"
+          },
+          "startKwh" : {
+            "type" : "number"
+          },
+          "endKwh" : {
+            "type" : "number"
+          },
+          "electricityRate" : {
+            "type" : "number"
+          },
+          "serviceRate" : {
+            "type" : "number"
+          },
+          "electricityAmount" : {
+            "type" : "number"
+          },
+          "serviceAmount" : {
+            "type" : "number"
+          }
+        }
+      },
+      "Review" : {
+        "type" : "object",
+        "properties" : {
+          "detail" : {
+            "$ref" : "#/components/schemas/Detail"
+          },
+          "history" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Evidence"
+            }
+          },
+          "canReview" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "Summary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "deviceCode" : {
+            "type" : "string"
+          },
+          "gunNo" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "issue" : {
+            "type" : "string"
+          },
+          "reviewKind" : {
+            "type" : "string"
+          },
+          "reviewAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "startedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "endedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "startKwh" : {
+            "type" : "number"
+          },
+          "endKwh" : {
+            "type" : "number"
           }
         }
       },
@@ -4198,6 +4729,20 @@
           }
         }
       },
+      "ApiResponseDetail" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Detail"
+          }
+        }
+      },
       "ApiResponseOwnerInfo" : {
         "type" : "object",
         "properties" : {
@@ -4361,6 +4906,34 @@
             }
           },
           "nextAfterId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponsePage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Page"
+          }
+        }
+      },
+      "Page" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Summary"
+            }
+          },
+          "nextBeforeId" : {
             "type" : "string"
           }
         }

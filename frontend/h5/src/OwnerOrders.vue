@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OwnerBill from "./OwnerBill.vue";
 import LiveMeter from "./LiveMeter.vue";
 import { ref, watch, onBeforeUnmount } from "vue";
 import axios from "axios";
@@ -111,11 +112,18 @@ watch(
         signedIn.value &&
         !controller.signal.aborted &&
         order.value &&
-        ["PENDING_START", "VERIFYING", "CHARGING", "STOPPING"].includes(
-          order.value.state,
-        )
+        [
+          "PENDING_START",
+          "VERIFYING",
+          "CHARGING",
+          "STOPPING",
+          "AWAITING_REVIEW",
+        ].includes(order.value.state)
       )
-        timer = window.setTimeout(load, 2500);
+        timer = window.setTimeout(
+          load,
+          order.value?.state === "AWAITING_REVIEW" ? 6000 : 2500,
+        );
     }
     void load();
   },
@@ -200,6 +208,12 @@ function refresh() {
           </template>
         </div>
         <p v-if="order.reason">{{ order.reason }}</p>
+        <OwnerBill
+          v-if="order.endedAt != null"
+          :order-no="order.orderNo"
+          :state="order.state"
+          @unauthorized="sessionExpired"
+        />
         <LiveMeter
           v-if="order.startedAt != null || order.state === 'AWAITING_REVIEW'"
           :key="order.orderNo"

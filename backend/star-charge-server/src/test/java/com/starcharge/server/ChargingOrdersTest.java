@@ -27,6 +27,7 @@ import javax.crypto.spec.SecretKeySpec;
         properties = {
             "spring.datasource.url=jdbc:h2:mem:startorders;MODE=MySQL;DB_CLOSE_DELAY=-1",
             "spring.datasource.username=sa",
+            "billing.worker.enabled=false",
             "spring.datasource.password="
         })
 @AutoConfigureMockMvc
@@ -38,6 +39,7 @@ class ChargingOrdersTest {
     @Autowired JdbcTemplate db;
     @Autowired OwnerTokens tokens;
     @Autowired DeviceHeartbeats heartbeats;
+    @Autowired com.starcharge.server.admin.ChargingBills bills;
     byte[] key = new byte[32];
     String owner, other, gun;
     long site, reported;
@@ -46,6 +48,10 @@ class ChargingOrdersTest {
     void fixtures() throws Exception {
         for (String table :
                 Arrays.asList(
+                        "charge_bill_evidence",
+                        "charge_bill_meter_query",
+                        "charge_order_detail",
+                        "charge_bill",
                         "charge_order_energy_record",
                         "charge_stop_receipt",
                         "charge_stop_command",
@@ -171,7 +177,10 @@ class ChargingOrdersTest {
         if (command.isNull()) return command;
         String payload = command.path("payload").asText();
         JsonNode decoded = json.readTree(payload);
-        String domain = decoded.has("startCommandId") ? "stop-command" : "start-command";
+        String domain =
+                "QUERY_READING".equals(decoded.path("action").asText())
+                        ? "bill-reading"
+                        : decoded.has("startCommandId") ? "stop-command" : "start-command";
         assertEquals(
                 sign(domain + "\n" + CODE + "\n" + payload), command.get("signature").asText());
         return decoded;
@@ -524,5 +533,74 @@ class ChargingOrdersTest {
         assertEquals(3, view.get("energyKwh").asInt());
         assertEquals("MISSING_BOUNDARY", view.get("priceIssue").asText());
         assertTrue(view.get("estimatedAmount").isNull());
+    }
+
+    @Test
+    void missingBoundaryQueriesOriginalDeviceAndBooksEachFeeOnlyOnce() throws Exception {
+        JsonNode start = runningOrder();
+        String order = start.get("orderNo").asText();
+        long at = midnight("2025-11-30") - 7200000;
+        db.update(
+                "UPDATE charge_order SET created_ms=?,started_ms=? WHERE order_no=?",
+                at - 700000,
+                at - 600000,
+                order);
+        db.update(
+                "UPDATE charge_order_price_period SET"
+                    + " band='PEAK',electricity_rate=1,service_rate=.3 WHERE order_no=?",
+                order);
+        db.update(
+                "INSERT INTO charge_order_price_period VALUES(?,'DAILY','22:00','VALLEY',.5,.3)",
+                order);
+        heartbeat(
+                "IDLE",
+                receipt(start, "ENDED").put("eventAt", at + 1200000).put("meterKwh", 106.515));
+        bills.settle(order);
+        String path = ORDERS + "/" + order + "/bill";
+        assertEquals("AWAITING_REVIEW", detail(order).get("state").asText());
+        http.perform(get(path).header("Authorization", other)).andExpect(status().isNotFound());
+        JsonNode query = heartbeat("IDLE", null);
+        assertEquals("QUERY_READING", query.get("action").asText());
+        assertEquals(at, query.get("readingAt").asLong());
+        ObjectNode proof = json.createObjectNode();
+        for (String field :
+                Arrays.asList("gunNo", "orderNo", "commandId", "sessionId", "readingAt"))
+            proof.set(field, query.get(field));
+        proof.put("meterKwh", 102.505);
+        heartbeat(
+                "IDLE",
+                proof.deepCopy().put("sessionId", UUID.randomUUID().toString()),
+                "billReading");
+        bills.settle(order);
+        assertEquals("AWAITING_REVIEW", detail(order).get("state").asText());
+        heartbeat("IDLE", proof, "billReading");
+        bills.settle(order);
+        bills.settle(order);
+        JsonNode bill =
+                data(http.perform(get(path).header("Authorization", owner))
+                                .andExpect(status().isOk()))
+                        .get("bill");
+        assertEquals(2, bill.get("lines").size());
+        assertEquals(4.51, bill.get("electricityFee").asDouble());
+        assertEquals(1.95, bill.get("serviceFee").asDouble());
+        assertEquals(6.515, bill.get("energyKwh").asDouble());
+        assertEquals(6.46, bill.get("payable").asDouble());
+        assertEquals("PENDING_PAYMENT", detail(order).get("state").asText());
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM charge_bill", Integer.class));
+    }
+
+    @Test
+    void zeroUseCompletesAndRollbackRetainsUnbilledOrder() throws Exception {
+        JsonNode cmd = runningOrder();
+        String order = cmd.get("orderNo").asText();
+        heartbeat("IDLE", receipt(cmd, "ENDED").put("meterKwh", 100));
+        bills.settle(order);
+        assertEquals("COMPLETED", detail(order).get("state").asText());
+        JsonNode next = runningOrder();
+        String n = next.get("orderNo").asText();
+        heartbeat("IDLE", receipt(next, "ENDED").put("meterKwh", 90));
+        bills.settle(n);
+        assertEquals("AWAITING_REVIEW", detail(n).get("state").asText());
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM charge_bill", Integer.class));
     }
 }

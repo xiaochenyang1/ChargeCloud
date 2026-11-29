@@ -1,0 +1,264 @@
+<script setup lang="ts">
+import { ref, watch, onBeforeUnmount } from "vue";
+import { api, errorText, type ResponseBody } from "../../shared/api";
+import {
+  evidenceKinds,
+  type EvidenceKind,
+  type BillingOrder,
+  type BillReview,
+} from "../../shared/billing";
+import ChargeBill from "../../shared/ChargeBill.vue";
+const props = defineProps<{ stationId: string }>();
+const rows = ref<BillingOrder[]>([]),
+  view = ref<BillReview | null>(null),
+  cursor = ref<string | null>(null),
+  error = ref(""),
+  busy = ref(false),
+  saving = ref(false),
+  selected = ref("");
+const form = ref({
+  kind: "READING" as EvidenceKind,
+  time: "",
+  meter: "",
+  source: "",
+});
+let listRequest: AbortController | undefined,
+  detailRequest: AbortController | undefined;
+const path = () => `/admin/stations/${props.stationId}/billing`;
+function localTime(ms: number | null) {
+  if (ms == null) return "";
+  const d = new Date(ms);
+  return new Date(ms - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, -1);
+}
+function apply(data: BillReview) {
+  view.value = data;
+  const order = data.detail.order;
+  form.value = {
+    kind: order.reviewKind || "READING",
+    time: localTime(order.reviewAt),
+    meter: "",
+    source: "",
+  };
+  rows.value = rows.value.map((r) => (r.orderNo === order.orderNo ? order : r));
+}
+async function load(more = false) {
+  listRequest?.abort();
+  const signal = (listRequest = new AbortController()).signal;
+  busy.value = true;
+  error.value = "";
+  try {
+    const { data } = await api.get<
+      ResponseBody<{ items: BillingOrder[]; nextBeforeId: string | null }>
+    >(path(), {
+      params: { beforeId: more ? cursor.value : undefined },
+      signal,
+    });
+    if (signal.aborted) return;
+    rows.value = more ? rows.value.concat(data.data.items) : data.data.items;
+    cursor.value = data.data.nextBeforeId;
+  } catch (e) {
+    if (!signal.aborted) error.value = errorText(e);
+  } finally {
+    if (!signal.aborted) busy.value = false;
+  }
+}
+async function open(order: string) {
+  detailRequest?.abort();
+  const signal = (detailRequest = new AbortController()).signal;
+  selected.value = order;
+  view.value = null;
+  error.value = "";
+  try {
+    const { data } = await api.get<ResponseBody<BillReview>>(
+      `${path()}/${order}`,
+      { signal },
+    );
+    if (!signal.aborted) apply(data.data);
+  } catch (e) {
+    if (!signal.aborted) error.value = errorText(e);
+  }
+}
+async function submit() {
+  if (!view.value || saving.value) return;
+  const number = selected.value;
+  const station = props.stationId;
+  saving.value = true;
+  error.value = "";
+  try {
+    const f = form.value;
+    const { data } = await api.post<ResponseBody<BillReview>>(
+      `${path()}/${number}/evidence`,
+      {
+        kind: f.kind,
+        at: new Date(f.time).getTime(),
+        meterKwh: f.kind === "EXCLUDE" ? null : f.meter,
+        sourceNote: f.source,
+      },
+    );
+    if (selected.value === number && station === props.stationId)
+      apply(data.data);
+  } catch (e) {
+    if (selected.value === number && station === props.stationId)
+      error.value = errorText(e);
+  } finally {
+    saving.value = false;
+  }
+}
+watch(
+  () => props.stationId,
+  () => {
+    detailRequest?.abort();
+    view.value = null;
+    selected.value = "";
+    rows.value = [];
+    cursor.value = null;
+    void load();
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  detailRequest?.abort();
+  listRequest?.abort();
+});
+const labels: Record<string, string> = {
+  AWAITING_REVIEW: "待核账",
+  PENDING_PAYMENT: "待支付",
+  COMPLETED: "已完成",
+};
+</script>
+<template>
+  <main class="workspace">
+    <router-link to="/">返回站点管理</router-link>
+    <div class="heading">
+      <h1>订单核账</h1>
+      <button
+        :disabled="busy || saving"
+        @click="
+          load();
+          if (selected) open(selected);
+        "
+      >
+        刷新
+      </button>
+    </div>
+    <p v-if="error" role="alert" class="error">{{ error }}</p>
+    <div class="billing-layout">
+      <section class="panel">
+        <h2>已结束订单</h2>
+        <p v-if="!rows.length">
+          {{ busy ? "正在读取订单…" : "本站暂无已结束订单。" }}
+        </p>
+        <button
+          v-for="row in rows"
+          :key="row.id"
+          class="order-button"
+          :aria-pressed="selected === row.orderNo"
+          :disabled="saving"
+          @click="open(row.orderNo)"
+        >
+          <strong
+            >{{ row.deviceCode }} · {{ row.gunNo }} 号枪 ·
+            {{ labels[row.state] || row.state }}</strong
+          ><span>{{ row.orderNo }}</span></button
+        ><button v-if="cursor" :disabled="busy" @click="load(true)">
+          加载更多
+        </button>
+      </section>
+      <section v-if="view" class="panel">
+        <h2>{{ view.detail.order.stationName }}</h2>
+        <p>{{ view.detail.order.orderNo }}</p>
+        <ChargeBill :detail="view.detail" />
+        <form
+          v-if="
+            view.canReview &&
+            view.detail.order.issue &&
+            view.detail.order.reviewKind
+          "
+          @submit.prevent="submit"
+        >
+          <h3>补录与复核</h3>
+          <label
+            >记录类型<select v-model="form.kind">
+              <option v-for="(label, k) in evidenceKinds" :key="k" :value="k">
+                {{ label }}
+              </option>
+            </select></label
+          ><label
+            >读数时间<input
+              required
+              type="datetime-local"
+              step="0.001"
+              v-model="form.time" /></label
+          ><label v-if="form.kind !== 'EXCLUDE'"
+            >累计电表读数（kWh）<input
+              v-model="form.meter"
+              required
+              type="number"
+              min="0"
+              step="0.001" /></label
+          ><label
+            >原始依据<textarea
+              v-model.trim="form.source"
+              required
+              maxlength="300"
+              placeholder="填写设备记录编号及核对情况"
+            ></textarea></label
+          ><button class="primary" :disabled="saving">提交依据并复核</button>
+        </form>
+        <section v-if="view.history.length">
+          <h3>复核记录</h3>
+          <article v-for="(entry, i) in view.history" :key="i">
+            <strong
+              >{{ entry.reviewer }} · {{ evidenceKinds[entry.kind] }}</strong
+            >
+            <p>
+              {{ new Date(entry.at).toLocaleString() }} ·
+              {{
+                entry.meterKwh == null ? "排除采样" : entry.meterKwh + " kWh"
+              }}
+            </p>
+            <p>{{ entry.sourceNote }}</p>
+          </article>
+        </section>
+      </section>
+    </div>
+  </main>
+</template>
+<style scoped>
+.billing-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(300px, 2fr);
+  gap: 20px;
+  align-items: start;
+}
+.order-button {
+  display: grid;
+  text-align: left;
+  width: 100%;
+  gap: 6px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.order-button[aria-pressed="true"] {
+  border-color: var(--brand);
+}
+form {
+  display: grid;
+  gap: 12px;
+  margin: 22px 0;
+}
+form label {
+  display: grid;
+  gap: 5px;
+}
+.panel p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .billing-layout {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

@@ -6,8 +6,8 @@
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已升级到 V10 的本机库会执行 V11，自动创建停充指令表和回执表。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `11` 应各有一条记录，`success` 均为 `1`。
+3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已升级到 V11 的本机库会执行 V12，自动创建充电账单、分段明细、复核依据及设备补读记录。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `12` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -26,6 +26,7 @@ ORDER BY installed_rank;
 | [V9 扫码充电订单](backend/star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql) | 新增充电订单、订单费率时段、启动指令和设备回执四张表。 |
 | [V10 实时计量](backend/star-charge-server/src/main/resources/db/migration/V10__charging_meter_samples.sql) | 新增 `charge_order_energy_record`，按订单和采样时间保存电表读数、功率、电压、电流及费用计算结果。 |
 | [V11 车主停充](backend/star-charge-server/src/main/resources/db/migration/V11__charging_order_stop.sql) | 新增 `charge_stop_command` 和 `charge_stop_receipt`，每笔订单保留一条停充指令及收到的设备证据。 |
+| [V12 分段账单](backend/star-charge-server/src/main/resources/db/migration/V12__charging_bills.sql) | 保存每笔订单的唯一账单、分段金额、设备补读和人工复核依据。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -142,8 +143,14 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 模拟器的 `SIM_STOP_DELAY_MS` 默认 1500 毫秒。设为 `8000`，配合 `SIM_INTERVAL_SECONDS=1`，可观察收到指令与实际断电之间的状态。
 
+## 查看账单和复核读数
+
+重启业务服务，更新设备模拟器后沿用原日志目录。在 H5 的已结束订单中查看「充电账单」并展开分段明细。系统使用建单费率快照，按起止表差分别结算电费和服务费，应付为零时直接完成订单。
+
+缺少分界读数时系统向原设备请求历史读数。仍缺证据或电表回退时，运营商管理员在后台「站点管理 → 订单核账」选择订单，按提示填写设备表底、准确时间及原始依据，提交复核。系统保留原始记录、复核人和依据。站长可查询分配站点的账单。
+
 ## 在已有 Apifox 项目更新接口
 
-打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 41 个 HTTP 接口、13 个中文分组。新增的「请求停止我的充电订单」位于「车主充电订单」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
+打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 45 个 HTTP 接口、14 个中文分组。车主查账和后台复核接口位于「充电账单与核账」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
 
 仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)

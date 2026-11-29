@@ -152,6 +152,8 @@ onMounted(init);
               >设备与充电枪</router-link
             ><router-link class="action" :to="`/stations/${s.id}/pricing`"
               >站点计费</router-link
+            ><router-link class="action" :to="`/stations/${s.id}/billing`"
+              >订单核账</router-link
             ><template v-if="canEdit(s)"
               ><button @click="edit(s)">编辑</button
               ><button @click="manage(s)">分配站长</button

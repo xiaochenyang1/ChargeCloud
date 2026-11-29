@@ -16,6 +16,11 @@ const router = createRouter({
     { path: "/login", component: Login },
     { path: "/", component: Console },
     {
+      path: "/stations/:stationId/billing",
+      component: () => import("./BillingPage.vue"),
+      props: true,
+    },
+    {
       path: "/stations/:stationId/pricing",
       component: () => import("./PricingPage.vue"),
       props: true,

@@ -9,6 +9,8 @@ export const states = {
   STOPPING: "停止中",
   CHARGING: "充电中",
   CANCELLED: "已取消",
+  PENDING_PAYMENT: "待支付",
+  COMPLETED: "已完成",
   AWAITING_REVIEW: "待核账",
 };
 export interface Order {

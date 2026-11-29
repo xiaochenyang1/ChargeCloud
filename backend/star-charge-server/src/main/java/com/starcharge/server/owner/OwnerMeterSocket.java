@@ -92,8 +92,10 @@ public class OwnerMeterSocket extends TextWebSocketHandler implements WebSocketC
                 session.sendMessage(new TextMessage(payload));
                 link.previous = payload;
             }
-            if ("AWAITING_REVIEW".equals(snapshot.state) || "CANCELLED".equals(snapshot.state))
-                session.close(CloseStatus.NORMAL);
+            if ("AWAITING_REVIEW".equals(snapshot.state)
+                    || "PENDING_PAYMENT".equals(snapshot.state)
+                    || "COMPLETED".equals(snapshot.state)
+                    || "CANCELLED".equals(snapshot.state)) session.close(CloseStatus.NORMAL);
         } catch (JWTVerificationException e) {
             close(session, new CloseStatus(4401, "请重新登录"));
         } catch (AdminProblem e) {
