@@ -1,0 +1,23 @@
+import axios from "axios";
+
+export interface Station {
+  id: string;
+  name: string;
+  city: string;
+  address: string;
+}
+export interface Page<T> {
+  items: T[];
+  nextAfterId: string | null;
+}
+export interface ResponseBody<T> {
+  code: string;
+  message: string;
+  data: T;
+}
+export const api = axios.create({ baseURL: "/api/v1", timeout: 12000 });
+export function errorText(error: unknown) {
+  return axios.isAxiosError(error)
+    ? error.response?.data?.message || "连接失败，请稍后重试"
+    : "操作失败，请重试";
+}

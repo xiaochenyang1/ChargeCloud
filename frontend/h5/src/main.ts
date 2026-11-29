@@ -1,0 +1,9 @@
+import { createApp } from "vue";
+import { createRouter, createWebHashHistory, RouterView } from "vue-router";
+import Directory from "./Directory.vue";
+import "../../shared/theme.css";
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [{ path: "/", component: Directory }],
+});
+createApp(RouterView).use(router).mount("#app");

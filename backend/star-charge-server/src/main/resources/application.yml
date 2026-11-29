@@ -5,6 +5,11 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:3306/star_charge?serverTimezone=Asia/Shanghai&characterEncoding=UTF-8}
     username: ${DB_USER:star_charge}
     password: ${DB_PASSWORD:}
+  redis:
+    host: ${REDIS_HOST:127.0.0.1}
+    port: ${REDIS_PORT:6379}
+    password: ${REDIS_PASSWORD:}
+    timeout: 2s
   flyway:
     locations: classpath:db/migration
 
@@ -18,6 +23,9 @@ starcharge:
   admin-jwt-secret: ${ADMIN_JWT_SECRET:}
 
 management:
+  health:
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:false}
   endpoints:
     web:
       exposure:

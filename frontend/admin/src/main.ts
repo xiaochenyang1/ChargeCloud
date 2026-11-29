@@ -1,0 +1,43 @@
+import { createApp } from "vue";
+import { createPinia } from "pinia";
+import { createRouter, createWebHashHistory, RouterView } from "vue-router";
+import { api } from "../../shared/api";
+import { useSession } from "./session";
+import Login from "./Login.vue";
+import Console from "./Console.vue";
+import "../../shared/theme.css";
+import "./style.css";
+const pinia = createPinia(),
+  session = useSession(pinia);
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [
+    { path: "/login", component: Login },
+    { path: "/", component: Console },
+  ],
+});
+router.beforeEach((to) =>
+  !session.token && to.path !== "/login"
+    ? "/login"
+    : session.token && to.path === "/login"
+      ? "/"
+      : true,
+);
+api.interceptors.request.use((config) => {
+  if (session.token) config.headers.Authorization = `Bearer ${session.token}`;
+  return config;
+});
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (
+      error.response?.status === 401 &&
+      error.config?.url !== "/admin/login"
+    ) {
+      session.clear();
+      void router.replace("/login");
+    }
+    return Promise.reject(error);
+  },
+);
+createApp(RouterView).use(pinia).use(router).mount("#app");

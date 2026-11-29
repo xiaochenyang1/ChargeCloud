@@ -1,0 +1,12 @@
+{
+  "name": "@starcharge/h5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "vant": "4.9.21"
+  }
+}

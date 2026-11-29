@@ -1,0 +1,24 @@
+{
+  "name": "starcharge-web",
+  "private": true,
+  "workspaces": [
+    "admin",
+    "h5"
+  ],
+  "scripts": {
+    "dev:admin": "npm run dev -w admin",
+    "dev:h5": "npm run dev -w h5",
+    "build": "npm run build --workspaces"
+  },
+  "devDependencies": {
+    "vite": "6.4.1",
+    "@vitejs/plugin-vue": "5.2.4",
+    "typescript": "5.9.3",
+    "vue-tsc": "3.1.5"
+  },
+  "dependencies": {
+    "vue": "3.5.24",
+    "axios": "^1.13.2",
+    "vue-router": "4.6.3"
+  }
+}

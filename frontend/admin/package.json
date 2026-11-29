@@ -1,0 +1,13 @@
+{
+  "name": "@starcharge/admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "element-plus": "^2.11.8",
+    "pinia": "3.0.4"
+  }
+}

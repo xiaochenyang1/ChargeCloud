@@ -1,0 +1,153 @@
+button,
+.action {
+  border: 1px solid #abc6bc;
+  border-radius: 7px;
+  background: white;
+  color: var(--brand);
+  padding: 8px 13px;
+  font-weight: 600;
+}
+.primary {
+  background: var(--brand);
+  color: white;
+  border-color: var(--brand);
+}
+.login {
+  max-width: 440px;
+  margin: 12vh auto;
+  padding: 0 20px;
+}
+.login .brand {
+  margin: 0 0 28px;
+}
+.panel {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 24px;
+}
+.panel h1 {
+  font-size: 24px;
+}
+.login .primary {
+  width: 100%;
+  margin-top: 12px;
+}
+label {
+  display: grid;
+  gap: 6px;
+  font-weight: 550;
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+input,
+textarea,
+select {
+  width: 100%;
+  border: 1px solid #afc1b8;
+  border-radius: 6px;
+  padding: 9px 11px;
+  background: white;
+  color: #173a32;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  outline: 2px solid #519781;
+  outline-offset: 1px;
+}
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px max(24px, calc((100vw - 1100px) / 2));
+  background: #163d34;
+  color: #fff;
+}
+.workspace {
+  max-width: 1150px;
+  margin: auto;
+  padding: 30px 24px 60px;
+}
+.workspace nav,
+.actions,
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.workspace nav {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 28px;
+}
+.workspace nav button {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 12px 16px;
+  border-bottom: 3px solid transparent;
+}
+.workspace nav button.active {
+  border-color: var(--brand);
+}
+.heading {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.heading h1 {
+  margin: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  gap: 12px;
+}
+.row h2 {
+  font-size: 17px;
+  margin: 0 0 6px;
+}
+.row p {
+  margin: 0;
+}
+.status {
+  color: #27624d;
+  font-size: 13px;
+}
+.notice {
+  color: #165941;
+  margin: 14px 0;
+}
+.actions {
+  margin: 12px 0;
+}
+.login small,
+.top small {
+  font-size: 12px;
+}
+.el-dialog {
+  max-width: calc(100% - 24px);
+}
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .workspace {
+    padding: 20px 12px;
+  }
+  .row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .panel {
+    padding: 16px;
+  }
+}
