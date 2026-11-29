@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GuestLoginLink from "./GuestLoginLink.vue";
 import OwnerBill from "./OwnerBill.vue";
 import LiveMeter from "./LiveMeter.vue";
 import { ref, watch, onBeforeUnmount } from "vue";
@@ -163,19 +164,19 @@ function refresh() {
       orderNo ? "返回我的订单" : "返回车主账户"
     }}</router-link>
     <h1>{{ orderNo ? "充电订单详情" : "我的充电订单" }}</h1>
-    <p v-if="!signedIn">
-      <router-link
-        :to="{
-          path: '/account',
-          query: {
-            orders: '1',
-            orderNo,
-            paymentReturn: $route.query.paymentReturn,
-          },
-        }"
-        >登录车主账户查看订单</router-link
-      >
-    </p>
+    <GuestLoginLink
+      v-if="!signedIn"
+      icon="orders-o"
+      :to="{
+        path: '/account',
+        query: {
+          orders: '1',
+          orderNo,
+          paymentReturn: $route.query.paymentReturn,
+        },
+      }"
+      >登录车主账户查看订单</GuestLoginLink
+    >
     <template v-else>
       <section v-if="order" aria-live="polite">
         <h2>{{ states[order.state] }}</h2>

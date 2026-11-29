@@ -132,9 +132,6 @@ watch(
 </script>
 <template>
   <main class="scan">
-    <header class="brand">
-      <span class="mark" aria-hidden="true">ϟ</span> 星能充
-    </header>
     <h1>充电枪详情</h1>
     <section v-if="gun">
       <h2>{{ gun.stationName }}</h2>
@@ -202,10 +199,6 @@ watch(
   max-width: 560px;
   margin: auto;
   padding: 24px 20px;
-}
-.scan header {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 20px;
 }
 .scan h1 {
   font-size: 30px;

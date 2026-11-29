@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GuestLoginLink from "./GuestLoginLink.vue";
 import { onMounted, onBeforeUnmount, ref } from "vue";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
@@ -55,9 +56,12 @@ onBeforeUnmount(() => stop.abort());
   <main class="wallet">
     <router-link to="/account">返回车主账户</router-link>
     <h1>我的充电优惠券</h1>
-    <p v-if="!signedIn">
-      <router-link to="/account">登录车主账户查看优惠券</router-link>
-    </p>
+    <GuestLoginLink
+      v-if="!signedIn"
+      icon="coupon-o"
+      :to="{ path: '/account', query: { coupons: '1' } }"
+      >登录车主账户查看优惠券</GuestLoginLink
+    >
     <template v-else
       ><button @click="load()" :disabled="busy">刷新优惠券</button>
       <p v-if="error" role="alert">{{ error }}</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GuestLoginLink from "./GuestLoginLink.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
@@ -128,12 +129,12 @@ onBeforeUnmount(() => request?.abort());
       <h1>我的钱包</h1>
       <button v-if="signedIn" :disabled="busy" @click="load()">刷新</button>
     </header>
-    <p v-if="!signedIn">
-      <router-link
-        :to="{ path: '/account', query: { wallet: '1', ...filters } }"
-        >登录车主账户查看钱包</router-link
-      >
-    </p>
+    <GuestLoginLink
+      v-if="!signedIn"
+      icon="balance-o"
+      :to="{ path: '/account', query: { wallet: '1', ...filters } }"
+      >登录车主账户查看钱包</GuestLoginLink
+    >
     <template v-else>
       <label
         >运营商<select :value="tenant" @change="filter('tenantId', $event)">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { Button as VanButton } from "vant";
+import { Button as VanButton, Icon as VanIcon } from "vant";
 import "vant/es/button/style";
 import PriceQuote from "./PriceQuote.vue";
 import type { CurrentPrice } from "../../shared/pricing";
@@ -60,40 +60,73 @@ onMounted(() => load());
 </script>
 <template>
   <main class="directory">
-    <header>
-      <div class="brand">
-        <span class="mark" aria-hidden="true">ϟ</span> 星能充
-        <small>StarCharge</small>
-      </div>
-      <nav><router-link to="/membership-plans">会员套餐</router-link><router-link to="/account">车主账户</router-link></nav>
-    </header>
-    <section class="title">
+    <header class="directory-hero">
       <h1>找充电站</h1>
-      <van-button size="small" plain round :loading="busy" @click="load()"
-        >刷新站点</van-button
-      >
-    </section>
-    <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <p v-else-if="busy && !rows.length">正在查询站点…</p>
-    <p v-else-if="!rows.length" class="muted">当前还没有公开站点。</p>
-    <article v-for="s in rows" :key="s.id">
-      <div class="city">{{ s.city }}</div>
-      <h2>{{ s.name }}</h2>
-      <p>{{ s.address }}</p>
-      <p v-if="s.openingHours">营业时间 · {{ s.openingHours }}</p>
-      <p v-if="s.contactPhone">
-        联系电话 · <a :href="'tel:' + s.contactPhone">{{ s.contactPhone }}</a>
+      <p v-if="rows.length">
+        已显示 <b>{{ rows.length }}</b> 个营业站点
       </p>
+      <a
+        class="photo-credit"
+        href="./licenses/ev-charge.txt"
+        target="_blank"
+        rel="noopener"
+        aria-label="查看首页照片的作者与使用许可"
+        >图 / OregonDOT</a
+      >
+    </header>
+    <div class="list-heading">
+      <h2>站点列表</h2>
       <van-button
-        size="small"
         plain
         round
-        class="price-button"
-        :loading="priceStation === s.id && priceBusy"
-        @click="lookupPrice(s.id)"
-        >{{ priceStation === s.id ? "刷新费率" : "查看费率" }}</van-button
+        icon="replay"
+        aria-label="刷新站点"
+        size="small"
+        :loading="busy"
+        @click="load()"
+        >刷新站点</van-button
       >
-      <div v-if="priceStation === s.id && !priceBusy" aria-live="polite">
+    </div>
+    <p v-if="error" role="alert" class="state error">{{ error }}</p>
+    <p v-else-if="busy && !rows.length" class="state" role="status">
+      正在查询站点…
+    </p>
+    <p v-else-if="!rows.length" class="state" role="status">
+      当前还没有公开站点。
+    </p>
+    <article v-for="s in rows" :key="s.id" class="station">
+      <header>
+        <h3>{{ s.name }}</h3>
+        <span v-if="s.city" class="city">{{ s.city }}</span>
+      </header>
+      <p><van-icon name="location-o" aria-hidden="true" />{{ s.address }}</p>
+      <p v-if="s.openingHours">
+        <van-icon name="clock-o" aria-hidden="true" /><span
+          >营业时间 · {{ s.openingHours }}</span
+        >
+      </p>
+      <div class="station-actions">
+        <a
+          v-if="s.contactPhone"
+          :href="'tel:' + s.contactPhone"
+          :aria-label="`拨打站点电话 ${s.contactPhone}`"
+          ><van-icon name="phone-o" aria-hidden="true" />{{ s.contactPhone }}</a
+        >
+        <van-button
+          class="price-button"
+          size="small"
+          round
+          :loading="priceStation === s.id && priceBusy"
+          @click="lookupPrice(s.id)"
+          >{{ priceStation === s.id ? "刷新费率" : "查看费率"
+          }}<van-icon name="arrow" aria-hidden="true"
+        /></van-button>
+      </div>
+      <div
+        v-if="priceStation === s.id && !priceBusy"
+        class="price-detail"
+        aria-live="polite"
+      >
         <p v-if="priceError" class="error">{{ priceError }}</p>
         <PriceQuote v-else :price="price" />
       </div>
@@ -105,55 +138,164 @@ onMounted(() => load());
 </template>
 <style scoped>
 .directory {
-  max-width: 620px;
-  margin: auto;
-  padding: 0 20px 48px;
+  padding: 16px clamp(14px, 4vw, 24px) 12px;
 }
-header {
+.directory-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 18px;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 25px 0;
-  border-bottom: 1px solid var(--line);
+  flex-direction: column;
+  justify-content: center;
+  min-height: clamp(144px, 37vw, 190px);
+  padding: 22px;
+  color: white;
+  background: #164633;
 }
-nav { display: flex; gap: 12px; flex-wrap: wrap; }
-.title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 32px 0 22px;
+.directory-hero::before,
+.directory-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
 }
-.title h1 {
+.directory-hero::before {
+  left: 33%;
+  background: url("./assets/charging-plug.webp") 63% 56% / cover no-repeat;
+  filter: saturate(0.45);
+}
+.directory-hero::after {
+  background: linear-gradient(
+    92deg,
+    #143b2c 18%,
+    #143b2cf5 34%,
+    #143b2c85 60%,
+    #143b2c0a 92%
+  );
+}
+.directory-hero h1 {
   margin: 0;
-  font-size: 32px;
-  letter-spacing: -0.04em;
+  font-size: clamp(32px, 7.7vw, 43px);
+  letter-spacing: -0.045em;
 }
-.city {
+.directory-hero p {
+  margin: 7px 0 0;
+  color: #ecf4e9;
+  font-size: 14px;
+}
+.directory-hero b {
+  color: #def58e;
+  font-variant-numeric: tabular-nums;
+}
+.photo-credit {
+  position: absolute;
+  right: 8px;
+  bottom: 5px;
+  padding: 5px 6px;
+  color: #fff;
+  background: #153428b8;
+  border-radius: 5px;
+  font-size: 10px;
+  text-decoration: none;
+}
+.list-heading,
+.station header,
+.station-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.list-heading {
+  margin: 16px 2px 8px;
+}
+.list-heading h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.list-heading .van-button {
+  border-color: transparent;
+  background: transparent;
+  font-size: 14px;
   color: var(--brand);
-  font-size: 13px;
-  font-weight: 650;
 }
-article {
+.station,
+.state {
+  margin: 0 0 12px;
+  padding: 17px 18px 10px;
   background: white;
   border: 1px solid var(--line);
-  border-left: 4px solid #369c7e;
+  border-radius: 16px;
+}
+.state {
   padding: 20px;
-  margin: 12px 0;
-  border-radius: 10px;
+  color: var(--muted);
 }
-article h2 {
-  margin: 8px 0;
-  font-size: 20px;
+.station header {
+  align-items: baseline;
+  margin-bottom: 12px;
 }
-article p {
+.station h3 {
   margin: 0;
-  color: #536662;
+  font-size: 19px;
+  line-height: 1.4;
+}
+.city {
+  flex: none;
+  max-width: 36%;
+  color: #3c644d;
+  background: #eff4e9;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.station > p,
+.station-actions a {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 6px 0;
+  color: var(--muted);
   line-height: 1.6;
+  font-size: 14px;
+}
+.station > p .van-icon,
+.station-actions a .van-icon {
+  color: var(--brand);
+  font-size: 16px;
+}
+.station-actions {
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 12px;
+  border-top: 1px solid #e6ece5;
+  padding-top: 5px;
+}
+.station-actions a {
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  color: var(--brand);
+  text-decoration: none;
 }
 .price-button {
-  margin: 10px 0;
+  margin-left: auto;
+  border: none;
+  color: #204f35;
+  background: #e6f2d8;
+  font-weight: 650;
 }
-.brand small {
-  font-size: 13px;
+.price-button .van-icon {
+  margin-left: 3px;
+}
+.price-detail {
+  border-top: 1px solid var(--line);
+  margin-top: 7px;
+  padding: 12px 0 0;
+  font-size: 14px;
+}
+.state.error {
+  color: #9f302b;
 }
 </style>

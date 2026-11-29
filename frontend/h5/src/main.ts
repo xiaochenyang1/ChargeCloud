@@ -1,7 +1,8 @@
-import { createApp } from "vue";
-import { createRouter, createWebHashHistory, RouterView } from "vue-router";
-import Directory from "./Directory.vue";
 import "../../shared/theme.css";
+import { createApp } from "vue";
+import { createRouter, createWebHashHistory } from "vue-router";
+import App from "./App.vue";
+import Directory from "./Directory.vue";
 const returnedMembership = new URLSearchParams(window.location.search).get(
   "membership",
 );
@@ -25,30 +26,57 @@ if (
 }
 const router = createRouter({
   history: createWebHashHistory(),
+  scrollBehavior(to, from, saved) {
+    return saved || (to.path !== from.path ? { top: 0 } : false);
+  },
   routes: [
-    { path: "/", component: Directory },
+    { path: "/", meta: { tab: "/", title: "找充电站" }, component: Directory },
     {
       path: "/orders/:orderNo?",
+      meta: { tab: "/orders", title: "我的充电订单" },
       component: () => import("./OwnerOrders.vue"),
       props: true,
     },
     {
       path: "/membership-plans",
+      meta: { title: "会员套餐" },
       component: () => import("./MembershipCatalog.vue"),
     },
     {
       path: "/memberships/:purchaseNo?",
+      meta: { tab: "/account", title: "我的会员" },
       component: () => import("./OwnerMembership.vue"),
       props: true,
     },
-    { path: "/wallet", component: () => import("./OwnerWallet.vue") },
-    { path: "/coupons", component: () => import("./OwnerCoupons.vue") },
-    { path: "/account", component: () => import("./OwnerAccount.vue") },
+    {
+      path: "/wallet",
+      meta: { tab: "/wallet", title: "我的钱包" },
+      component: () => import("./OwnerWallet.vue"),
+    },
+    {
+      path: "/coupons",
+      meta: { tab: "/account", title: "我的充电优惠券" },
+      component: () => import("./OwnerCoupons.vue"),
+    },
+    {
+      path: "/account",
+      meta: { tab: "/account", title: "车主账户" },
+      component: () => import("./OwnerAccount.vue"),
+    },
     {
       path: "/scan/:token",
+      meta: { tab: "/", title: "充电枪详情" },
       component: () => import("./GunScan.vue"),
       props: true,
     },
   ],
 });
-createApp(RouterView).use(router).mount("#app");
+router.afterEach((to) => {
+  const title = to.params.orderNo
+    ? "充电订单详情"
+    : to.params.purchaseNo
+      ? "会员购买单"
+      : to.meta.title;
+  document.title = title ? `${title} · 星能充` : "星能充";
+});
+createApp(App).use(router).mount("#app");
