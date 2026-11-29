@@ -502,7 +502,7 @@
       "get" : {
         "tags" : [ "车主钱包" ],
         "summary" : "查询我的钱包交易明细",
-        "description" : "按登录车主查询。tenantId 可限定运营商，kind 可筛选实付 PAYMENT、优惠 DISCOUNT 或退款 REFUND。summary 为所选运营商各类型累计金额，operators 只列本人有流水的运营商。明细按本地入账时间倒序，翻页时沿用原筛选和 nextCursor。",
+        "description" : "按登录车主查询。tenantId 可限定运营商，kind 可筛选充电实付 PAYMENT、会员实付 MEMBERSHIP、优惠 DISCOUNT 或退款 REFUND。summary 为所选运营商各类型累计金额，operators 只列本人有流水的运营商。明细按本地入账时间倒序，翻页时沿用原筛选和 nextCursor。",
         "operationId" : "ownerWalletEntries",
         "parameters" : [ {
           "name" : "tenantId",
@@ -519,7 +519,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "PAYMENT", "DISCOUNT", "REFUND" ]
+            "enum" : [ "PAYMENT", "MEMBERSHIP", "DISCOUNT", "REFUND" ]
           }
         }, {
           "name" : "cursor",
@@ -1760,7 +1760,7 @@
       "post" : {
         "tags" : [ "充电账单支付" ],
         "summary" : "接收支付宝异步支付通知",
-        "description" : "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。已签名的退款通知触发原单的退款核对。处理或幂等重放成功返回纯文本 success。",
+        "description" : "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。会员购买单成功后按运营商发放一次权益。已签名的充电退款通知触发原单的退款核对。处理或幂等重放成功返回纯文本 success。",
         "operationId" : "alipayNotification",
         "requestBody" : {
           "content" : {
@@ -5232,6 +5232,324 @@
           "adminBearer" : [ ]
         } ]
       }
+    },
+    "/api/v1/owners/membership-purchases" : {
+      "get" : {
+        "tags" : [ "会员购买与续费" ],
+        "summary" : "查询我的会员与购买记录",
+        "description" : "按运营商返回当前生效的权益和总到期时间。购买单按新到旧分页，beforeId 取上页 nextBeforeId。",
+        "operationId" : "myMembershipPurchases",
+        "parameters" : [ {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMembershipHistory"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "会员购买与续费" ],
+        "summary" : "创建会员购买单",
+        "description" : "按车主和 requestId 去重，expectedRevision 取已上架套餐版本。价格、有效天数和权益采用下单快照。版本已变更或套餐已下架返回 409。",
+        "operationId" : "createMembershipPurchase",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PurchaseRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMemberPurchase"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/membership-purchases/{purchaseNo}/payment" : {
+      "post" : {
+        "tags" : [ "会员购买与续费" ],
+        "summary" : "发起会员支付宝沙箱付款",
+        "description" : "使用该购买单的签约商户、订单号和锁定金额。未配置沙箱返回 503，已付款时直接返回原单。",
+        "operationId" : "payMembershipPurchase",
+        "parameters" : [ {
+          "name" : "purchaseNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMembershipCheckout"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/membership-purchases/{purchaseNo}/payment/query" : {
+      "post" : {
+        "tags" : [ "会员购买与续费" ],
+        "summary" : "核对会员付款与开通结果",
+        "description" : "核对渠道回包或已入账记录。同一购买单只发放一次，续费从同运营商已有期限末尾开始。",
+        "operationId" : "queryMembershipPayment",
+        "parameters" : [ {
+          "name" : "purchaseNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMemberPurchase"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/membership-purchases/{purchaseNo}" : {
+      "get" : {
+        "tags" : [ "会员购买与续费" ],
+        "summary" : "查看我的会员购买单",
+        "description" : "返回本人的购买快照、实际支付状态和已发放的权益起止时间。",
+        "operationId" : "membershipPurchaseDetail",
+        "parameters" : [ {
+          "name" : "purchaseNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMemberPurchase"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -5463,7 +5781,7 @@
         "properties" : {
           "kind" : {
             "type" : "string",
-            "enum" : [ "PAYMENT", "DISCOUNT", "REFUND" ]
+            "enum" : [ "PAYMENT", "MEMBERSHIP", "DISCOUNT", "REFUND" ]
           },
           "tenantId" : {
             "type" : "string"
@@ -5472,7 +5790,9 @@
             "type" : "string"
           },
           "stationName" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "充电交易所属站点，会员实付按运营商归属",
+            "nullable" : true
           },
           "orderNo" : {
             "type" : "string"
@@ -7952,6 +8272,189 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/Access"
+          }
+        }
+      },
+      "PurchaseRequest" : {
+        "required" : [ "expectedRevision", "planId", "requestId" ],
+        "type" : "object",
+        "properties" : {
+          "planId" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "expectedRevision" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "requestId" : {
+            "pattern" : "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseMemberPurchase" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MemberPurchase"
+          }
+        }
+      },
+      "MemberPurchase" : {
+        "type" : "object",
+        "properties" : {
+          "purchaseNo" : {
+            "type" : "string"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "planId" : {
+            "type" : "string"
+          },
+          "planName" : {
+            "type" : "string"
+          },
+          "benefits" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "CREATED", "PENDING", "PAID", "CLOSED" ]
+          },
+          "price" : {
+            "type" : "string",
+            "description" : "下单时的套餐价格，人民币元",
+            "example" : "19.9"
+          },
+          "planRevision" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "durationDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "createdAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "paidAt" : {
+            "type" : "integer",
+            "format" : "int64",
+            "nullable" : true
+          },
+          "startsAt" : {
+            "type" : "integer",
+            "format" : "int64",
+            "nullable" : true
+          },
+          "endsAt" : {
+            "type" : "integer",
+            "format" : "int64",
+            "nullable" : true
+          },
+          "tradeNo" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "ApiResponseMembershipCheckout" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MembershipCheckout"
+          }
+        }
+      },
+      "MembershipCheckout" : {
+        "type" : "object",
+        "properties" : {
+          "purchase" : {
+            "$ref" : "#/components/schemas/MemberPurchase"
+          },
+          "checkoutUrl" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "ApiResponseMembershipHistory" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MembershipHistory"
+          }
+        }
+      },
+      "CurrentMembership" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "planName" : {
+            "type" : "string"
+          },
+          "benefits" : {
+            "type" : "string"
+          },
+          "benefitEndsAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "memberUntil" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "MembershipHistory" : {
+        "type" : "object",
+        "properties" : {
+          "memberships" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CurrentMembership"
+            }
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MemberPurchase"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string",
+            "nullable" : true
           }
         }
       }

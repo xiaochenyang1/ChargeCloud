@@ -28,7 +28,7 @@ public class OwnerWalletController {
     @Operation(
             summary = "查询我的钱包交易明细",
             description =
-                    "按登录车主查询。tenantId 可限定运营商，kind 可筛选实付 PAYMENT、优惠 DISCOUNT 或退款 REFUND。summary 为所选运营商各类型累计金额，operators 只列本人有流水的运营商。明细按本地入账时间倒序，翻页时沿用原筛选和 nextCursor。")
+                    "按登录车主查询。tenantId 可限定运营商，kind 可筛选充电实付 PAYMENT、会员实付 MEMBERSHIP、优惠 DISCOUNT 或退款 REFUND。summary 为所选运营商各类型累计金额，operators 只列本人有流水的运营商。明细按本地入账时间倒序，翻页时沿用原筛选和 nextCursor。")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",
             description = "钱包汇总、可选运营商及本页交易明细",

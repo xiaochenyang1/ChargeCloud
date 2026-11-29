@@ -93,23 +93,31 @@ class AlipaySandbox {
     }
 
     void merchant(PaymentLedger.Attempt p) {
+        merchant(p.appId, p.sellerId);
+    }
+
+    void merchant(String expectedApp, String expectedSeller) {
         requireConfigured();
-        if (!appId.equals(p.appId) || !sellerId.equals(p.sellerId)) throw unavailable();
+        if (!appId.equals(expectedApp) || !sellerId.equals(expectedSeller)) throw unavailable();
     }
 
     String checkout(PaymentLedger.Attempt p) {
         merchant(p);
+        return checkout(p.paymentNo, p.amount, p.expiresAt, "充电账单", "?order=" + p.orderNo);
+    }
+
+    String checkout(String number, BigDecimal amount, long expiresAt, String subject, String returnQuery) {
         AlipayTradeWapPayModel model = new AlipayTradeWapPayModel();
-        model.setOutTradeNo(p.paymentNo);
+        model.setOutTradeNo(number);
         model.setProductCode("QUICK_WAP_WAY");
-        model.setTotalAmount(p.amount.toPlainString());
-        model.setSubject("充电账单");
+        model.setTotalAmount(amount.toPlainString());
+        model.setSubject(subject);
         model.setSellerId(sellerId);
-        model.setTimeExpire(EXPIRY.format(Instant.ofEpochMilli(p.expiresAt)));
+        model.setTimeExpire(EXPIRY.format(Instant.ofEpochMilli(expiresAt)));
         AlipayTradeWapPayRequest request = new AlipayTradeWapPayRequest();
         request.setBizModel(model);
         request.setNotifyUrl(notifyUrl);
-        request.setReturnUrl(h5Url + "?order=" + p.orderNo);
+        request.setReturnUrl(h5Url + returnQuery);
         try {
             return client.pageExecute(request, "GET").getBody();
         } catch (AlipayApiException e) {
@@ -170,16 +178,20 @@ class AlipaySandbox {
 
     // 查单成功回包由 SDK 验签。交易不存在仅允许原商户单号重试。
     Trade query(PaymentLedger.Attempt p) {
-        merchant(p);
+        return query(p.paymentNo, p.appId, p.sellerId);
+    }
+
+    Trade query(String number, String expectedApp, String expectedSeller) {
+        merchant(expectedApp, expectedSeller);
         AlipayTradeQueryModel model = new AlipayTradeQueryModel();
-        model.setOutTradeNo(p.paymentNo);
+        model.setOutTradeNo(number);
         AlipayTradeQueryRequest request = new AlipayTradeQueryRequest();
         request.setBizModel(model);
         try {
             AlipayTradeQueryResponse response = client.execute(request);
             if (!response.isSuccess() && "ACQ.TRADE_NOT_EXIST".equals(response.getSubCode()))
                 return null;
-            if (!response.isSuccess() || !p.paymentNo.equals(response.getOutTradeNo()))
+            if (!response.isSuccess() || !number.equals(response.getOutTradeNo()))
                 throw unavailable();
             return new Trade(
                     response.getOutTradeNo(),
@@ -193,15 +205,19 @@ class AlipaySandbox {
 
     void close(PaymentLedger.Attempt p, Trade trade) {
         merchant(p);
+        close(trade);
+    }
+
+    void close(Trade trade) {
         AlipayTradeCloseModel model = new AlipayTradeCloseModel();
-        model.setOutTradeNo(p.paymentNo);
+        model.setOutTradeNo(trade.paymentNo);
         model.setTradeNo(trade.tradeNo);
         AlipayTradeCloseRequest request = new AlipayTradeCloseRequest();
         request.setBizModel(model);
         try {
             AlipayTradeCloseResponse response = client.execute(request);
             if (!response.isSuccess()
-                    || !p.paymentNo.equals(response.getOutTradeNo())
+                    || !trade.paymentNo.equals(response.getOutTradeNo())
                     || !trade.tradeNo.equals(response.getTradeNo())) throw unavailable();
         } catch (AlipayApiException e) {
             throw unavailable();

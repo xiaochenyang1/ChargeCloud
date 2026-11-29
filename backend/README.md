@@ -4,7 +4,7 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、分段账单、充电券、支付退款、车主钱包、运营商会员套餐管理与公开目录、每日资金对账、财务报表、业务迁移和 OpenAPI。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、分段账单、充电券、支付退款、车主钱包、运营商会员套餐、车主会员购买与续费、每日资金对账、财务报表、业务迁移和 OpenAPI。 |
 | `star-charge-device` | 8081 | MQTT 心跳和计量转发、签名启停与查询指令下发，以及带持久化会话的设备模拟器。 |
 
 ## 构建和启动
@@ -170,11 +170,27 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求号的唯一约束避免重复创建套餐，用版本号校验并发修改。[V17 迁移](star-charge-server/src/main/resources/db/migration/V17__operator_membership_plans.sql) · [后台和 H5 操作步骤](../README.md#配置和查看会员套餐)
 
+## 会员购买、开通与续费
+
+以下接口以 `/api/v1/owners/membership-purchases` 为前缀，使用车主 Bearer 令牌。车主只能读写本人购买单。
+
+| 方法与相对路径 | 参数与行为 |
+| --- | --- |
+| `POST` 前缀 | 提交 `planId`、目录中的 `expectedRevision` 和 UUID `requestId`。相同请求重试返回原购买单。套餐下架或版本过期返回 409。 |
+| `GET` 前缀 | `memberships` 返回各运营商当前生效权益、该段截止时间 `benefitEndsAt` 和总到期时间 `memberUntil`。`items` 按购买单从新到旧分页，以 `nextBeforeId` 作为下页 `beforeId`，`size` 默认 20，范围 1 至 100。 |
+| `GET /{purchaseNo}` | 查看购买时的套餐快照、支付状态、支付宝交易号与权益起止时间。跨车主查询返回 404。 |
+| `POST /{purchaseNo}/payment` | 发起或继续付款，返回购买单和沙箱收银台 `checkoutUrl`。每笔订单使用固定的商户单号。未配置支付宝时返回 503，可在配置后回到购买记录继续。 |
+| `POST /{purchaseNo}/payment/query` | 主动核对支付宝付款，成功后返回已生效或排在已有期限之后的权益时段。查单和通知使用同一套入账逻辑。 |
+
+新单状态为 `CREATED`，打开收银台时转为 `PENDING`。回调共用 `POST /api/v1/payments/alipay/notify`，核验签名、应用、收款商户、单号、交易状态和金额后，付款与权益时段在同一事务内记为 `PAID`。同一笔交易重复确认只发放一次。后端定时核对待付款交易，渠道确认关闭时记为 `CLOSED`，车主可重新选购。有效期采用左闭右开区间，每天按 24 小时计算。
+
+Flyway V18 在现有业务库创建 `member_purchase` 一张表，包含购买时的套餐快照、收款商户、交易号、入账时间和权益期间。车主钱包的会员实付取自已付款购买单。[V18 迁移](star-charge-server/src/main/resources/db/migration/V18__membership_purchases.sql) · [H5 使用步骤](../README.md#在-h5-购买和续费会员)
+
 ## 车主钱包交易明细
 
-`GET /api/v1/owners/wallet` 使用车主 `ownerBearer` 令牌，身份取自当前登录账号。`tenantId` 可限定运营商，`kind` 可选 `PAYMENT`（充电实付）、`DISCOUNT`（优惠抵扣）或 `REFUND`（已入账的原路退款）。`size` 默认 20，范围 1 至 100。翻页时把上次的 `nextCursor` 原样传入 `cursor`，并沿用原筛选。未登录或账号停用返回 401，无效游标或筛选参数返回 400。
+`GET /api/v1/owners/wallet` 使用车主 `ownerBearer` 令牌，身份取自当前登录账号。`tenantId` 可限定运营商，`kind` 可选 `PAYMENT`（充电实付）、`MEMBERSHIP`（会员实付）、`DISCOUNT`（优惠抵扣）或 `REFUND`（已入账的原路退款）。`size` 默认 20，范围 1 至 100。翻页时把上次的 `nextCursor` 原样传入 `cursor`，并沿用原筛选。未登录或账号停用返回 401，无效游标或筛选参数返回 400。
 
-`operators` 只列出本人有流水的运营商。`summary` 按所选运营商统计所有类型的累计金额，金额以两位小数字符串返回。`items` 按本地入账时间倒序排列，每条记录含原订单、站点快照、运营商及可核对的业务单号。支付与退款取自成功入账流水，优惠取自原账单的实际抵扣金额。旧账单缺少核销券资料时仍显示原抵扣金额。`bookedAt` 为本地入账毫秒时间戳，`channelAt` 为可取得的渠道确认时间。无 SQL 变更。[H5 操作说明](../README.md#在-h5-查看我的钱包)
+`operators` 只列出本人有流水的运营商。`summary` 按所选运营商统计所有类型的累计金额，金额以两位小数字符串返回。`items` 按本地入账时间倒序排列，每条记录含原单号、运营商及可核对的业务单号。充电交易含站点快照，会员实付的 `stationName` 为空。支付与退款取自成功入账流水，优惠取自原账单的实际抵扣金额。旧账单缺少核销券资料时仍显示原抵扣金额。`bookedAt` 为本地入账毫秒时间戳，`channelAt` 为可取得的渠道确认时间。会员实付需完成 V18 迁移。[H5 操作说明](../README.md#在-h5-查看我的钱包)
 
 ## 运营商每日资金对账
 
@@ -226,7 +242,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V17 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V18 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

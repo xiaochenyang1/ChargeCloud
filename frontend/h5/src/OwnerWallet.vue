@@ -6,6 +6,7 @@ import { api, errorText, type ResponseBody } from "../../shared/api";
 import { ownerHeaders, ownerTokenKey } from "./orders";
 const labels = {
   PAYMENT: "充电实付",
+  MEMBERSHIP: "会员实付",
   DISCOUNT: "优惠抵扣",
   REFUND: "原路退款",
 } as const;
@@ -14,7 +15,7 @@ interface Entry {
   kind: Kind;
   tenantId: string;
   operatorName: string;
-  stationName: string;
+  stationName: string | null;
   orderNo: string;
   amount: string;
   bookedAt: number;
@@ -187,11 +188,18 @@ onBeforeUnmount(() => request?.abort());
           <h3>{{ labels[e.kind] }}</h3>
           <b :class="e.kind.toLowerCase()"
             >{{
-              e.kind === "PAYMENT" ? "−" : e.kind === "REFUND" ? "+" : ""
+              e.kind === "PAYMENT" || e.kind === "MEMBERSHIP"
+                ? "−"
+                : e.kind === "REFUND"
+                  ? "+"
+                  : ""
             }}¥{{ e.amount }}</b
           >
         </header>
-        <p>{{ e.operatorName }} · {{ e.stationName }}</p>
+        <p>
+          {{ e.operatorName
+          }}<template v-if="e.stationName"> · {{ e.stationName }}</template>
+        </p>
         <p class="muted">{{ time.format(e.bookedAt) }} 入账</p>
         <details>
           <summary>流水信息</summary>
@@ -200,7 +208,7 @@ onBeforeUnmount(() => request?.abort());
               {{
                 e.kind === "REFUND"
                   ? "退款单号"
-                  : e.kind === "PAYMENT"
+                  : e.kind === "PAYMENT" || e.kind === "MEMBERSHIP"
                     ? "支付单号"
                     : "账单号"
               }}
@@ -226,7 +234,10 @@ onBeforeUnmount(() => request?.abort());
         </details>
         <router-link
           :to="{
-            path: `/orders/${e.orderNo}`,
+            path:
+              e.kind === 'MEMBERSHIP'
+                ? `/memberships/${e.orderNo}`
+                : `/orders/${e.orderNo}`,
             query: { from: 'wallet', ...filters },
           }"
           >查看原订单</router-link

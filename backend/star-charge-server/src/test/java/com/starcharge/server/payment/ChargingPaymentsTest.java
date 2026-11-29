@@ -53,6 +53,9 @@ class ChargingPaymentsTest {
     private static final AtomicInteger OWNERS = new AtomicInteger();
     @Autowired MockMvc http;
     @Autowired ChargingPayments payments;
+    @Autowired MembershipPurchases memberships;
+    @Autowired MembershipPayments memberPayments;
+    @Autowired com.starcharge.server.owner.OwnerWallet wallet;
     @Autowired PaymentLedger ledger;
     @Autowired RefundLedger refunds;
     @Autowired RefundWorker refundWorker;
@@ -238,7 +241,7 @@ class ChargingPaymentsTest {
         }
         db.update(
                 "DELETE FROM refund_record WHERE refund_no IN (SELECT refund_no FROM refund_order"
-                    + " WHERE order_no=?)",
+                        + " WHERE order_no=?)",
                 order);
         db.update("DELETE FROM refund_order WHERE order_no=?", order);
         db.update("DELETE FROM payment_record WHERE order_no=?", order);
@@ -300,8 +303,13 @@ class ChargingPaymentsTest {
     void signedPaymentConfirmationPreservesChannelTime() {
         String number = payments.checkout(owner, order).paymentNo;
         ledger.apply(notification(number, "5.46"));
-        assertEquals(java.time.Instant.parse("2026-11-10T15:59:30Z").toEpochMilli(),
-                db.queryForObject("SELECT channel_ms FROM payment_record WHERE payment_no=?", Long.class, number).longValue());
+        assertEquals(
+                java.time.Instant.parse("2026-11-10T15:59:30Z").toEpochMilli(),
+                db.queryForObject(
+                                "SELECT channel_ms FROM payment_record WHERE payment_no=?",
+                                Long.class,
+                                number)
+                        .longValue());
     }
 
     @Test
@@ -490,5 +498,188 @@ class ChargingPaymentsTest {
         assertNotNull(history().items.get(0).lastIssue);
         assertEquals(0, history().available.signum());
         assertEquals(0, history().refunded.signum());
+    }
+
+    private MembershipPurchases.PurchaseRequest plan(String tenant, int days) {
+        String key = UUID.randomUUID().toString();
+        db.update(
+                "INSERT INTO"
+                    + " member_plan(tenant_id,request_id,name,price,duration_days,benefits,published)"
+                    + " SELECT id,?,'体验会员',19.90,?,'原权益',TRUE FROM operator_tenant WHERE"
+                    + " tenant_code=?",
+                key,
+                days,
+                tenant);
+        MembershipPurchases.PurchaseRequest request = new MembershipPurchases.PurchaseRequest();
+        request.planId =
+                db.queryForObject("SELECT id FROM member_plan WHERE request_id=?", Long.class, key);
+        request.expectedRevision = 1;
+        request.requestId = UUID.randomUUID().toString();
+        return request;
+    }
+
+    private AlipaySandbox.Trade memberTrade(String number, String trade) {
+        return new AlipaySandbox.Trade(number, trade, "TRADE_SUCCESS", "19.90");
+    }
+
+    @Test
+    void membershipOrderFreezesTermsAndRejectsAStaleOrUnavailablePlan() {
+        MembershipPurchases.PurchaseRequest req = plan("DEMO_A", 30);
+        MembershipPurchases.MemberPurchase p = memberships.create(owner, req);
+        db.update(
+                "UPDATE member_plan SET published=FALSE,price=39.90,revision=2,benefits='新权益' WHERE"
+                        + " id=?",
+                req.planId);
+        assertEquals(p.purchaseNo, memberships.create(owner, req).purchaseNo);
+        assertEquals("19.90", memberships.detail(owner, p.purchaseNo).price.toPlainString());
+        assertEquals("原权益", memberships.detail(owner, p.purchaseNo).benefits);
+        assertThrows(AdminProblem.class, () -> memberships.detail(owner + 10000, p.purchaseNo));
+        req.expectedRevision = 2;
+        assertEquals(
+                "PURCHASE_REQUEST_REUSED",
+                assertThrows(AdminProblem.class, () -> memberships.create(owner, req)).code);
+        req.requestId = UUID.randomUUID().toString();
+        assertEquals(
+                "PLAN_CHANGED",
+                assertThrows(AdminProblem.class, () -> memberships.create(owner, req)).code);
+    }
+
+    @Test
+    void membershipQueryAndSignedNotificationsGrantOnlyOnePaidTerm() throws Exception {
+        String number = memberships.create(owner, plan("DEMO_A", 30)).purchaseNo;
+        MembershipPayments.MembershipCheckout checkout = memberPayments.checkout(owner, number);
+        assertTrue(
+                URLDecoder.decode(checkout.checkoutUrl, "UTF-8").contains("?membership=" + number));
+        channelReplies(
+                method -> success(number, "TRADE_SUCCESS").put("total_amount", "19.90"), CHANNEL);
+        MembershipPurchases.MemberPurchase p = memberPayments.query(owner, number);
+        assertEquals("PAID", p.state);
+        Map<String, String> fields = signedFields(number, "19.90");
+        for (int i = 0; i < 2; i++) {
+            StringJoiner form = new StringJoiner("&");
+            for (Map.Entry<String, String> f : fields.entrySet())
+                form.add(f.getKey() + "=" + URLEncoder.encode(f.getValue(), "UTF-8"));
+            http.perform(
+                            post("/api/v1/payments/alipay/notify")
+                                    .contentType("application/x-www-form-urlencoded")
+                                    .content(form.toString()))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("success"));
+        }
+        assertEquals(p.endsAt, memberships.detail(owner, number).endsAt);
+        assertEquals(java.time.Duration.ofDays(30).toMillis(), p.endsAt - p.startsAt);
+        assertNull(memberPayments.checkout(owner, number).checkoutUrl);
+        assertEquals(
+                "19.90", wallet.list(owner, null, null, null, 10).summary.paid.toPlainString());
+    }
+
+    @Test
+    void concurrentRenewalsChainAndKeepDifferentOperatorsIndependent() throws Exception {
+        MembershipPurchases.PurchaseRequest req = plan("DEMO_A", 30);
+        String first = memberships.create(owner, req).purchaseNo;
+        req.requestId = UUID.randomUUID().toString();
+        String second = memberships.create(owner, req).purchaseNo;
+        memberships.prepare(owner, first);
+        memberships.prepare(owner, second);
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            List<Callable<MembershipPurchases.MemberPurchase>> jobs =
+                    Arrays.asList(
+                            () -> memberships.apply(memberTrade(first, tradeNo + "1")),
+                            () -> memberships.apply(memberTrade(second, tradeNo + "2")),
+                            () -> memberships.apply(memberTrade(first, tradeNo + "1")),
+                            () -> memberships.apply(memberTrade(second, tradeNo + "2")));
+            for (Future<MembershipPurchases.MemberPurchase> f : pool.invokeAll(jobs))
+                assertEquals("PAID", f.get().state);
+        } finally {
+            pool.shutdownNow();
+        }
+        MembershipPurchases.MemberPurchase a = memberships.detail(owner, first),
+                b = memberships.detail(owner, second);
+        assertTrue(a.endsAt.equals(b.startsAt) || b.endsAt.equals(a.startsAt));
+        String third = memberships.create(owner, plan("DEMO_B", 7)).purchaseNo;
+        memberships.prepare(owner, third);
+        memberships.apply(memberTrade(third, tradeNo + "3"));
+        MembershipPurchases.MembershipHistory history = memberships.history(owner, null, 1);
+        assertEquals(2, history.memberships.size());
+        assertEquals(third, history.items.get(0).purchaseNo);
+        assertEquals(
+                second,
+                memberships
+                        .history(owner, Long.valueOf(history.nextBeforeId), 1)
+                        .items
+                        .get(0)
+                        .purchaseNo);
+        assertEquals(
+                Math.max(a.endsAt, b.endsAt),
+                history.memberships.stream()
+                        .filter(m -> m.tenantId.equals(a.tenantId))
+                        .findFirst()
+                        .get()
+                        .memberUntil);
+        assertEquals(
+                "59.70", wallet.list(owner, null, null, null, 10).summary.paid.toPlainString());
+    }
+
+    @Test
+    void expiredMembershipRestartsOnPaymentAndUnpaidPurchasesGiveNoRights() {
+        MembershipPurchases.PurchaseRequest req = plan("DEMO_A", 7);
+        String first = memberships.create(owner, req).purchaseNo;
+        assertTrue(memberships.history(owner, null, 10).memberships.isEmpty());
+        memberships.prepare(owner, first);
+        memberships.apply(memberTrade(first, tradeNo + "1"));
+        db.update(
+                "UPDATE member_purchase SET starts_ms=1,ends_ms=604800001 WHERE purchase_no=?",
+                first);
+        assertTrue(memberships.history(owner, null, 10).memberships.isEmpty());
+        req.requestId = UUID.randomUUID().toString();
+        String next = memberships.create(owner, req).purchaseNo;
+        memberships.prepare(owner, next);
+        MembershipPurchases.MemberPurchase renewed =
+                memberships.apply(memberTrade(next, tradeNo + "2"));
+        assertEquals(renewed.paidAt, renewed.startsAt);
+        assertEquals(java.time.Duration.ofDays(7).toMillis(), renewed.endsAt - renewed.startsAt);
+    }
+
+    @Test
+    void missingChannelTradeReusesThePurchaseNumberAtCheckout() throws Exception {
+        String no = memberships.create(owner, plan("DEMO_A", 30)).purchaseNo;
+        memberships.prepare(owner, no);
+        db.update(
+                "UPDATE member_purchase SET checkout_until_ms=1,next_check_ms=1 WHERE"
+                    + " purchase_no=?",
+                no);
+        channelReplies(
+                method ->
+                        json.createObjectNode()
+                                .put("code", "40004")
+                                .put("msg", "Business Failed")
+                                .put("sub_code", "ACQ.TRADE_NOT_EXIST"),
+                CHANNEL);
+        memberPayments.reconcilePending();
+        assertEquals("PENDING", memberships.detail(owner, no).state);
+        MembershipPayments.MembershipCheckout checkout = memberPayments.checkout(owner, no);
+        assertEquals(no, checkout.purchase.purchaseNo);
+        assertTrue(checkout.purchase.checkoutUntil > System.currentTimeMillis());
+        assertNotNull(checkout.checkoutUrl);
+        assertTrue(memberships.history(owner, null, 10).memberships.isEmpty());
+    }
+
+    @Test
+    void membershipRejectsWrongAmountAndCannotPayAConfirmedClosedOrder() throws Exception {
+        String number = memberships.create(owner, plan("DEMO_A", 30)).purchaseNo;
+        memberships.prepare(owner, number);
+        assertThrows(
+                AdminProblem.class,
+                () ->
+                        memberships.apply(
+                                new AlipaySandbox.Trade(number, tradeNo, "TRADE_SUCCESS", "0.01")));
+        channelReplies(
+                method -> success(number, "TRADE_SUCCESS").put("total_amount", "19.90"), MERCHANT);
+        assertThrows(AdminProblem.class, () -> memberPayments.query(owner, number));
+        assertEquals("PENDING", memberships.detail(owner, number).state);
+        memberships.apply(new AlipaySandbox.Trade(number, tradeNo, "TRADE_CLOSED", "19.90"));
+        assertThrows(AdminProblem.class, () -> memberships.apply(memberTrade(number, tradeNo)));
+        assertTrue(memberships.history(owner, null, 10).memberships.isEmpty());
     }
 }

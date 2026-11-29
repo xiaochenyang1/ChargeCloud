@@ -8,6 +8,8 @@ import {
   type Page,
   type ResponseBody,
 } from "../../shared/api";
+import axios from "axios";
+import { ownerHeaders, ownerTokenKey, requestId } from "./orders";
 import type { MemberPlan } from "../../shared/membership";
 const route = useRoute(),
   router = useRouter();
@@ -23,6 +25,44 @@ const operators = ref<Operator[]>([]),
   busy = ref(false),
   error = ref("");
 let request: AbortController | undefined;
+const ordering = ref(false);
+let purchaseRequest: AbortController | undefined;
+async function buy(plan: MemberPlan) {
+  if (ordering.value) return;
+  const login = () =>
+    router.push({
+      path: "/account",
+      query: { membership: "catalog", tenantId: tenant.value || undefined },
+    });
+  if (!sessionStorage.getItem(ownerTokenKey)) {
+    await login();
+    return;
+  }
+  const key = `member-purchase-${plan.id}-${plan.revision}`;
+  const id = sessionStorage.getItem(key) || requestId();
+  sessionStorage.setItem(key, id);
+  ordering.value = true;
+  error.value = "";
+  const signal = (purchaseRequest = new AbortController()).signal;
+  try {
+    const { data } = await api.post<ResponseBody<{ purchaseNo: string }>>(
+      "/owners/membership-purchases",
+      { planId: plan.id, expectedRevision: plan.revision, requestId: id },
+      { headers: ownerHeaders(), signal },
+    );
+    if (signal.aborted) return;
+    await router.push(`/memberships/${data.data.purchaseNo}`);
+    sessionStorage.removeItem(key);
+  } catch (e) {
+    if (signal.aborted) return;
+    if (axios.isAxiosError(e) && e.response?.status === 401) {
+      sessionStorage.removeItem(ownerTokenKey);
+      await login();
+    } else error.value = errorText(e);
+  } finally {
+    if (!signal.aborted) ordering.value = false;
+  }
+}
 function filter(e: Event) {
   void router.replace({
     path: "/membership-plans",
@@ -59,7 +99,10 @@ async function load(more = false) {
   }
 }
 watch(tenant, () => load(), { immediate: true });
-onBeforeUnmount(() => request?.abort());
+onBeforeUnmount(() => {
+  request?.abort();
+  purchaseRequest?.abort();
+});
 </script>
 <template>
   <main class="catalog">
@@ -68,8 +111,9 @@ onBeforeUnmount(() => request?.abort());
       <h1>会员套餐</h1>
       <button :disabled="busy" @click="load()">刷新</button>
     </header>
+    <router-link to="/memberships">我的会员与购买记录</router-link>
     <label
-      >运营商<select :value="tenant" @change="filter">
+      >运营商<select :disabled="ordering" :value="tenant" @change="filter">
         <option value="">全部运营商</option>
         <option
           v-if="tenant && !operators.some((o) => o.id === tenant)"
@@ -95,6 +139,7 @@ onBeforeUnmount(() => request?.abort());
       </p>
       <h3>套餐权益</h3>
       <p class="benefits">{{ p.benefits }}</p>
+      <button :disabled="ordering || busy" @click="buy(p)">购买或续费</button>
     </article>
     <button v-if="cursor" :disabled="busy" @click="load(true)">加载更多</button>
   </main>

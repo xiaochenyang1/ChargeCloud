@@ -19,11 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class OwnerWallet {
     public enum WalletKind {
         PAYMENT,
+        MEMBERSHIP,
         DISCOUNT,
         REFUND
     }
 
-    // Each branch starts from the owner's original order. A bill can have several refund records.
+    // Each branch is scoped to the owner. A charging bill can have several refund records.
     private static final String PAYMENT =
             "SELECT o.tenant_id,o.station_name,o.order_no,'PAYMENT' AS kind,p.id AS source_id,"
                     + " r.recorded_ms AS booked_at,r.amount,r.payment_no AS reference_no,r.trade_no,"
@@ -44,8 +45,12 @@ public class OwnerWallet {
                     + " FROM charge_order o JOIN refund_order f ON f.order_no=o.order_no AND f.tenant_id=o.tenant_id"
                     + " JOIN refund_record r ON r.refund_no=f.refund_no AND r.payment_no=f.payment_no AND r.tenant_id=f.tenant_id"
                     + " WHERE o.owner_id=:owner";
+    private static final String MEMBERSHIP =
+            "SELECT p.tenant_id,NULL AS station_name,p.purchase_no AS order_no,'MEMBERSHIP' AS kind,p.id AS source_id,"
+                    + "p.recorded_ms AS booked_at,p.price AS amount,p.purchase_no AS reference_no,p.trade_no,p.purchase_no AS payment_no,"
+                    + "p.channel_ms,NULL AS coupon_name,NULL AS coupon_no FROM member_purchase p WHERE p.owner_id=:owner AND p.state='PAID'";
     private static final String LEDGER =
-            PAYMENT + " UNION ALL " + DISCOUNT + " UNION ALL " + REFUND;
+            PAYMENT + " UNION ALL " + DISCOUNT + " UNION ALL " + REFUND + " UNION ALL " + MEMBERSHIP;
 
     private final NamedParameterJdbcTemplate db;
 
@@ -78,7 +83,9 @@ public class OwnerWallet {
 
     public static class WalletEntry {
         public final WalletKind kind;
-        public final String tenantId, operatorName, stationName, orderNo, referenceNo;
+        public final String tenantId, operatorName, orderNo, referenceNo;
+        @Schema(nullable = true, description = "充电交易所属站点，会员实付按运营商归属")
+        public final String stationName;
         @Schema(nullable = true)
         public final String tradeNo, paymentNo, couponName, couponNo;
         public final long bookedAt;
@@ -151,6 +158,7 @@ public class OwnerWallet {
                     if (tenant != null && tenant.longValue() != rs.getLong("id")) return;
                     BigDecimal sum = rs.getBigDecimal("total");
                     switch (WalletKind.valueOf(rs.getString("kind"))) {
+                        case MEMBERSHIP:
                         case PAYMENT:
                             page.summary.paid = page.summary.paid.add(sum);
                             break;

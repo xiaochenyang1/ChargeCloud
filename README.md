@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、充电券、支付宝沙箱支付、原路退款、车主钱包交易明细、运营商会员套餐管理与 H5 展示、运营商每日资金对账，以及财务日报、月报和 Excel 导出。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、充电券、支付宝沙箱支付、原路退款、车主钱包交易明细、运营商会员套餐管理、H5 会员购买与续费、运营商每日资金对账，以及财务日报、月报和 Excel 导出。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。Flyway 会按顺序执行待应用的 SQL。处于 V16 的本机库会执行 V17，在现有 `star_charge` 库创建会员套餐表 `member_plan`。较早版本会先补齐中间迁移。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `17` 应各有一条记录，`success` 均为 `1`。
+3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。Flyway 会按顺序执行待应用的 SQL。处于 V17 的本机库会执行 V18，在现有 `star_charge` 库创建会员购买单表 `member_purchase`。较早版本会先补齐中间迁移。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `18` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -32,6 +32,7 @@ ORDER BY installed_rank;
 | [V15 充电订单退款](backend/star-charge-server/src/main/resources/db/migration/V15__charging_refunds.sql) | 记录退款申请、审核和逐笔入账流水，关联原支付及运营商。 |
 | [V16 每日资金对账](backend/star-charge-server/src/main/resources/db/migration/V16__daily_reconciliation.sql) | 创建 `finance_statement`、`finance_statement_line` 和 `finance_difference_review`，支付和退款流水增加可空的 `channel_ms`。 |
 | [V17 运营商会员套餐](backend/star-charge-server/src/main/resources/db/migration/V17__operator_membership_plans.sql) | 创建 `member_plan`，按运营商保存价格、有效天数、权益说明、上架状态和版本。 |
+| [V18 会员购买与续费](backend/star-charge-server/src/main/resources/db/migration/V18__membership_purchases.sql) | 创建 `member_purchase`，保存购买时的套餐内容、支付宝交易和每笔购买对应的权益起止时间。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -185,13 +186,19 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 1. 在 IDEA 中用原配置重新构建并启动 `ServerApplication`，Flyway 会自动建表。用运营商管理员账号登录后台，进入「站点管理」，点对应的「运营商名 · 会员套餐」。
 2. 点「新建套餐」，填写名称、价格（元）、有效天数及权益说明，然后点「保存草稿」。核对后点「上架」，车主即可看到套餐。若提交时提示套餐已被更新，刷新列表后按最新内容重新编辑。
-3. 在车主 H5 的「站点目录」或「车主账户」点「会员套餐」，也可直接打开 `http://localhost:5174/#/membership-plans`。车主可以按运营商筛选。后台修改已上架套餐或将其下架后，点 H5 的「刷新」即可核对结果。会员购买、开通和续费列在下一阶段。
+3. 在车主 H5 的「站点目录」或「车主账户」点「会员套餐」，也可直接打开 `http://localhost:5174/#/membership-plans`。车主可以按运营商筛选。后台修改已上架套餐或将其下架后，点 H5 的「刷新」即可核对结果。点「购买或续费」可按当前版本创建购买单。
+
+## 在 H5 购买和续费会员
+
+1. 在 IDEA 用原本机 MySQL 配置重新构建并启动 `ServerApplication`，Flyway 自动创建 `member_purchase`。选择已上架的会员套餐，登录车主账号后点「购买或续费」。购买单保留下单时的价格、期限和权益，运营商后续改价时这笔订单仍按原价支付。
+2. 在购买单核对运营商、金额和有效天数，点「支付宝沙箱付款」。沿用充电支付的支付宝配置。付款后会返回原会员购买单，也可在「车主账户 → 我的会员 → 购买记录」打开订单核对付款结果。[支付宝沙箱配置](#在-idea-配置支付宝沙箱支付)
+3. 在「我的会员」查看生效权益和到期时间。首次开通或到期后重新购买，从本地确认成功付款时开始计时。同一运营商的续费接在原期限后面，新套餐的权益从该段开始时生效。不同运营商独立计算。在「我的钱包 → 会员实付」可核对金额并返回原购买单。
 
 ## 在 H5 查看我的钱包
 
-重启业务服务 `ServerApplication`，打开车主 H5，在「车主账户 → 我的钱包」查看本人充电交易。也可以打开 `http://localhost:5174/#/wallet`，登录后会回到钱包。首次使用无需建表，已有 V16 库中的历史流水即可查询。
+重启业务服务 `ServerApplication`，打开车主 H5，在「车主账户 → 我的钱包」查看本人充电交易和会员实付。也可以打开 `http://localhost:5174/#/wallet`，登录后会回到钱包。业务服务启动并完成迁移后即可查询历史流水。
 
-选择运营商后，顶部会显示累计实付、优惠、退款和净支出（实付减去已入账退款）。下方可分别查看「充电实付」「优惠抵扣」「原路退款」。同一订单的多次退款逐笔显示，优惠按账单实际抵扣额计入。展开「流水信息」可核对支付单号、支付宝交易号、退款单号或优惠券。点「查看原订单」打开原账单，再点「返回我的钱包」可保留当前筛选。
+选择运营商后，顶部会显示累计实付、优惠、退款和净支出（实付减去已入账退款）。下方可分别查看「充电实付」「会员实付」「优惠抵扣」「原路退款」。同一订单的多次退款逐笔显示，优惠按账单实际抵扣额计入。展开「流水信息」可核对支付单号、支付宝交易号、退款单号或优惠券。点「查看原订单」打开原充电账单或会员购买单，再点「返回我的钱包」可保留当前筛选。
 
 ## 运营商每日资金对账
 
@@ -208,7 +215,7 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在已有 Apifox 项目更新接口
 
-打开原 Apifox 项目 `9099959` 的 `main` 分支，在「星能充业务 API」刷新接口目录即可查看。本次已同步「运营商会员套餐」4 个接口及「车主会员套餐」1 个接口。正式 OpenAPI 现有 68 个 HTTP 操作、22 个中文分组。[原 Apifox 项目](https://app.apifox.com/project/9099959) · [OpenAPI 导入文件](backend/docs/openapi.json)
+打开原 Apifox 项目 `9099959` 的 `main` 分支，在「星能充业务 API」刷新接口目录即可查看。上期「运营商会员套餐」和「车主会员套餐」已同步。本期正式 OpenAPI 新增「会员购买与续费」5 个接口，更新钱包和支付宝通知，合计 73 个 HTTP 操作、23 个中文分组。原项目本期云端导入待完成。[原 Apifox 项目](https://app.apifox.com/project/9099959) · [OpenAPI 导入文件](backend/docs/openapi.json)
 
 后续更新可沿用已有 URL 同步任务。需要手动同步时，在「项目设置 → 导入数据 → OpenAPI/Swagger」选择更新已有接口，使用仓库的 JSON 或已重启业务服务的 `http://localhost:8080/v3/api-docs`。
 

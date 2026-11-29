@@ -2,6 +2,16 @@ import { createApp } from "vue";
 import { createRouter, createWebHashHistory, RouterView } from "vue-router";
 import Directory from "./Directory.vue";
 import "../../shared/theme.css";
+const returnedMembership = new URLSearchParams(window.location.search).get(
+  "membership",
+);
+if (returnedMembership && /^M[0-9a-f]{32}$/.test(returnedMembership)) {
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}#/memberships/${returnedMembership}?paymentReturn=1`,
+  );
+}
 const returnedOrder = new URLSearchParams(window.location.search).get("order");
 if (
   returnedOrder &&
@@ -22,7 +32,15 @@ const router = createRouter({
       component: () => import("./OwnerOrders.vue"),
       props: true,
     },
-    { path: "/membership-plans", component: () => import("./MembershipCatalog.vue") },
+    {
+      path: "/membership-plans",
+      component: () => import("./MembershipCatalog.vue"),
+    },
+    {
+      path: "/memberships/:purchaseNo?",
+      component: () => import("./OwnerMembership.vue"),
+      props: true,
+    },
     { path: "/wallet", component: () => import("./OwnerWallet.vue") },
     { path: "/coupons", component: () => import("./OwnerCoupons.vue") },
     { path: "/account", component: () => import("./OwnerAccount.vue") },

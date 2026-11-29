@@ -33,6 +33,18 @@ const wallet = computed(
       query: { tenantId: route.query.tenantId, kind: route.query.kind },
     }).fullPath,
 );
+const membership = computed(() => {
+  if (route.query.membership === "catalog")
+    return router.resolve({
+      path: "/membership-plans",
+      query: { tenantId: route.query.tenantId },
+    }).fullPath;
+  if (route.query.membership !== "1") return "";
+  const no = route.query.purchaseNo;
+  return typeof no === "string" && /^M[0-9a-f]{32}$/.test(no)
+    ? `/memberships/${no}${route.query.paymentReturn === "1" ? "?paymentReturn=1" : ""}`
+    : "/memberships";
+});
 const back = computed(() =>
   typeof route.query.gun === "string"
     ? `/scan/${encodeURIComponent(route.query.gun)}`
@@ -40,7 +52,7 @@ const back = computed(() =>
       ? returnOrder.value || "/orders"
       : route.query.wallet === "1"
         ? wallet.value
-        : "/",
+        : membership.value || "/",
 );
 const waitUntil = ref<Record<string, number>>({}),
   now = ref(Date.now());
@@ -133,8 +145,13 @@ async function submit() {
     password.value = "";
     code.value = "";
     await restore();
-    if (account.value && (returnOrder.value || route.query.wallet === "1"))
-      await router.replace(returnOrder.value || wallet.value);
+    if (
+      account.value &&
+      (returnOrder.value || membership.value || route.query.wallet === "1")
+    )
+      await router.replace(
+        returnOrder.value || membership.value || wallet.value,
+      );
   } catch (e) {
     error.value = errorText(e);
   } finally {
@@ -151,14 +168,19 @@ async function submit() {
           ? "返回我的订单"
           : back.startsWith("/wallet")
             ? "返回我的钱包"
-            : "返回充电枪"
+            : membership
+              ? "返回会员页面"
+              : "返回充电枪"
     }}</router-link>
     <h1>车主账户</h1>
     <p v-if="restoring">正在读取账户…</p>
     <section v-else-if="account">
       <h2>{{ account.maskedPhone }}</h2>
       <p><router-link to="/orders">我的充电订单</router-link></p>
-      <p><router-link to="/membership-plans">会员套餐</router-link></p>
+      <p>
+        <router-link to="/memberships">我的会员</router-link> ·
+        <router-link to="/membership-plans">会员套餐</router-link>
+      </p>
       <p><router-link to="/wallet">我的钱包</router-link></p>
       <p><router-link to="/coupons">我的充电优惠券</router-link></p>
       <button @click="logout">退出登录</button>

@@ -27,13 +27,15 @@ public class PaymentController {
     private final ChargingPayments payments;
     private final PaymentLedger ledger;
     private final RefundLedger refunds;
+    private final MembershipPurchases memberships;
     private final AlipaySandbox channel;
 
     PaymentController(
             ChargingPayments payments,
             PaymentLedger ledger,
             AlipaySandbox channel,
-            RefundLedger refunds) {
+            RefundLedger refunds, MembershipPurchases memberships) {
+        this.memberships = memberships;
         this.refunds = refunds;
         this.payments = payments;
         this.ledger = ledger;
@@ -99,7 +101,7 @@ public class PaymentController {
     @Operation(
             summary = "接收支付宝异步支付通知",
             description =
-                    "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。已签名的退款通知触发原单的退款核对。处理或幂等重放成功返回纯文本"
+                    "接收支付宝原始表单，RSA2 验签并核对应用、商户、支付单、交易号和金额。会员购买单成功后按运营商发放一次权益。已签名的充电退款通知触发原单的退款核对。处理或幂等重放成功返回纯文本"
                             + " success。")
     public String alipayNotification(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -128,7 +130,11 @@ public class PaymentController {
                         payment,
                         values.get("trade_no"),
                         StringUtils.hasText(number) ? number : null);
-            } else ledger.apply(channel.notification(values));
+            } else {
+                AlipaySandbox.Trade trade = channel.notification(values);
+                if (trade.paymentNo != null && trade.paymentNo.startsWith("M")) memberships.apply(trade);
+                else ledger.apply(trade);
+            }
             return "success";
         } catch (DataAccessException e) {
             log.warn("支付宝回执入账失败，将由渠道重试（{}）", e.getClass().getSimpleName());
