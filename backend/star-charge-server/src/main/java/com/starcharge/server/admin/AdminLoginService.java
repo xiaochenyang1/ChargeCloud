@@ -1,0 +1,69 @@
+package com.starcharge.server.admin;
+
+import com.starcharge.server.security.AdminTokens;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AdminLoginService {
+    private static final int MAX_FAILURES = 5;
+    private static final int LOCK_SECONDS = 900;
+    private final JdbcTemplate db;
+    private final BCryptPasswordEncoder passwords;
+    private final AdminTokens tokens;
+    private final String dummyHash;
+
+    public AdminLoginService(JdbcTemplate db, BCryptPasswordEncoder passwords, AdminTokens tokens) {
+        this.db = db;
+        this.passwords = passwords;
+        this.tokens = tokens;
+        this.dummyHash = passwords.encode(UUID.randomUUID().toString());
+    }
+
+    @Transactional
+    public String login(String username, String password) {
+        List<Account> accounts = db.query(
+                "SELECT id, password_hash, enabled, failed_attempts, locked_until FROM sys_admin " +
+                "WHERE username = ? FOR UPDATE",
+                (rs, row) -> new Account(rs.getLong("id"), rs.getString("password_hash"), rs.getBoolean("enabled"),
+                        rs.getInt("failed_attempts"), rs.getTimestamp("locked_until")), username);
+        Account account = accounts.isEmpty() ? null : accounts.get(0);
+        Instant now = Instant.now();
+        boolean eligible = account != null && account.enabled &&
+                (account.lockedUntil == null || !account.lockedUntil.toInstant().isAfter(now));
+        boolean matches = password.getBytes(StandardCharsets.UTF_8).length <= 72 &&
+                passwords.matches(password, eligible ? account.hash : dummyHash);
+        boolean success = eligible && matches;
+        if (eligible) {
+            int failures = success ? 0 : (account.lockedUntil == null ? account.failures : 0) + 1;
+            Timestamp until = failures >= MAX_FAILURES ? Timestamp.from(now.plusSeconds(LOCK_SECONDS)) : null;
+            db.update("UPDATE sys_admin SET failed_attempts = ?, locked_until = ? WHERE id = ?",
+                    failures, until, account.id);
+        }
+        db.update("INSERT INTO sys_login_log (username, success) VALUES (?, ?)", username, success);
+        return success ? tokens.issue(account.id) : null;
+    }
+
+    private static final class Account {
+        final long id;
+        final String hash;
+        final boolean enabled;
+        final int failures;
+        final Timestamp lockedUntil;
+
+        Account(long id, String hash, boolean enabled, int failures, Timestamp lockedUntil) {
+            this.id = id;
+            this.hash = hash;
+            this.enabled = enabled;
+            this.failures = failures;
+            this.lockedUntil = lockedUntil;
+        }
+    }
+}

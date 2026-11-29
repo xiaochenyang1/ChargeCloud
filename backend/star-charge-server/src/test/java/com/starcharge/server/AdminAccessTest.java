@@ -1,0 +1,189 @@
+package com.starcharge.server;
+
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Date;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.jdbc.JdbcTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {
+    "spring.datasource.url=jdbc:h2:mem:adminaccess;MODE=MySQL;DB_CLOSE_DELAY=-1",
+    "spring.datasource.username=sa", "spring.datasource.password=",
+    "starcharge.admin-jwt-secret=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY="
+})
+@AutoConfigureMockMvc
+class AdminAccessTest {
+    private static final String LOGIN = "/api/v1/admin/login";
+    private static final String STATIONS = "/api/v1/admin/stations";
+    @Autowired private MockMvc http;
+    @Autowired private JdbcTemplate db;
+    @Autowired private DataSource source;
+    @Autowired private ObjectMapper json;
+    private long a, b, draft;
+
+    @BeforeEach
+    void seed() {
+        JdbcTestUtils.deleteFromTables(db, "sys_operation_log", "sys_login_log", "sys_admin_station",
+                "sys_admin_role", "sys_admin_tenant", "sys_admin", "charge_station", "operator_tenant");
+        importDemo();
+        a = stationId("DEMO_A", "S01");
+        draft = stationId("DEMO_A", "DRAFT");
+        b = stationId("DEMO_B", "S01");
+    }
+
+    private void importDemo() {
+        ResourceDatabasePopulator seed = new ResourceDatabasePopulator(
+                new ClassPathResource("fixtures/demo.sql"), new ClassPathResource("fixtures/demo_admin.sql"));
+        seed.setSqlScriptEncoding("UTF-8");
+        seed.execute(source);
+    }
+
+    private long stationId(String tenant, String code) {
+        return db.queryForObject("SELECT s.id FROM charge_station s JOIN operator_tenant t ON t.id=s.tenant_id " +
+                "WHERE t.tenant_code=? AND s.station_code=?", Long.class, tenant, code);
+    }
+
+    private ResultActions login(String user, String password) throws Exception {
+        String body = json.createObjectNode().put("username", user).put("password", password).toString();
+        return http.perform(post(LOGIN).contentType("application/json").content(body));
+    }
+
+    private String bearer(String user, String password) throws Exception {
+        byte[] body = login(user, password).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.data.expiresIn").value(3600)).andReturn().getResponse().getContentAsByteArray();
+        return "Bearer " + json.readTree(body).at("/data/accessToken").asText();
+    }
+
+    private ResultActions publication(long id, boolean published, String auth) throws Exception {
+        return http.perform(put(STATIONS + "/" + id + "/publication").header("Authorization", auth)
+                .contentType("application/json").content("{\"published\":" + published + "}"));
+    }
+
+    @Test
+    void operatorsReadAndManageOnlyTheirOwnStations() throws Exception {
+        importDemo();
+        assertEquals(2, JdbcTestUtils.countRowsInTable(db, "sys_admin_role"));
+        String alice = bearer("demo_admin_a", "DemoA-Local-2026");
+        String bob = bearer("demo_admin_b", "DemoB-Local-2026");
+        http.perform(get(STATIONS).header("Authorization", alice)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(2)));
+        http.perform(get(STATIONS).param("size", "1").header("Authorization", alice))
+                .andExpect(jsonPath("$.data.nextAfterId").value(Long.toString(a)));
+        http.perform(get(STATIONS).param("afterId", Long.toString(a)).header("Authorization", alice))
+                .andExpect(jsonPath("$.data.items[0].id").value(Long.toString(draft)));
+        http.perform(get(STATIONS).header("Authorization", bob)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].id").value(Long.toString(b)));
+        http.perform(get(STATIONS + "/" + b).header("Authorization", alice)).andExpect(status().isNotFound());
+        http.perform(get(STATIONS + "/" + a).header("Authorization", bob)).andExpect(status().isNotFound());
+        publication(b, false, alice).andExpect(status().isNotFound());
+        assertTrue(db.queryForObject("SELECT published FROM charge_station WHERE id=?", Boolean.class, b));
+        publication(draft, true, alice).andExpect(status().isOk()).andExpect(jsonPath("$.data.published").value(true));
+        publication(draft, true, alice).andExpect(status().isOk());
+        assertEquals(1, JdbcTestUtils.countRowsInTable(db, "sys_operation_log"));
+        http.perform(get("/api/v1/stations")).andExpect(jsonPath("$.data.items", hasSize(3)));
+        publication(draft, false, alice).andExpect(status().isOk());
+        http.perform(get("/api/v1/stations")).andExpect(jsonPath("$.data.items", hasSize(2)));
+    }
+
+    @Test
+    void liveGrantsLimitStationManagersAndDisabledAccounts() throws Exception {
+        String token = bearer("demo_admin_a", "DemoA-Local-2026");
+        long admin = db.queryForObject("SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        db.update("UPDATE sys_admin_role SET role_id=(SELECT id FROM sys_role WHERE role_code='STATION_MANAGER') " +
+                "WHERE admin_id=?", admin);
+        db.update("INSERT INTO sys_admin_station (admin_id, tenant_id, station_id) " +
+                "SELECT ?, tenant_id, id FROM charge_station WHERE id=?", admin, draft);
+        http.perform(get(STATIONS).header("Authorization", token)).andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].id").value(Long.toString(draft)));
+        publication(draft, true, token).andExpect(status().isNotFound());
+        db.update("UPDATE operator_tenant SET enabled=FALSE WHERE tenant_code='DEMO_A'");
+        http.perform(get(STATIONS).header("Authorization", token)).andExpect(jsonPath("$.data.items", hasSize(0)));
+        db.update("UPDATE sys_admin SET enabled=FALSE WHERE id=?", admin);
+        http.perform(get(STATIONS).header("Authorization", token)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void fiveFailuresLockAccountUntilCooldownExpires() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            login("demo_admin_a", "wrong").andExpect(status().isUnauthorized());
+        }
+        login("demo_admin_a", "DemoA-Local-2026").andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
+        db.update("UPDATE sys_admin SET locked_until=? WHERE username='demo_admin_a'",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(60)));
+        login("demo_admin_a", "DemoA-Local-2026").andExpect(status().isOk());
+        assertEquals(0, db.queryForObject("SELECT failed_attempts FROM sys_admin WHERE username='demo_admin_a'",
+                Integer.class).intValue());
+        assertEquals(7, JdbcTestUtils.countRowsInTable(db, "sys_login_log"));
+    }
+
+    @Test
+    void adminApiRequiresValidUnexpiredTokenAndValidBody() throws Exception {
+        http.perform(get(STATIONS)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        http.perform(get(STATIONS).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
+        long id = db.queryForObject("SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        byte[] key = Base64.getDecoder().decode("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=");
+        String expired = JWT.create().withSubject(Long.toString(id)).withIssuer("star-charge-server")
+                .withAudience("star-charge-admin").withExpiresAt(Date.from(Instant.now().minusSeconds(60)))
+                .sign(Algorithm.HMAC256(key));
+        http.perform(get(STATIONS).header("Authorization", "Bearer " + expired)).andExpect(status().isUnauthorized());
+        login("", "").andExpect(status().isBadRequest());
+        String auth = bearer("demo_admin_a", "DemoA-Local-2026");
+        http.perform(put(STATIONS + "/" + a + "/publication").header("Authorization", auth)
+                .contentType("application/json").content("{}")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void exportsTheRealOpenApiContractForApifox() throws Exception {
+        byte[] body = http.perform(get("http://localhost:8080/v3/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        JsonNode spec = json.readTree(body);
+        assertTrue(spec.path("openapi").asText().startsWith("3."));
+        assertEquals("bearer", spec.at("/components/securitySchemes/adminBearer/scheme").asText());
+        JsonNode paths = spec.get("paths");
+        assertEquals(5, paths.size());
+        assertFalse(paths.get(LOGIN).get("post").has("security"));
+        assertFalse(paths.get("/api/v1/stations").get("get").has("security"));
+        assertFalse(spec.has("security"));
+        assertTrue(paths.get(STATIONS).at("/get/security/0").has("adminBearer"));
+        assertTrue(paths.get(STATIONS + "/{id}").at("/get/security/0").has("adminBearer"));
+        assertTrue(paths.get(STATIONS + "/{id}/publication").at("/put/security/0").has("adminBearer"));
+        assertTrue(paths.get(LOGIN).at("/post/responses").has("401"));
+        assertTrue(paths.get(STATIONS + "/{id}").at("/get/responses").has("404"));
+        assertTrue(paths.get(STATIONS + "/{id}/publication").at("/put/responses").has("401"));
+        for (JsonNode path : paths) {
+            for (JsonNode operation : path) {
+                assertTrue(operation.at("/responses/200/content").has("application/json"),
+                        operation.path("operationId").asText());
+            }
+        }
+        Path output = Paths.get("target", "openapi.json");
+        Files.createDirectories(output.getParent());
+        json.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), spec);
+    }
+}
