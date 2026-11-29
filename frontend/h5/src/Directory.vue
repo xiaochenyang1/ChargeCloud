@@ -2,6 +2,8 @@
 import { onMounted, ref } from "vue";
 import { Button as VanButton } from "vant";
 import "vant/es/button/style";
+import PriceQuote from "./PriceQuote.vue";
+import type { CurrentPrice } from "../../shared/pricing";
 import {
   api,
   errorText,
@@ -13,6 +15,27 @@ const rows = ref<Station[]>([]),
   cursor = ref<string | null>(null),
   busy = ref(false),
   error = ref("");
+const priceStation = ref(""),
+  price = ref<CurrentPrice | null>(null),
+  priceBusy = ref(false),
+  priceError = ref("");
+let priceRequest = 0;
+async function lookupPrice(id: string) {
+  const request = ++priceRequest;
+  priceStation.value = id;
+  priceBusy.value = true;
+  priceError.value = "";
+  try {
+    const { data } = await api.get<ResponseBody<CurrentPrice | null>>(
+      `/stations/${id}/current-price`,
+    );
+    if (request === priceRequest) price.value = data.data;
+  } catch (e) {
+    if (request === priceRequest) priceError.value = errorText(e);
+  } finally {
+    if (request === priceRequest) priceBusy.value = false;
+  }
+}
 async function load(more = false) {
   if (busy.value) return;
   busy.value = true;
@@ -21,6 +44,10 @@ async function load(more = false) {
     const { data } = await api.get<ResponseBody<Page<Station>>>("/stations", {
       params: { afterId: more ? cursor.value : "0" },
     });
+    if (!more) {
+      priceRequest++;
+      priceStation.value = "";
+    }
     rows.value = more ? [...rows.value, ...data.data.items] : data.data.items;
     cursor.value = data.data.nextAfterId;
   } catch (e) {
@@ -56,6 +83,19 @@ onMounted(() => load());
       <p v-if="s.contactPhone">
         联系电话 · <a :href="'tel:' + s.contactPhone">{{ s.contactPhone }}</a>
       </p>
+      <van-button
+        size="small"
+        plain
+        round
+        class="price-button"
+        :loading="priceStation === s.id && priceBusy"
+        @click="lookupPrice(s.id)"
+        >{{ priceStation === s.id ? "刷新费率" : "查看费率" }}</van-button
+      >
+      <div v-if="priceStation === s.id && !priceBusy" aria-live="polite">
+        <p v-if="priceError" class="error">{{ priceError }}</p>
+        <PriceQuote v-else :price="price" />
+      </div>
     </article>
     <van-button v-if="cursor" block plain :loading="busy" @click="load(true)"
       >加载更多站点</van-button
@@ -104,6 +144,9 @@ article p {
   margin: 0;
   color: #536662;
   line-height: 1.6;
+}
+.price-button {
+  margin: 10px 0;
 }
 .brand small {
   font-size: 13px;

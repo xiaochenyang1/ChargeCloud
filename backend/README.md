@@ -4,7 +4,7 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、扫码查询、业务迁移和 OpenAPI。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、扫码查枪及查价、业务迁移和 OpenAPI。 |
 | `star-charge-device` | 8081 | 独立进程及健康检查。后续负责设备会话、MQTT 和指令回执。 |
 
 ## 构建和启动
@@ -90,6 +90,14 @@ V5 用 `(tenant_id, station_id)` 复合外键校验设备的站点归属，每�
 mysql -u "$DB_USER" -p --default-character-set=utf8mb4 star_charge < sql/demo_equipment.sql
 ```
 
+## 站点计费版本
+
+V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的分时单价写入 `charge_price_period`。运营商管理员可编辑、删除草稿并发布版本，获配站长可查看。已发布版本按生效时刻切换，后台保留历史时段。每次写入与审计记录在同一事务提交。[V6 迁移](star-charge-server/src/main/resources/db/migration/V6__station_price_versions.sql)
+
+后台接口前缀为 `/api/v1/admin/stations/{stationId}/price-rules`。`GET` 分页列出草稿和版本，`POST` 新建草稿，`GET /{ruleId}` 读取全部时段。编辑 `PUT /{ruleId}`、删除 `DELETE /{ruleId}`、发布 `POST /{ruleId}/publication` 均在查询参数传入所读草稿的 `revision`。并发修改或尝试更改已发布版本会返回 409。发布请求体 `{}` 表示立即启用。指定时间时可传 `{"effectiveAt":"2027-01-01T00:00:00"}`，时间按 `Asia/Shanghai` 解析。
+
+匿名查询 `GET /api/v1/stations/{stationId}/current-price` 返回当前电费、服务费、时段和版本。扫码接口 `GET /api/v1/scan/guns/{token}` 的 `data.currentPrice` 使用同一套选价逻辑。公开站点尚无生效版本时，价格对象为 `null`，已配置的零元单价返回数字 `0`。[操作示例](../README.md#验证站点计费和查价)
+
 ## 接口验收
 
 ```sh
@@ -115,7 +123,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V5 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V6 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

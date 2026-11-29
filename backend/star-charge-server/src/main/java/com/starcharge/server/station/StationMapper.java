@@ -9,9 +9,10 @@ import org.apache.ibatis.annotations.Select;
 
 @Mapper
 public interface StationMapper {
-    @Select("SELECT s.id, s.name, s.city, s.address, s.longitude, s.latitude, s.opening_hours, s.contact_phone, s.operating_status FROM charge_station s " +
-            "JOIN operator_tenant t ON t.id = s.tenant_id " +
-            "WHERE s.published = TRUE AND s.operating_status = 'OPEN' AND t.enabled = TRUE AND s.id > #{afterId} " +
+    String PUBLIC_STATIONS = " FROM charge_station s JOIN operator_tenant t ON t.id=s.tenant_id " +
+            "WHERE s.published=TRUE AND s.operating_status='OPEN' AND t.enabled=TRUE ";
+
+    @Select("SELECT s.id, s.name, s.city, s.address, s.longitude, s.latitude, s.opening_hours, s.contact_phone, s.operating_status" + PUBLIC_STATIONS + "AND s.id > #{afterId} " +
             "ORDER BY s.id LIMIT #{limit}")
     @ConstructorArgs({
         @Arg(column = "id", javaType = long.class, id = true),

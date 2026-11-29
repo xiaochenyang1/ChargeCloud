@@ -1,3 +1,5 @@
+import type { CurrentPrice } from "./pricing";
+
 export interface Device {
   id: string;
   stationId: string;
@@ -19,6 +21,7 @@ export interface Gun extends GunDetails {
   qrToken: string;
 }
 export interface ScannedGun extends GunDetails {
+  currentPrice: CurrentPrice | null;
   stationName: string;
   address: string;
   deviceCode: string;

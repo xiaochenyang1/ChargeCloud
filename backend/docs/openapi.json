@@ -9,6 +9,244 @@
     "description" : "Generated server url"
   } ],
   "paths" : {
+    "/api/v1/admin/stations/{stationId}/price-rules/{ruleId}" : {
+      "get" : {
+        "tags" : [ "站点计费" ],
+        "summary" : "查看版本和分时费率",
+        "operationId" : "getPriceRule",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "ruleId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePriceDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "put" : {
+        "tags" : [ "站点计费" ],
+        "summary" : "编辑计费草稿",
+        "description" : "传入读取草稿时的 revision 和全部时段。草稿已变更或发布时返回 409。",
+        "operationId" : "editPriceRule",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "ruleId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "revision",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PriceDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePriceVersion"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "delete" : {
+        "tags" : [ "站点计费" ],
+        "summary" : "删除计费草稿",
+        "operationId" : "deletePriceRule",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "ruleId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "revision",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/devices/{deviceId}" : {
       "get" : {
         "tags" : [ "充电设备" ],
@@ -624,6 +862,250 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseListString"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/price-rules" : {
+      "get" : {
+        "tags" : [ "站点计费" ],
+        "summary" : "查询计费草稿与历史版本",
+        "description" : "按创建顺序从新到旧，运营商管理员和获配站长可查看。",
+        "operationId" : "listPriceRules",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePricePage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "站点计费" ],
+        "summary" : "新建计费草稿",
+        "operationId" : "createPriceRule",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PriceDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePriceVersion"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/price-rules/{ruleId}/publication" : {
+      "post" : {
+        "tags" : [ "站点计费" ],
+        "summary" : "发布站点计费版本",
+        "description" : "生效时间留空表示立即启用，也可指定北京时间。同一站点每个生效时刻仅对应一个版本。",
+        "operationId" : "publishPriceRule",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "ruleId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "revision",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PricePublication"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePriceVersion"
                 }
               }
             }
@@ -1368,11 +1850,71 @@
         }
       }
     },
+    "/api/v1/stations/{stationId}/current-price" : {
+      "get" : {
+        "tags" : [ "公开站点" ],
+        "summary" : "查看站点当前费率",
+        "description" : "匿名查询公开站点。按北京时间选取当前生效版本和时段，尚无生效版本时 data 为 null。",
+        "operationId" : "getPublicStationPrice",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseCurrentPrice"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scan/guns/{token}" : {
       "get" : {
         "tags" : [ "车主扫码" ],
         "summary" : "扫码查看充电枪资料",
-        "description" : "仅展示启用运营商旗下、已发布且营业站点的枪位资料。",
+        "description" : "仅展示启用运营商旗下、已发布且营业站点的枪位资料。currentPrice 返回查询时刻的电费和服务费单价（元/kWh），尚无生效版本时为 null。",
         "operationId" : "scanGun",
         "parameters" : [ {
           "name" : "token",
@@ -1577,6 +2119,102 @@
           },
           "data" : {
             "type" : "object"
+          }
+        }
+      },
+      "PriceDraft" : {
+        "required" : [ "name", "periods" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "maxLength" : 80,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "periods" : {
+            "maxItems" : 512,
+            "minItems" : 1,
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PricePeriod"
+            }
+          }
+        }
+      },
+      "PricePeriod" : {
+        "required" : [ "band", "electricityRate", "serviceRate", "startTime" ],
+        "type" : "object",
+        "properties" : {
+          "specialDate" : {
+            "type" : "string",
+            "description" : "常规日留空，节假日填具体日期",
+            "format" : "date"
+          },
+          "startTime" : {
+            "pattern" : "(?:[01][0-9]|2[0-3]):[0-5][0-9]",
+            "type" : "string",
+            "description" : "北京时间，从此分钟开始执行，直到下一时段或当日结束",
+            "example" : "00:00"
+          },
+          "band" : {
+            "pattern" : "PEAK|FLAT|VALLEY",
+            "type" : "string",
+            "description" : "峰、平、谷",
+            "enum" : [ "PEAK", "FLAT", "VALLEY" ]
+          },
+          "electricityRate" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "description" : "电费单价，元/kWh"
+          },
+          "serviceRate" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "description" : "服务费单价，元/kWh"
+          }
+        }
+      },
+      "ApiResponsePriceVersion" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PriceVersion"
+          }
+        }
+      },
+      "PriceVersion" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "草稿、待生效、生效中、历史版本",
+            "enum" : [ "DRAFT", "SCHEDULED", "ACTIVE", "SUPERSEDED" ]
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "versionNo" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "effectiveAt" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }
       },
@@ -1825,6 +2463,17 @@
             "items" : {
               "type" : "string"
             }
+          }
+        }
+      },
+      "PricePublication" : {
+        "type" : "object",
+        "properties" : {
+          "effectiveAt" : {
+            "type" : "string",
+            "description" : "北京时间，格式为 yyyy-MM-ddTHH:mm:ss；留空立即生效",
+            "nullable" : true,
+            "example" : "2027-01-01T00:00:00"
           }
         }
       },
@@ -2110,6 +2759,42 @@
           }
         }
       },
+      "ApiResponseCurrentPrice" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/CurrentPrice"
+          }
+        }
+      },
+      "CurrentPrice" : {
+        "type" : "object",
+        "properties" : {
+          "versionNo" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "band" : {
+            "type" : "string"
+          },
+          "electricityRate" : {
+            "type" : "number"
+          },
+          "serviceRate" : {
+            "type" : "number"
+          },
+          "quotedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
       "ApiResponseScannedGun" : {
         "type" : "object",
         "properties" : {
@@ -2150,6 +2835,9 @@
           },
           "maxPowerKw" : {
             "type" : "number"
+          },
+          "currentPrice" : {
+            "$ref" : "#/components/schemas/CurrentPrice"
           }
         }
       },
@@ -2180,6 +2868,62 @@
             "type" : "string",
             "description" : "下一页的 afterId，末页为空",
             "nullable" : true
+          }
+        }
+      },
+      "ApiResponsePricePage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PricePage"
+          }
+        }
+      },
+      "PricePage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PriceVersion"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponsePriceDetail" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PriceDetail"
+          }
+        }
+      },
+      "PriceDetail" : {
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "$ref" : "#/components/schemas/PriceVersion"
+          },
+          "periods" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PricePeriod"
+            }
           }
         }
       },

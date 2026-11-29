@@ -20,7 +20,10 @@ public class EquipmentRegistry {
     private final AdminStationService stations;
     private final OperatorService operators;
 
-    public EquipmentRegistry(JdbcTemplate db, AdminStationService stations, OperatorService operators) {
+    private final StationPricing pricing;
+
+    public EquipmentRegistry(JdbcTemplate db, AdminStationService stations, OperatorService operators, StationPricing pricing) {
+        this.pricing = pricing;
         this.db = db;
         this.stations = stations;
         this.operators = operators;
@@ -96,13 +99,15 @@ public class EquipmentRegistry {
     }
 
     public ScannedGun scan(String token) {
-        List<ScannedGun> rows = db.query("SELECT s.name AS station_name, s.address, d.device_code, d.connection_status, " +
+        List<ScannedGun> rows = db.query("SELECT s.id AS station_id, s.name AS station_name, s.address, d.device_code, d.connection_status, " +
                 "g.gun_no, g.connector_type, g.max_power_kw, g.gun_status FROM charge_gun g " +
                 "JOIN charge_device d ON d.id=g.device_id JOIN charge_station s ON s.id=d.station_id " +
                 "JOIN operator_tenant t ON t.id=s.tenant_id WHERE g.qr_token=? AND t.enabled=TRUE AND s.published=TRUE " +
                 "AND s.operating_status='OPEN'", (rs, n) -> new ScannedGun(rs), token);
         if (rows.isEmpty()) throw AdminProblem.notFound();
-        return rows.get(0);
+        ScannedGun gun = rows.get(0);
+        gun.currentPrice = pricing.currentPrice(gun.stationId);
+        return gun;
     }
 
     public static class Page<T> {
@@ -137,7 +142,10 @@ public class EquipmentRegistry {
     public static class ScannedGun {
         public final String stationName, address, deviceCode, connectionStatus, gunNo, connectorType, gunStatus;
         public final BigDecimal maxPowerKw;
+        private final long stationId;
+        public StationPricing.CurrentPrice currentPrice;
         ScannedGun(ResultSet rs) throws SQLException {
+            stationId = rs.getLong("station_id");
             stationName = rs.getString("station_name"); address = rs.getString("address"); deviceCode = rs.getString("device_code");
             connectionStatus = rs.getString("connection_status"); gunNo = rs.getString("gun_no");
             connectorType = rs.getString("connector_type"); maxPowerKw = rs.getBigDecimal("max_power_kw"); gunStatus = rs.getString("gun_status");

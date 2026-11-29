@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import axios from "axios";
+import PriceQuote from "./PriceQuote.vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import {
   gunType,
@@ -59,6 +60,9 @@ watch(
         <dt>枪位状态</dt>
         <dd>{{ gunLabel(gun.gunStatus) }}</dd>
       </dl>
+      <h2>当前费率</h2>
+      <PriceQuote :price="gun.currentPrice" />
+      <button @click="attempt++">刷新费率</button>
     </section>
     <section v-else-if="error">
       <p class="error" role="alert">{{ error }}</p>

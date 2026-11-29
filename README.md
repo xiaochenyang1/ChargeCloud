@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档，以及 H5 公开目录和扫码查枪。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查枪和查价。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已经完成站点管理模块的 V4 开发库会自动执行 V5，创建充电设备和充电枪两张表。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `5` 应各有一条记录，`success` 均为 `1`。
+3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已完成设备建档的 V5 开发库会自动执行 V6，创建计费规则与分时时段两张表。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `6` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -20,6 +20,7 @@ ORDER BY installed_rank;
 | [V3 平台与入驻](backend/star-charge-server/src/main/resources/db/migration/V3__platform_operator_onboarding.sql) | 新增平台授权表 `sys_platform_admin`，扩展 `sys_operation_log` 以记录入驻事由及目标管理员。 |
 | [V4 站点资料](backend/star-charge-server/src/main/resources/db/migration/V4__station_business_details.sql) | 在 `charge_station` 增加经度、纬度、营业时间、电话和营业状态。历史站点默认营业，原发布状态保留。 |
 | [V5 设备与充电枪](backend/star-charge-server/src/main/resources/db/migration/V5__device_and_gun_registry.sql) | 新建 `charge_device` 和 `charge_gun`。设备编号全平台唯一，枪号在同一台设备下唯一，每把枪有独立的二维码标识。 |
+| [V6 站点计费版本](backend/star-charge-server/src/main/resources/db/migration/V6__station_price_versions.sql) | 新建 `charge_price_rule` 和 `charge_price_period`。站点首次发布价格前，车主端显示「本站暂无生效费率」。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -83,8 +84,15 @@ npm --prefix frontend run dev -w h5 -- --host 0.0.0.0
 VITE_H5_BASE_URL=http://192.168.1.20:5174/ npm run dev:admin --prefix frontend
 ```
 
+## 验证站点计费和查价
+
+1. 用**运营商管理员**登录，进入「站点管理 → 站点计费 → 新建计费草稿」。站长可查看获配站点的费率和版本历史。
+2. 填写规则名称。以分时计费为例，常规日 `00:00` 选峰时，电费填 `1.00`、服务费填 `0.30`。添加第二段，起点 `22:00` 选谷时，电费填 `0.50`、服务费填 `0.30`。单价单位为元/kWh，最多四位小数。节假日可添加指定日期的时段，每个日期均从 `00:00` 开始配置。
+3. 保存后点击「发布版本」。生效时间留空可立即启用，也可填写未来的北京时间。发布后可通过「复制为新草稿」调价，原版本保留供查询。
+4. 在 H5 的「找充电站」选择该站并点击「查看费率」，或打开该站充电枪的二维码，核对电费和服务费。公开查询要求运营商已启用、站点已发布且营业。
+
 ## 在已有 Apifox 项目更新接口
 
-打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 21 个接口、8 个中文分组。核对导入预览里的「站点建档与授权」「运营商管理」「充电设备」「充电枪管理」和「车主扫码」。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
+打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 28 个接口、9 个中文分组。本次新增的 6 个后台操作在「站点计费」，「查看站点当前费率」在「公开站点」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
 
 仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)
