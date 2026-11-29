@@ -2,6 +2,7 @@ package com.starcharge.server.admin;
 
 import com.starcharge.server.station.StationPage;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
@@ -10,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AdminStationService {
     private static final String SELECT = "SELECT s.id, s.name, s.city, s.address, s.tenant_id, " +
-            "s.station_code, s.published FROM charge_station s ";
+            "s.station_code, s.published, s.longitude, s.latitude, s.opening_hours, s.contact_phone, s.operating_status FROM charge_station s ";
     private static final String GRANTS = "EXISTS (SELECT 1 FROM sys_admin_role g " +
             "JOIN sys_role r ON r.id = g.role_id " +
             "JOIN operator_tenant t ON t.id = g.tenant_id " +
@@ -22,7 +23,9 @@ public class AdminStationService {
             "WHERE x.admin_id = g.admin_id AND x.tenant_id = g.tenant_id AND x.station_id = s.id))))";
     private static final RowMapper<AdminStation> STATION = (rs, row) -> new AdminStation(rs.getLong("id"),
             rs.getString("name"), rs.getString("city"), rs.getString("address"), rs.getLong("tenant_id"),
-            rs.getString("station_code"), rs.getBoolean("published"));
+            rs.getString("station_code"), rs.getBoolean("published"), rs.getBigDecimal("longitude"),
+            rs.getBigDecimal("latitude"), rs.getString("opening_hours"), rs.getString("contact_phone"),
+            rs.getString("operating_status"));
 
     private final JdbcTemplate db;
 
@@ -41,14 +44,19 @@ public class AdminStationService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    @Transactional
-    public AdminStation setPublished(long adminId, long stationId, boolean published) {
+    AdminStation writable(long adminId, long stationId) {
         List<AdminStation> rows = db.query(SELECT + "WHERE s.id = ? AND " + CAN_PUBLISH + " FOR UPDATE",
                 STATION, stationId, adminId);
         if (rows.isEmpty()) {
-            return null;
+            throw new AdminProblem(HttpStatus.NOT_FOUND,
+                    "STATION_NOT_FOUND", "站点不存在或无操作权限");
         }
-        AdminStation station = rows.get(0);
+        return rows.get(0);
+    }
+
+    @Transactional
+    public AdminStation setPublished(long adminId, long stationId, boolean published) {
+        AdminStation station = writable(adminId, stationId);
         if (station.published == published) {
             return station;
         }
@@ -60,7 +68,6 @@ public class AdminStationService {
         db.update("INSERT INTO sys_operation_log (admin_id, tenant_id, station_id, operation, old_published, " +
                 "new_published) VALUES (?, ?, ?, 'STATION_PUBLICATION', ?, ?)",
                 adminId, station.tenantId, stationId, station.published, published);
-        return new AdminStation(stationId, station.getName(), station.getCity(), station.getAddress(),
-                station.tenantId, station.stationCode, published);
+        return detail(adminId, stationId);
     }
 }

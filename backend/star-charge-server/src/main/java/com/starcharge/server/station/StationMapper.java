@@ -9,15 +9,20 @@ import org.apache.ibatis.annotations.Select;
 
 @Mapper
 public interface StationMapper {
-    @Select("SELECT s.id, s.name, s.city, s.address FROM charge_station s " +
+    @Select("SELECT s.id, s.name, s.city, s.address, s.longitude, s.latitude, s.opening_hours, s.contact_phone, s.operating_status FROM charge_station s " +
             "JOIN operator_tenant t ON t.id = s.tenant_id " +
-            "WHERE s.published = TRUE AND t.enabled = TRUE AND s.id > #{afterId} " +
+            "WHERE s.published = TRUE AND s.operating_status = 'OPEN' AND t.enabled = TRUE AND s.id > #{afterId} " +
             "ORDER BY s.id LIMIT #{limit}")
     @ConstructorArgs({
         @Arg(column = "id", javaType = long.class, id = true),
         @Arg(column = "name", javaType = String.class),
         @Arg(column = "city", javaType = String.class),
-        @Arg(column = "address", javaType = String.class)
+        @Arg(column = "address", javaType = String.class),
+        @Arg(column = "longitude", javaType = java.math.BigDecimal.class),
+        @Arg(column = "latitude", javaType = java.math.BigDecimal.class),
+        @Arg(column = "opening_hours", javaType = String.class),
+        @Arg(column = "contact_phone", javaType = String.class),
+        @Arg(column = "operating_status", javaType = String.class)
     })
     List<PublicStation> findPublicStations(@Param("afterId") long afterId, @Param("limit") int limit);
 }

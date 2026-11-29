@@ -48,7 +48,42 @@ class OperatorStationWorkflowTest {
         call(HttpMethod.POST,"admin/operators",operator,onboarding("B"),403);
         call(HttpMethod.POST,"admin/operators",platform,onboarding("B").put("username","op_A"),409);
         assertEquals(0,(int)db.queryForObject("SELECT COUNT(*) FROM operator_tenant WHERE tenant_code='B'",Integer.class));
-        assertEquals(1,(int)db.queryForObject("SELECT COUNT(*) FROM sys_operation_log WHERE operation='OPERATOR_ONBOARD' AND reason=? AND station_id IS NULL AND target_admin_id IS NOT NULL",Integer.class,"开通测试运营商"));
+        assertEquals(1,(int)db.queryForObject("SELECT COUNT(*) FROM sys_operation_log WHERE operation='OPERATOR_ONBOARD' AND tenant_id=(SELECT id FROM operator_tenant WHERE tenant_code='A') AND reason=? AND station_id IS NULL AND target_admin_id IS NOT NULL",Integer.class,"开通测试运营商"));
         assertEquals(0,(int)db.queryForObject("SELECT COUNT(*) FROM sys_admin WHERE username='another'",Integer.class));
+    }
+    @Test void stationsAndManagerGrantsStayInsideTheirTenantAndTrackPublicVisibility() throws Exception {
+        operators.bootstrap("platform", PW);
+        String platform = login("platform");
+        String tenant = call(HttpMethod.POST,"admin/operators",platform,onboarding("ST"),200).get("id").asText();
+        call(HttpMethod.POST,"admin/operators",platform,onboarding("OTHER"),200);
+        String owner = login("op_ST"), other = login("op_OTHER");
+        String create = "admin/operators/" + tenant + "/stations";
+        ObjectNode station = json.createObjectNode().put("stationCode","S01").put("name","东站").put("city","杭州")
+                .put("address","东路").put("operatingStatus","OPEN").put("openingHours","全天");
+        call(HttpMethod.POST,create,other,station,404);
+        call(HttpMethod.POST,create,owner,station.deepCopy().put("longitude",120),400);
+        JsonNode created = call(HttpMethod.POST,create,owner,station,200);
+        assertFalse(created.get("published").asBoolean());
+        String path = "admin/stations/" + created.get("id").asText();
+        call(HttpMethod.POST,create,owner,station,409);
+        String second = "admin/stations/" + call(HttpMethod.POST,create,owner,station.deepCopy().put("stationCode","S02"),200).get("id").asText();
+        call(HttpMethod.PUT,path,other,station,404);
+        call(HttpMethod.POST,path+"/managers",owner,json.createObjectNode().put("username","chief").put("password",PW),200);
+        String chief = login("chief");
+        call(HttpMethod.GET,path,chief,null,200);
+        call(HttpMethod.GET,second,chief,null,404);
+        call(HttpMethod.PUT,path,chief,station,404);
+        call(HttpMethod.PUT,second+"/managers/chief",other,null,404);
+        call(HttpMethod.PUT,second+"/managers/chief",owner,null,200);
+        call(HttpMethod.PUT,second+"/managers/chief",owner,null,200);
+        assertEquals(1,call(HttpMethod.GET,second+"/managers",owner,null,200).size());
+        call(HttpMethod.GET,second,chief,null,200);
+        call(HttpMethod.DELETE,second+"/managers/chief",owner,null,200);
+        call(HttpMethod.GET,second,chief,null,404);
+        assertEquals(0,call(HttpMethod.GET,"stations",null,null,200).get("items").size());
+        call(HttpMethod.PUT,path+"/publication",owner,json.createObjectNode().put("published",true),200);
+        assertEquals("全天",call(HttpMethod.GET,"stations",null,null,200).at("/items/0/openingHours").asText());
+        call(HttpMethod.PUT,path,owner,station.put("operatingStatus","CLOSED"),200);
+        assertEquals(0,call(HttpMethod.GET,"stations",null,null,200).get("items").size());
     }
 }

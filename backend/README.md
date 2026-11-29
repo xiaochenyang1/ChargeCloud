@@ -1,10 +1,10 @@
 # 星能充后端
 
-本工程使用 JDK 8、Maven 3.9.x、Spring Boot 2.7.18 和 MySQL 8。父工程统一管理两个可独立启动的服务。当前实现范围和验证记录见 [后端开发进度](docs/后端开发进度.md)。
+本工程使用 JDK 8、Maven 3.9.x 和 Spring Boot 2.7.18。本机开发使用已安装的 MySQL，当前实测 9.7.1，需求目标版本为 8。IDEA 升级已有库、初始化平台管理员和启动两个前端的步骤见[本地开发指南](../README.md)。父工程统一管理两个可独立启动的服务。当前实现范围和验证记录见 [后端开发进度](docs/后端开发进度.md)。
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 公开站点目录、后台账号登录、授权站点查询与发布，以及业务数据库迁移和 OpenAPI 文档。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、业务迁移和 OpenAPI。 |
 | `star-charge-device` | 8081 | 独立进程及健康检查。后续负责设备会话、MQTT 和指令回执。 |
 
 ## 构建和启动
@@ -15,7 +15,7 @@
 mvn clean verify
 ```
 
-准备 MySQL 8 实例，使用有建库权限的账号执行以下命令。
+在全新本机 MySQL 环境中，使用有建库权限的账号执行以下命令。已有开发库可直接启动业务服务。
 
 ```sh
 mysql -u root -p < sql/00_create_database.sql
@@ -70,7 +70,7 @@ erDiagram
     }
 ```
 
-一个运营商拥有多个站点。站点编号在同一运营商内唯一，站点 ID 在全平台唯一。外键保证站点归属有效，公开目录只返回已启用运营商旗下的已发布站点。
+一个运营商拥有多个站点。站点编号在同一运营商内唯一，站点 ID 在全平台唯一。外键保证站点归属有效，公开目录只返回已启用运营商旗下已发布且营业的站点。
 
 - [建库 SQL](sql/00_create_database.sql) 可重复执行。
 - [V1 业务迁移](star-charge-server/src/main/resources/db/migration/V1__operator_tenant_and_charge_station.sql) 创建运营商和站点表、外键、唯一约束及公开查询索引。业务服务启动时，Flyway 按版本执行迁移，并通过 `flyway_schema_history` 校验历史记录。后续版本在同一目录继续编号。
@@ -105,11 +105,11 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 成功记录只有一条。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V4 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 
-1. 在 IDEA 重新加载 Maven 工程，重启 **ServerApplication**。沿用现有数据库连接。Flyway 自动执行 [V2 迁移](star-charge-server/src/main/resources/db/migration/V2__admin_access.sql)，新增后台账号、角色、运营商及站点授权表，以及登录和发布审计表。
+1. 在 IDEA 重新加载 Maven 工程，重启 **ServerApplication**。沿用现有数据库连接。Flyway 会补齐待执行版本，其中 [V2 迁移](star-charge-server/src/main/resources/db/migration/V2__admin_access.sql)，新增后台账号、角色、运营商及站点授权表，以及登录和发布审计表。
 2. 在已导入 `sql/demo.sql` 的本地开发库执行下面的脚本。命令提示输入 MySQL 的 `star_charge` 密码。脚本可重复运行，示例登录账号由此步骤创建。
 
    ```sh

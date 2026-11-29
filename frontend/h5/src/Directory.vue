@@ -52,6 +52,10 @@ onMounted(() => load());
       <div class="city">{{ s.city }}</div>
       <h2>{{ s.name }}</h2>
       <p>{{ s.address }}</p>
+      <p v-if="s.openingHours">营业时间 · {{ s.openingHours }}</p>
+      <p v-if="s.contactPhone">
+        联系电话 · <a :href="'tel:' + s.contactPhone">{{ s.contactPhone }}</a>
+      </p>
     </article>
     <van-button v-if="cursor" block plain :loading="busy" @click="load(true)"
       >加载更多站点</van-button

@@ -1,0 +1,69 @@
+# 星能充 · 本地开发
+
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、发布撤回和 H5 公开目录。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+
+## 在 IDEA 中升级现有开发库
+
+1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
+2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
+3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。库中已有 V1、V2 时，本次执行 V3 和 V4。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 为 `1`、`2`、`3`、`4` 的记录应各有一条，`success` 均为 `1`。
+
+```sql
+SELECT version, description, success
+FROM star_charge.flyway_schema_history
+ORDER BY installed_rank;
+```
+
+| 迁移 | 本次表结构变更 |
+| --- | --- |
+| [V3 平台与入驻](backend/star-charge-server/src/main/resources/db/migration/V3__platform_operator_onboarding.sql) | 新增平台授权表 `sys_platform_admin`，扩展 `sys_operation_log` 以记录入驻事由及目标管理员。 |
+| [V4 站点资料](backend/star-charge-server/src/main/resources/db/migration/V4__station_business_details.sql) | 在 `charge_station` 增加经度、纬度、营业时间、电话和营业状态。历史站点默认营业，原发布状态保留。 |
+
+## 在全新 MySQL 库上启动
+
+只在首次准备本机开发库时，从仓库根目录以有建库和授权权限的账号执行下面两条命令。第二条命令首次创建 `star_charge` 数据库用户时会返回随机密码，将该值设为后端的 `DB_PASSWORD`。随后按上节配置并启动业务服务，Flyway 会从 V1 开始建表。
+
+```sh
+mysql -u root -p < backend/sql/00_create_database.sql
+mysql -u root -p < backend/sql/01_create_local_user.sql
+```
+
+使用终端启动时，从仓库根目录在 macOS 的 zsh 中执行。下面的两次输入分别对应 MySQL 业务账号密码和自行设置的网页平台管理员密码。
+
+```sh
+export JAVA_HOME="$(/usr/libexec/java_home -v 1.8)"
+export PATH="$JAVA_HOME/bin:$PATH"
+mvn -f backend/pom.xml clean verify
+export DB_USER=star_charge
+read -rs 'DB_PASSWORD?MySQL 业务账号密码：' && export DB_PASSWORD
+export PLATFORM_BOOTSTRAP_USERNAME=platform_admin
+read -rs 'PLATFORM_BOOTSTRAP_PASSWORD?设置平台管理员密码：' && export PLATFORM_BOOTSTRAP_PASSWORD
+java -jar backend/star-charge-server/target/star-charge-server-0.1.0-SNAPSHOT.jar
+```
+
+站点流程可直接使用 MySQL。需要联调本机 Redis 时，先启动 Redis，再把 `REDIS_HEALTH_ENABLED` 设为 `true` 并重启业务服务。连接默认使用 `127.0.0.1:6379`，也可设置 `REDIS_HOST`、`REDIS_PORT` 和 `REDIS_PASSWORD`。可从 `http://localhost:8080/actuator/health` 查看整体健康状态。
+
+## 启动运营后台和车主 H5
+
+以下命令从仓库根目录运行。首次安装前端依赖后，在两个终端分别启动后台和 H5。
+
+```sh
+npm ci --prefix frontend
+npm run dev:admin --prefix frontend
+```
+
+```sh
+npm run dev:h5 --prefix frontend
+```
+
+后台地址为 `http://localhost:5173`，H5 地址为 `http://localhost:5174`。两端通过 Vite 将 `/api` 转发到本机业务服务 `http://127.0.0.1:8080`。自定义后端端口时，在每个前端进程设置 `API_TARGET`。运行 `npm run build --prefix frontend` 可以检查 TypeScript 并构建两端。
+
+## 验证从入驻到发布
+
+1. 在后台用平台管理员账号登录，进入「运营商入驻」。填写运营商名称、唯一编号、首位管理员的账号密码和开通事由，点击「开通运营商」。
+2. 退出并以新运营商管理员登录，在「站点管理 → 新建站点」填写名称、编号、城市和地址，保存草稿。经纬度支持成对填写，营业时间和联系电话可按需补充。
+3. 点击「分配站长」，可开通新的站长账号，也可把本运营商已有站长分配到该站。一名站长可获配多个站点，解除授权后立即收回其访问范围。
+4. 将营业中的站点发布，打开 H5 点击「刷新站点」，核对名称、地址和营业时间。撤回发布或暂停营业后，再次刷新 H5，站点会从目录中消失。
+
+接口联调可在 Apifox 通过 OpenAPI 导入 `backend/docs/openapi.json`。仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)

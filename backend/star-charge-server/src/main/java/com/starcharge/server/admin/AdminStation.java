@@ -12,8 +12,9 @@ public class AdminStation extends PublicStation {
     public final boolean published;
 
     AdminStation(long id, String name, String city, String address, long tenantId, String stationCode,
-                 boolean published) {
-        super(id, name, city, address);
+                 boolean published, java.math.BigDecimal longitude, java.math.BigDecimal latitude,
+                 String openingHours, String contactPhone, String operatingStatus) {
+        super(id, name, city, address, longitude, latitude, openingHours, contactPhone, operatingStatus);
         this.tenantId = tenantId;
         this.stationCode = stationCode;
         this.published = published;

@@ -5,6 +5,11 @@ export interface Station {
   name: string;
   city: string;
   address: string;
+  longitude: number | null;
+  latitude: number | null;
+  openingHours: string | null;
+  contactPhone: string | null;
+  operatingStatus: "OPEN" | "CLOSED";
 }
 export interface Page<T> {
   items: T[];
@@ -20,4 +25,14 @@ export function errorText(error: unknown) {
   return axios.isAxiosError(error)
     ? error.response?.data?.message || "连接失败，请稍后重试"
     : "操作失败，请重试";
+}
+
+export interface AdminStation extends Station {
+  tenantId: string;
+  stationCode: string;
+  published: boolean;
+}
+export interface Operator {
+  id: string;
+  name: string;
 }

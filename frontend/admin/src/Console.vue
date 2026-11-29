@@ -6,8 +6,13 @@ import {
   errorText,
   type Page,
   type ResponseBody,
-  type Station,
+  type AdminStation,
+  type Operator,
 } from "../../shared/api";
+import { ElDialog } from "element-plus";
+import "element-plus/es/components/dialog/style/css";
+import StationForm from "./StationForm.vue";
+import StationManagers from "./StationManagers.vue";
 import Onboarding from "./Onboarding.vue";
 import { useSession } from "./session";
 const router = useRouter(),
@@ -17,7 +22,7 @@ const router = useRouter(),
 const tab = ref("stations");
 const access = ref<{
   platformAdmin: boolean;
-  managedOperators: { id: string; name: string }[];
+  managedOperators: Operator[];
 } | null>(null);
 async function init() {
   error.value = "";
@@ -29,7 +34,44 @@ async function init() {
     error.value = errorText(e);
   }
 }
-const rows = ref<(Station & { published: boolean })[]>([]),
+const editor = ref(false),
+  managerDialog = ref(false),
+  selected = ref<AdminStation | null>(null);
+const notice = ref("");
+function edit(station: AdminStation | null) {
+  selected.value = station;
+  editor.value = true;
+}
+function manage(station: AdminStation) {
+  selected.value = station;
+  managerDialog.value = true;
+}
+function canEdit(station: AdminStation) {
+  return access.value?.managedOperators.some((t) => t.id === station.tenantId);
+}
+async function saved() {
+  editor.value = false;
+  notice.value = selected.value ? "站点资料已更新。" : "站点草稿已创建。";
+  await load();
+}
+async function publish(station: AdminStation) {
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    const { data } = await api.put<ResponseBody<AdminStation>>(
+      `/admin/stations/${station.id}/publication`,
+      { published: !station.published },
+    );
+    rows.value = rows.value.map((s) => (s.id === station.id ? data.data : s));
+    notice.value = data.data.published ? "站点已发布。" : "站点已撤回。";
+  } catch (e) {
+    error.value = errorText(e);
+  } finally {
+    busy.value = false;
+  }
+}
+const rows = ref<AdminStation[]>([]),
   cursor = ref<string | null>(null);
 function logout() {
   session.clear();
@@ -79,8 +121,19 @@ onMounted(init);
     >
       <div class="heading">
         <h1>站点管理</h1>
-        <button :disabled="busy" @click="access ? load() : init()">刷新</button>
+        <div class="actions">
+          <button :disabled="busy" @click="access ? load() : init()">
+            刷新</button
+          ><button
+            v-if="access?.managedOperators.length"
+            class="primary"
+            @click="edit(null)"
+          >
+            新建站点
+          </button>
+        </div>
       </div>
+      <p role="status" class="notice" v-if="notice">{{ notice }}</p>
       <section class="panel">
         <p v-if="error" role="alert" class="error">{{ error }}</p>
         <p v-else-if="!rows.length">
@@ -91,12 +144,43 @@ onMounted(init);
             <h2>{{ s.name }}</h2>
             <p>{{ s.city }} · {{ s.address }}</p>
           </div>
-          <span class="status">{{ s.published ? "已发布" : "草稿" }}</span>
+          <div class="actions">
+            <span class="status"
+              >{{ s.published ? "已发布" : "草稿" }} ·
+              {{ s.operatingStatus === "OPEN" ? "营业" : "暂停营业" }}</span
+            ><template v-if="canEdit(s)"
+              ><button @click="edit(s)">编辑</button
+              ><button @click="manage(s)">分配站长</button
+              ><button :disabled="busy" @click="publish(s)">
+                {{ s.published ? "撤回" : "发布" }}
+              </button></template
+            >
+          </div>
         </article>
         <button v-if="cursor" :disabled="busy" @click="load(true)">
           加载更多
         </button>
       </section>
     </template>
+    <el-dialog
+      v-model="editor"
+      destroy-on-close
+      :title="selected ? '编辑站点' : '新建站点'"
+      width="580px"
+      ><StationForm
+        v-if="editor && access"
+        :station="selected"
+        :operators="access.managedOperators"
+        @saved="saved"
+    /></el-dialog>
+    <el-dialog
+      v-model="managerDialog"
+      destroy-on-close
+      :title="'分配站长 · ' + (selected?.name || '')"
+      width="460px"
+      ><StationManagers
+        v-if="managerDialog && selected"
+        :station-id="selected.id"
+    /></el-dialog>
   </main>
 </template>
