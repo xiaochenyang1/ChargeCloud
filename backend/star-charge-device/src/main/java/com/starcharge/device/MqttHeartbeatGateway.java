@@ -102,11 +102,21 @@ class MqttHeartbeatGateway implements MqttCallback {
                 new HttpEntity<>(
                         envelope.get("report").asText().getBytes(StandardCharsets.UTF_8), headers);
         try {
-            http.postForEntity(
-                    server + "/api/v1/device-events/{code}/heartbeat",
-                    request,
-                    Void.class,
-                    match.group(1));
+            JsonNode response =
+                    http.postForObject(
+                            server + "/api/v1/device-events/{code}/heartbeat",
+                            request,
+                            JsonNode.class,
+                            match.group(1));
+            JsonNode command = response == null ? null : response.at("/data/command");
+            if (command != null
+                    && command.path("payload").isTextual()
+                    && command.path("signature").isTextual())
+                client.publish(
+                        HeartbeatMqtt.PREFIX + match.group(1) + "/commands",
+                        json.writeValueAsBytes(command),
+                        1,
+                        false);
         } catch (HttpClientErrorException e) {
             if (e.getRawStatusCode() == 429) throw e;
             LOG.warn("设备 {} 心跳被拒绝，HTTP {}", match.group(1), e.getRawStatusCode());

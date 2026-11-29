@@ -6,13 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.eclipse.paho.client.mqttv3.*;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 
-import java.nio.charset.StandardCharsets;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.*;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
-
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 
 final class DeviceSimulator {
     static void run(Map<String, String> env) throws Exception {
@@ -48,24 +47,63 @@ final class DeviceSimulator {
                         "sim-" + UUID.randomUUID().toString().substring(0, 16),
                         new MemoryPersistence());
         client.setTimeToWait(6000);
-        try {
+        boolean continuous = "continuous".equals(mode);
+        Path directory =
+                Paths.get(
+                        env.getOrDefault(
+                                "SIM_STATE_DIR",
+                                Paths.get(
+                                                System.getProperty("user.home"),
+                                                ".chargecloud",
+                                                "simulator")
+                                        .toString()));
+        if (continuous) Files.createDirectories(directory);
+        try (FileChannel channel =
+                        continuous
+                                ? FileChannel.open(
+                                        directory.resolve(code + ".lock"),
+                                        StandardOpenOption.CREATE,
+                                        StandardOpenOption.WRITE)
+                                : null;
+                FileLock lock = continuous ? channel.tryLock() : null) {
+            if (continuous && lock == null) throw new IllegalStateException("该设备模拟器正在运行");
+            long delay = Long.parseLong(env.getOrDefault("SIM_START_DELAY_MS", "1500"));
+            if (delay < 0 || delay > 3600000)
+                throw new IllegalArgumentException("启动延时须在 0 至 3600000 毫秒之间");
+            SimulatorSessions sessions =
+                    continuous
+                            ? new SimulatorSessions(
+                                    json, directory.resolve(code + ".json"), code, key, guns, delay)
+                            : null;
+            boolean subscribed = false;
             do {
                 try {
-                    if (!client.isConnected()) client.connect(options);
+                    if (!client.isConnected()) {
+                        subscribed = false;
+                        client.connect(options);
+                    }
+                    if (continuous && !subscribed) {
+                        client.subscribe(
+                                HeartbeatMqtt.PREFIX + code + "/commands",
+                                1,
+                                (topic, msg) -> {
+                                    if (!msg.isRetained())
+                                        sessions.command(
+                                                msg.getPayload(), System.currentTimeMillis());
+                                });
+                        subscribed = true;
+                    }
                     ObjectNode body =
                             json.createObjectNode()
                                     .put("reportedAt", System.currentTimeMillis())
                                     .put("online", !"offline".equals(mode));
-                    body.set("guns", guns);
+                    if (continuous) sessions.snapshot(body, body.get("reportedAt").asLong());
+                    else body.set("guns", guns);
                     String report = json.writeValueAsString(body);
-                    Mac mac = Mac.getInstance("HmacSHA256");
-                    mac.init(new SecretKeySpec(key, "HmacSHA256"));
                     String signature =
                             Base64.getEncoder()
                                     .encodeToString(
-                                            mac.doFinal(
-                                                    (code + "\n" + report)
-                                                            .getBytes(StandardCharsets.UTF_8)));
+                                            SimulatorSessions.sign(key, code + "\n" + report));
                     byte[] envelope =
                             json.writeValueAsBytes(
                                     json.createObjectNode()

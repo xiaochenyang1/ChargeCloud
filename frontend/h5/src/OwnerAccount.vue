@@ -16,13 +16,15 @@ const error = ref(""),
   notice = ref(""),
   busy = ref(false),
   restoring = ref(false);
-const key = "star-charge-owner-token";
+import { ownerTokenKey as key } from "./orders";
 const account = ref<{ id: string; maskedPhone: string } | null>(null);
 const route = useRoute();
 const back = computed(() =>
   typeof route.query.gun === "string"
     ? `/scan/${encodeURIComponent(route.query.gun)}`
-    : "/",
+    : route.query.orders === "1"
+      ? "/orders"
+      : "/",
 );
 const waitUntil = ref<Record<string, number>>({}),
   now = ref(Date.now());
@@ -125,12 +127,17 @@ async function submit() {
 <template>
   <main class="owner">
     <router-link :to="back">{{
-      back === "/" ? "返回站点目录" : "返回充电枪"
+      back === "/"
+        ? "返回站点目录"
+        : back === "/orders"
+          ? "返回我的订单"
+          : "返回充电枪"
     }}</router-link>
     <h1>车主账户</h1>
     <p v-if="restoring">正在读取账户…</p>
     <section v-else-if="account">
       <h2>{{ account.maskedPhone }}</h2>
+      <p><router-link to="/orders">我的充电订单</router-link></p>
       <button @click="logout">退出登录</button>
     </section>
     <form v-else @submit.prevent="submit">

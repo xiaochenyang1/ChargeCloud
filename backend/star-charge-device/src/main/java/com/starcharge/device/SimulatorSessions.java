@@ -1,0 +1,180 @@
+package com.starcharge.device;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.util.*;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+/** Device-side journal. START and QUERY deliveries share the same durable session identity. */
+final class SimulatorSessions {
+    private final ObjectMapper json;
+    private final Path file;
+    private final String code;
+    private final byte[] key;
+    private final ObjectNode baseGuns;
+    private final long delay;
+    private final ObjectNode records;
+    private final Map<String, ObjectNode> replies = new LinkedHashMap<>();
+
+    SimulatorSessions(
+            ObjectMapper json, Path file, String code, byte[] key, ObjectNode guns, long delay)
+            throws IOException {
+        this.json = json;
+        this.file = file;
+        this.code = code;
+        this.key = key;
+        this.baseGuns = guns;
+        this.delay = delay;
+        records =
+                Files.exists(file)
+                        ? (ObjectNode) json.readTree(Files.readAllBytes(file))
+                        : json.createObjectNode();
+    }
+
+    static byte[] sign(byte[] key, String text) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key, "HmacSHA256"));
+        return mac.doFinal(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    synchronized void command(byte[] message, long now) throws Exception {
+        if (message.length > 8192) return;
+        JsonNode envelope;
+        try {
+            envelope = json.readTree(message);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return;
+        }
+        if (envelope == null) return;
+        String payload = envelope.path("payload").asText("");
+        byte[] provided;
+        try {
+            provided = Base64.getDecoder().decode(envelope.path("signature").asText(""));
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        if (!MessageDigest.isEqual(sign(key, "start-command\n" + code + "\n" + payload), provided))
+            return;
+        JsonNode c = json.readTree(payload);
+        if (c == null || !code.equals(c.path("deviceCode").asText())) return;
+        String gun = c.path("gunNo").asText(),
+                id = c.path("commandId").asText(),
+                action = c.path("action").asText();
+        if (!baseGuns.has(gun)
+                || !("START".equals(action) || "QUERY".equals(action))
+                || !c.path("expiresAt").canConvertToLong()) return;
+        ObjectNode echo = json.createObjectNode().put("gunNo", gun);
+        for (String field : Arrays.asList("commandId", "sessionId", "orderNo")) {
+            String value = c.path(field).asText();
+            try {
+                if (!UUID.fromString(value).toString().equals(value)) return;
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+            echo.put(field, value);
+        }
+        ObjectNode record = (ObjectNode) records.get(id);
+        if (record == null && "START".equals(action)) {
+            record =
+                    json.createObjectNode()
+                            .put("expiresAt", c.get("expiresAt").asLong())
+                            .put("readyAt", now + delay);
+            record.set("receipt", echo.put("outcome", "RECEIVED"));
+            store(id, record);
+        }
+        if (record == null) {
+            replies.put(id, echo.put("outcome", "UNKNOWN"));
+            return;
+        }
+        ObjectNode receipt = (ObjectNode) record.get("receipt");
+        if (!gun.equals(receipt.path("gunNo").asText())
+                || !c.get("sessionId").equals(receipt.get("sessionId"))
+                || !c.get("orderNo").equals(receipt.get("orderNo"))) return;
+        replies.put(id, receipt);
+    }
+
+    synchronized void snapshot(ObjectNode body, long now) throws IOException {
+        ObjectNode guns = baseGuns.deepCopy();
+        List<String> ids = iterableIds();
+        for (String id : ids) {
+            ObjectNode record = (ObjectNode) records.get(id),
+                    receipt = (ObjectNode) record.get("receipt");
+            if (!"STARTED".equals(receipt.path("outcome").asText())) continue;
+            String gun = receipt.get("gunNo").asText();
+            if ("FAULT".equals(baseGuns.path(gun).asText())) {
+                ObjectNode ended =
+                        receipt.deepCopy()
+                                .put("outcome", "ENDED")
+                                .put("eventAt", now)
+                                .put("reason", "模拟设备因枪位故障停止供电");
+                ended.remove("meterKwh");
+                saveReceipt(id, record, ended);
+            } else if (baseGuns.has(gun)) guns.put(gun, "CHARGING");
+        }
+        for (String id : ids) {
+            ObjectNode record = (ObjectNode) records.get(id),
+                    receipt = (ObjectNode) record.get("receipt");
+            if (!"RECEIVED".equals(receipt.get("outcome").asText())) continue;
+            boolean expired = now >= record.get("expiresAt").asLong();
+            if (!expired && now < record.get("readyAt").asLong()) continue;
+            String gun = receipt.get("gunNo").asText();
+            ObjectNode next = receipt.deepCopy().put("eventAt", now);
+            if (expired || !"IDLE".equals(guns.path(gun).asText())) {
+                next.put("outcome", "REJECTED")
+                        .put("reason", expired ? "启动指令已过期，设备未供电" : "枪位不可用，设备未供电");
+            } else {
+                next.put("outcome", "STARTED").put("meterKwh", 0);
+                guns.put(gun, "CHARGING");
+            }
+            saveReceipt(id, record, next);
+        }
+        body.set("guns", guns);
+        Iterator<ObjectNode> pending = replies.values().iterator();
+        if (pending.hasNext()) {
+            body.set("startReceipt", pending.next());
+            pending.remove();
+        }
+    }
+
+    private void saveReceipt(String id, ObjectNode record, ObjectNode receipt) throws IOException {
+        ObjectNode updated = record.deepCopy();
+        updated.set("receipt", receipt);
+        store(id, updated);
+        replies.put(id, receipt);
+    }
+
+    private List<String> iterableIds() {
+        List<String> ids = new ArrayList<>();
+        records.fieldNames().forEachRemaining(ids::add);
+        return ids;
+    }
+
+    private void store(String id, ObjectNode value) throws IOException {
+        ObjectNode updated = records.deepCopy();
+        updated.set(id, value);
+        Path temp = Files.createTempFile(file.getParent(), "session-", ".tmp");
+        try {
+            Files.write(
+                    temp,
+                    json.writeValueAsBytes(updated),
+                    StandardOpenOption.WRITE,
+                    StandardOpenOption.SYNC);
+            Files.move(
+                    temp,
+                    file,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+            records.set(id, value);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+}

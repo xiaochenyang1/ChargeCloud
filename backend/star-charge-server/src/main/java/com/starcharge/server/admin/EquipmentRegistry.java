@@ -18,7 +18,7 @@ public class EquipmentRegistry {
     private static final String CONNECTION = "CASE WHEN " + ONLINE + " THEN 'ONLINE' ELSE 'OFFLINE' END AS connection_status";
     private static final String GUN_STATE = "CASE WHEN " + ONLINE + " THEN g.gun_status ELSE 'UNKNOWN' END AS gun_status";
     private static final String DEVICES = "SELECT d.id,station_id,device_code,name,manufacturer,model,last_heartbeat_at," + CONNECTION + " FROM charge_device d ";
-    private static final String GUNS = "SELECT g.id,g.device_id,g.gun_no,g.connector_type,g.max_power_kw,g.qr_token," + GUN_STATE +
+    private static final String GUNS = "SELECT (SELECT o.state FROM charge_order o WHERE o.active_gun_id=g.id) AS active_order_state,g.id,g.device_id,g.gun_no,g.connector_type,g.max_power_kw,g.qr_token," + GUN_STATE +
             " FROM charge_gun g JOIN charge_device d ON d.id=g.device_id ";
     private final JdbcTemplate db;
     private final AdminStationService stations;
@@ -103,7 +103,7 @@ public class EquipmentRegistry {
     }
 
     public ScannedGun scan(String token) {
-        List<ScannedGun> rows = db.query("SELECT s.id AS station_id, s.name AS station_name, s.address, d.device_code, " + CONNECTION + ", " +
+        List<ScannedGun> rows = db.query("SELECT EXISTS(SELECT 1 FROM charge_order o WHERE o.active_gun_id=g.id) AS occupied, s.id AS station_id, s.name AS station_name, s.address, d.device_code, " + CONNECTION + ", " +
                 "g.gun_no, g.connector_type, g.max_power_kw, " + GUN_STATE + " FROM charge_gun g " +
                 "JOIN charge_device d ON d.id=g.device_id JOIN charge_station s ON s.id=d.station_id " +
                 "JOIN operator_tenant t ON t.id=s.tenant_id WHERE g.qr_token=? AND t.enabled=TRUE AND s.published=TRUE " +
@@ -137,9 +137,10 @@ public class EquipmentRegistry {
     }
 
     public static class Gun {
-        public final String id, deviceId, gunNo, connectorType, gunStatus, qrToken;
+        public final String id, deviceId, gunNo, connectorType, gunStatus, qrToken, activeOrderState;
         public final BigDecimal maxPowerKw;
         Gun(ResultSet rs) throws SQLException {
+            activeOrderState=rs.getString("active_order_state");
             id = rs.getString("id"); deviceId = rs.getString("device_id"); gunNo = rs.getString("gun_no");
             connectorType = rs.getString("connector_type"); maxPowerKw = rs.getBigDecimal("max_power_kw");
             gunStatus = rs.getString("gun_status"); qrToken = rs.getString("qr_token");
@@ -149,9 +150,11 @@ public class EquipmentRegistry {
     public static class ScannedGun {
         public final String stationName, address, deviceCode, connectionStatus, gunNo, connectorType, gunStatus;
         public final BigDecimal maxPowerKw;
+        public final boolean occupied;
         private final long stationId;
         public StationPricing.CurrentPrice currentPrice;
         ScannedGun(ResultSet rs) throws SQLException {
+            occupied=rs.getBoolean("occupied");
             stationId = rs.getLong("station_id");
             stationName = rs.getString("station_name"); address = rs.getString("address"); deviceCode = rs.getString("device_code");
             connectionStatus = rs.getString("connection_status"); gunNo = rs.getString("gun_no");

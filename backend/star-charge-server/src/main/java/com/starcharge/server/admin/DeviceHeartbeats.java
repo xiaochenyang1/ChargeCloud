@@ -32,6 +32,7 @@ public class DeviceHeartbeats {
     private final Validator validator;
     private final Clock clock;
     private final int timeout;
+    private final StartCommands commands;
     private final SecureRandom random = new SecureRandom();
 
     DeviceHeartbeats(
@@ -40,6 +41,7 @@ public class DeviceHeartbeats {
             OperatorService operators,
             ObjectMapper json,
             Validator validator,
+            StartCommands commands,
             Clock clock,
             @Value("${DEVICE_HEARTBEAT_TIMEOUT_SECONDS:45}") int timeout) {
         this.db = db;
@@ -47,6 +49,7 @@ public class DeviceHeartbeats {
         this.operators = operators;
         this.json = json;
         this.validator = validator;
+        this.commands = commands;
         this.clock = clock;
         this.timeout = timeout;
         if (timeout < 1 || timeout > 3600)
@@ -68,6 +71,7 @@ public class DeviceHeartbeats {
                         deviceId);
         if (updated == 0) throw AdminProblem.notFound();
         db.update("UPDATE charge_gun SET gun_status='UNKNOWN' WHERE device_id=?", deviceId);
+        commands.verifyDevice(deviceId, "设备密钥已轮换");
         operators.audit(
                 actor,
                 station.tenantId,
@@ -79,7 +83,8 @@ public class DeviceHeartbeats {
     }
 
     @Transactional
-    public boolean accept(String code, String signature, String report) {
+    public DeviceHeartbeatController.HeartbeatReceipt accept(
+            String code, String signature, String report) {
         byte[] supplied;
         if (signature == null || signature.length() != 44) throw unauthorized();
         try {
@@ -89,10 +94,16 @@ public class DeviceHeartbeats {
         }
         List<Device> devices =
                 db.query(
-                        "SELECT d.id,d.heartbeat_key,d.last_report_ms FROM charge_device d JOIN"
-                            + " operator_tenant t ON t.id=d.tenant_id WHERE d.device_code=? AND"
-                            + " t.enabled=TRUE FOR UPDATE",
-                        (rs, n) -> new Device(rs.getLong(1), rs.getBytes(2), rs.getLong(3)),
+                        "SELECT d.id,d.heartbeat_key,d.last_report_ms,(d.connection_status='ONLINE'"
+                            + " AND d.heartbeat_until>CURRENT_TIMESTAMP(3)) FROM charge_device d"
+                            + " JOIN operator_tenant t ON t.id=d.tenant_id WHERE d.device_code=?"
+                            + " AND t.enabled=TRUE FOR UPDATE",
+                        (rs, n) ->
+                                new Device(
+                                        rs.getLong(1),
+                                        rs.getBytes(2),
+                                        rs.getLong(3),
+                                        rs.getBoolean(4)),
                         code);
         if (devices.isEmpty()) throw unauthorized();
         Device device = devices.get(0);
@@ -107,7 +118,8 @@ public class DeviceHeartbeats {
         if (event == null
                 || !validator.validate(event).isEmpty()
                 || (!event.online && !event.guns.isEmpty())) throw invalid("请检查时间、在线标记和枪位状态");
-        if (event.reportedAt <= device.lastReport) return false;
+        if (event.reportedAt <= device.lastReport)
+            return new DeviceHeartbeatController.HeartbeatReceipt(false, null);
         long now = clock.millis();
         if (event.reportedAt <= now - timeout * 1000L || event.reportedAt > now + 5000)
             throw invalid("设备心跳已过期或设备时钟超前");
@@ -133,17 +145,29 @@ public class DeviceHeartbeats {
                 event.reportedAt,
                 timeout,
                 device.id);
-        return true;
+        if (!device.wasOnline || !event.online) commands.verifyDevice(device.id, "设备连接中断");
+        commands.checkDeadline(device.id, now);
+        commands.checkGunStates(device.id);
+        if (event.startReceipt != null) commands.apply(device.id, event, now);
+        return new DeviceHeartbeatController.HeartbeatReceipt(
+                true, event.online ? commands.next(device.id, code, device.key, now) : null);
     }
 
     @Scheduled(fixedDelay = 5000)
     public void expire() {
-        db.update(
-                "UPDATE charge_device SET connection_status='OFFLINE' WHERE"
-                    + " connection_status='ONLINE' AND heartbeat_until<=CURRENT_TIMESTAMP(3)");
+        long now = clock.millis();
+        List<Long> devices =
+                db.queryForList(
+                        "SELECT id FROM charge_device WHERE connection_status='ONLINE' AND"
+                            + " heartbeat_until<=CURRENT_TIMESTAMP(3) UNION SELECT o.device_id FROM"
+                            + " charge_order o JOIN charge_start_command c ON c.order_no=o.order_no"
+                            + " WHERE o.state='PENDING_START' AND c.expires_ms<=?",
+                        Long.class,
+                        now);
+        for (long device : devices) commands.expire(device, now);
     }
 
-    private static byte[] sign(byte[] key, String code, String report) {
+    static byte[] sign(byte[] key, String code, String report) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(key, "HmacSHA256"));
@@ -164,8 +188,10 @@ public class DeviceHeartbeats {
     private static class Device {
         final long id, lastReport;
         final byte[] key;
+        final boolean wasOnline;
 
-        Device(long id, byte[] key, long lastReport) {
+        Device(long id, byte[] key, long lastReport, boolean wasOnline) {
+            this.wasOnline = wasOnline;
             this.id = id;
             this.key = key;
             this.lastReport = lastReport;

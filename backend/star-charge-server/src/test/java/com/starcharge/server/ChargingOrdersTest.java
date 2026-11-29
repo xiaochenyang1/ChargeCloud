@@ -1,0 +1,287 @@
+package com.starcharge.server;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.starcharge.server.admin.DeviceHeartbeats;
+import com.starcharge.server.security.OwnerTokens;
+
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.web.servlet.*;
+
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+@SpringBootTest(
+        properties = {
+            "spring.datasource.url=jdbc:h2:mem:startorders;MODE=MySQL;DB_CLOSE_DELAY=-1",
+            "spring.datasource.username=sa",
+            "spring.datasource.password="
+        })
+@AutoConfigureMockMvc
+@Sql({"classpath:fixtures/demo.sql", "classpath:fixtures/demo_equipment.sql"})
+class ChargingOrdersTest {
+    private static final String ORDERS = "/api/v1/owners/orders", CODE = "DEMO_A-PILE-01";
+    @Autowired MockMvc http;
+    @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate db;
+    @Autowired OwnerTokens tokens;
+    @Autowired DeviceHeartbeats heartbeats;
+    byte[] key = new byte[32];
+    String owner, other, gun;
+    long site, reported;
+
+    @BeforeEach
+    void fixtures() throws Exception {
+        for (String table :
+                Arrays.asList(
+                        "charge_start_receipt",
+                        "charge_start_command",
+                        "charge_order_price_period",
+                        "charge_order",
+                        "charge_price_rule",
+                        "charge_owner")) db.update("DELETE FROM " + table);
+        site =
+                db.queryForObject(
+                        "SELECT station_id FROM charge_device WHERE device_code=?",
+                        Long.class,
+                        CODE);
+        db.update(
+                "UPDATE charge_station SET published=TRUE,operating_status='OPEN' WHERE id=?",
+                site);
+        gun =
+                db.queryForObject(
+                        "SELECT qr_token FROM charge_gun g JOIN charge_device d ON d.id=g.device_id"
+                                + " WHERE d.device_code=?",
+                        String.class,
+                        CODE);
+        owner = account("13910000001");
+        other = account("13910000002");
+        db.update(
+                "UPDATE charge_device SET heartbeat_key=?,last_report_ms=NULL WHERE device_code=?",
+                key,
+                CODE);
+        heartbeat("IDLE", null);
+        publish(1, 0.75);
+    }
+
+    private String account(String phone) {
+        db.update("INSERT INTO charge_owner(phone,password_hash) VALUES(?,'fixture')", phone);
+        return "Bearer "
+                + tokens.issue(
+                        db.queryForObject(
+                                "SELECT id FROM charge_owner WHERE phone=?", Long.class, phone));
+    }
+
+    private void publish(int version, double rate) {
+        db.update(
+                "INSERT INTO charge_price_rule(station_id,name,version_no,effective_at)"
+                        + " VALUES(?,'测试',?,?)",
+                site,
+                version,
+                "2020-01-0" + version + " 00:00:00");
+        long rule =
+                db.queryForObject(
+                        "SELECT id FROM charge_price_rule WHERE station_id=? AND version_no=?",
+                        Long.class,
+                        site,
+                        version);
+        db.update(
+                "INSERT INTO charge_price_period"
+                    + " VALUES(?,'DAILY','00:00','FLAT',?,0.2),(?,'2020-01-01','00:00','VALLEY',0.1,0)",
+                rule,
+                rate,
+                rule);
+    }
+
+    private ObjectNode request() {
+        return json.createObjectNode()
+                .put("requestId", UUID.randomUUID().toString())
+                .put("gunToken", gun)
+                .put("versionNo", 1)
+                .put("band", "FLAT")
+                .put("electricityRate", 0.75)
+                .put("serviceRate", 0.2);
+    }
+
+    private JsonNode submit(String token, ObjectNode body, int status) throws Exception {
+        return data(
+                http.perform(
+                                post(ORDERS)
+                                        .header("Authorization", token)
+                                        .contentType("application/json")
+                                        .content(body.toString()))
+                        .andExpect(status().is(status)));
+    }
+
+    private JsonNode detail(String order) throws Exception {
+        return data(
+                http.perform(get(ORDERS + "/" + order).header("Authorization", owner))
+                        .andExpect(status().isOk()));
+    }
+
+    private JsonNode data(ResultActions result) throws Exception {
+        return json.readTree(result.andReturn().getResponse().getContentAsByteArray()).get("data");
+    }
+
+    private String sign(String text) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key, "HmacSHA256"));
+        return Base64.getEncoder()
+                .encodeToString(mac.doFinal(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private JsonNode heartbeat(String gunState, ObjectNode receipt) throws Exception {
+        reported = Math.max(reported + 1, System.currentTimeMillis());
+        ObjectNode report =
+                json.createObjectNode().put("reportedAt", reported).put("online", gunState != null);
+        ObjectNode guns = report.putObject("guns");
+        if (gunState != null) guns.put("01", gunState);
+        if (receipt != null) report.set("startReceipt", receipt);
+        String body = report.toString();
+        JsonNode response =
+                data(
+                        http.perform(
+                                        post("/api/v1/device-events/" + CODE + "/heartbeat")
+                                                .header(
+                                                        "X-Device-Signature",
+                                                        sign(CODE + "\n" + body))
+                                                .contentType("application/json")
+                                                .content(body))
+                                .andExpect(status().isOk()));
+        JsonNode command = response.path("command");
+        if (command.isNull()) return command;
+        String payload = command.path("payload").asText();
+        assertEquals(
+                sign("start-command\n" + CODE + "\n" + payload), command.get("signature").asText());
+        return json.readTree(payload);
+    }
+
+    private ObjectNode receipt(JsonNode command, String outcome) {
+        ObjectNode r =
+                json.createObjectNode()
+                        .put("outcome", outcome)
+                        .put("eventAt", System.currentTimeMillis());
+        for (String field : Arrays.asList("gunNo", "orderNo", "sessionId", "commandId"))
+            r.set(field, command.get(field));
+        return r;
+    }
+
+    @Test
+    void atomicReservationFreezesPriceAndScopesRetriesAndReads() throws Exception {
+        ObjectNode body = request();
+        String number = submit(owner, body, 200).get("orderNo").asText();
+        publish(2, 1.35);
+        assertEquals(number, submit(owner, body, 200).get("orderNo").asText());
+        submit(owner, body.deepCopy().put("gunToken", UUID.randomUUID().toString()), 409);
+        submit(other, request(), 409);
+        http.perform(get(ORDERS + "/" + number).header("Authorization", other))
+                .andExpect(status().isNotFound());
+        http.perform(get(ORDERS).header("Authorization", other))
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        http.perform(get(ORDERS)).andExpect(status().isUnauthorized());
+        assertEquals(
+                2,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM charge_order_price_period WHERE order_no=?",
+                        Integer.class,
+                        number));
+        assertEquals(
+                0.75,
+                db.queryForObject(
+                        "SELECT electricity_rate FROM charge_order_price_period WHERE order_no=?"
+                                + " AND day_key='DAILY'",
+                        Double.class,
+                        number));
+        assertEquals(
+                1, db.queryForObject("SELECT COUNT(*) FROM charge_start_command", Integer.class));
+    }
+
+    @Test
+    void checksFreshQuoteGunLeaseAndStationBeforeCreatingAnything() throws Exception {
+        submit(owner, request().put("electricityRate", 0.5), 409);
+        heartbeat("FAULT", null);
+        submit(owner, request(), 409);
+        heartbeat("IDLE", null);
+        db.update(
+                "UPDATE charge_device SET heartbeat_until=CURRENT_TIMESTAMP WHERE device_code=?",
+                CODE);
+        submit(owner, request(), 409);
+        heartbeat("IDLE", null);
+        db.update("UPDATE charge_station SET published=FALSE WHERE id=?", site);
+        submit(owner, request(), 404);
+        db.update("UPDATE charge_station SET published=TRUE WHERE id=?", site);
+        db.update("DELETE FROM charge_price_rule");
+        submit(owner, request(), 409);
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM charge_order", Integer.class));
+    }
+
+    @Test
+    void conflictingStartEvidenceQueriesTheSessionAndRetainsTheOriginalReading() throws Exception {
+        String number = submit(owner, request(), 200).get("orderNo").asText();
+        JsonNode command = heartbeat("IDLE", null);
+        ObjectNode started = receipt(command, "STARTED").put("meterKwh", 89);
+        assertEquals("QUERY", heartbeat("IDLE", started).get("action").asText());
+        assertEquals("VERIFYING", detail(number).get("state").asText());
+        submit(other, request(), 409);
+        heartbeat("CHARGING", started);
+        heartbeat("CHARGING", started.deepCopy().put("meterKwh", 900));
+        assertEquals("VERIFYING", detail(number).get("state").asText());
+        assertEquals(89, detail(number).get("startMeterKwh").asInt());
+        heartbeat("CHARGING", started);
+        assertEquals("CHARGING", detail(number).get("state").asText());
+    }
+
+    @Test
+    void lostReceiptRetainsGunUntilMatchedSessionEvidenceAndNeverTouchesNextOrder()
+            throws Exception {
+        String number = submit(owner, request(), 200).get("orderNo").asText();
+        JsonNode command = heartbeat("IDLE", null);
+        assertEquals("START", command.get("action").asText());
+        assertEquals(command, heartbeat("IDLE", null));
+        assertEquals(
+                "QUERY", heartbeat("IDLE", receipt(command, "RECEIVED")).get("action").asText());
+        assertTrue(detail(number).get("acknowledged").asBoolean());
+        assertEquals("PENDING_START", detail(number).get("state").asText());
+        db.update("UPDATE charge_start_command SET expires_ms=0");
+        heartbeats.expire();
+        assertEquals("VERIFYING", detail(number).get("state").asText());
+        ObjectNode started = receipt(command, "STARTED").put("meterKwh", 12.345);
+        heartbeat("IDLE", started);
+        heartbeat("CHARGING", started.deepCopy().put("sessionId", UUID.randomUUID().toString()));
+        heartbeat("IDLE", receipt(command, "UNKNOWN"));
+        submit(other, request(), 409);
+        assertEquals("VERIFYING", detail(number).get("state").asText());
+        heartbeat("CHARGING", started);
+        assertEquals(12.345, detail(number).get("startMeterKwh").asDouble());
+        heartbeat(null, null);
+        assertEquals("VERIFYING", detail(number).get("state").asText());
+        heartbeat("CHARGING", started);
+        assertEquals("CHARGING", detail(number).get("state").asText());
+        heartbeat("CHARGING", receipt(command, "REJECTED"));
+        assertEquals("CHARGING", detail(number).get("state").asText());
+        ObjectNode ended = receipt(command, "ENDED").put("meterKwh", 15);
+        heartbeat("IDLE", ended);
+        assertEquals("AWAITING_REVIEW", detail(number).get("state").asText());
+        String next = submit(owner, request(), 200).get("orderNo").asText();
+        heartbeat("IDLE", ended);
+        heartbeat("IDLE", receipt(command, "REJECTED"));
+        assertEquals("PENDING_START", detail(next).get("state").asText());
+        submit(other, request(), 409);
+        JsonNode newCommand = heartbeat("IDLE", null);
+        heartbeat("IDLE", receipt(newCommand, "REJECTED").put("reason", "设备已拒绝"));
+        assertEquals("CANCELLED", detail(next).get("state").asText());
+        submit(other, request(), 200);
+    }
+}

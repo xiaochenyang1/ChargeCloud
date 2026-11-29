@@ -15,8 +15,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
+import javax.validation.Valid;
 import javax.validation.constraints.*;
 
 @Validated
@@ -53,7 +55,8 @@ public class DeviceHeartbeatController {
             summary = "接收设备心跳和枪位状态",
             description =
                     "X-Device-Signature 为 Base64(HMAC-SHA256(设备密钥, 设备编号 + 换行 + 原始 JSON"
-                        + " 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回 applied=false。",
+                        + " 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回"
+                        + " applied=false。startReceipt 可附带本次会话证据，响应 command 用于下发签名指令。",
             requestBody =
                     @io.swagger.v3.oas.annotations.parameters.RequestBody(
                             content = @Content(schema = @Schema(implementation = Heartbeat.class))))
@@ -63,8 +66,7 @@ public class DeviceHeartbeatController {
             @Parameter(hidden = true) @RequestHeader(value = "X-Device-Signature", required = false)
                     String signature,
             @RequestBody @Size(max = 32768) String report) {
-        return ApiResponse.success(
-                new HeartbeatReceipt(service.accept(deviceCode, signature, report)));
+        return ApiResponse.success(service.accept(deviceCode, signature, report));
     }
 
     public enum GunState {
@@ -77,6 +79,7 @@ public class DeviceHeartbeatController {
     public static class Heartbeat {
         @NotNull public Long reportedAt;
         @NotNull public Boolean online;
+        @Valid public StartReceipt startReceipt;
 
         @NotNull
         @Size(max = 128)
@@ -91,11 +94,57 @@ public class DeviceHeartbeatController {
         }
     }
 
+    public enum Outcome {
+        RECEIVED,
+        STARTED,
+        REJECTED,
+        ENDED,
+        UNKNOWN
+    }
+
+    public static class StartReceipt {
+        @NotNull public java.util.UUID commandId, orderNo, sessionId;
+
+        @NotBlank
+        @Pattern(regexp = "[A-Z0-9_-]{1,32}")
+        public String gunNo;
+
+        @Schema(
+                description =
+                        "RECEIVED 表示已收到，STARTED 表示同会话正在供电，REJECTED 证明该指令已终止且从未供电，ENDED"
+                            + " 表示同会话已结束，UNKNOWN 表示待核实。")
+        @NotNull
+        public Outcome outcome;
+
+        @Schema(description = "供电、明确拒绝或结束的设备事件时间，Unix 毫秒。重放时使用原值。")
+        @Positive
+        public Long eventAt;
+
+        @Schema(description = "事件发生时的累计电表读数（kWh），确认开始供电时必填。")
+        @DecimalMin("0")
+        @Digits(integer = 13, fraction = 3)
+        public BigDecimal meterKwh;
+
+        @Size(max = 160)
+        public String reason;
+    }
+
+    public static class SignedCommand {
+        public final String payload, signature;
+
+        SignedCommand(String payload, String signature) {
+            this.payload = payload;
+            this.signature = signature;
+        }
+    }
+
     public static class HeartbeatReceipt {
         public final boolean applied;
+        public final SignedCommand command;
 
-        HeartbeatReceipt(boolean applied) {
+        HeartbeatReceipt(boolean applied, SignedCommand command) {
             this.applied = applied;
+            this.command = command;
         }
     }
 }

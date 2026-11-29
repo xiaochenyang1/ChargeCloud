@@ -17,11 +17,13 @@ export interface GunDetails {
   gunStatus: string;
 }
 export interface Gun extends GunDetails {
+  activeOrderState: string | null;
   id: string;
   deviceId: string;
   qrToken: string;
 }
 export interface ScannedGun extends GunDetails {
+  occupied: boolean;
   currentPrice: CurrentPrice | null;
   stationName: string;
   address: string;

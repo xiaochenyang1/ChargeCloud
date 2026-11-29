@@ -199,7 +199,7 @@ public class StationPricing {
         return currentPrice(stationId);
     }
 
-    CurrentPrice currentPrice(long stationId) {
+    public CurrentPrice currentPrice(long stationId) {
         LocalDateTime at = now();
         Long active = activeRule(stationId, at);
         if (active == null) return null;

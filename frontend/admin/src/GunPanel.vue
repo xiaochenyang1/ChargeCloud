@@ -133,6 +133,9 @@ onMounted(() => load());
         {{ gunType(g.connectorType) }} · {{ g.maxPowerKw }} kW ·
         {{ gunLabel(g.gunStatus) }}
       </p>
+      <p v-if="g.activeOrderState === 'VERIFYING'" class="error">
+        订单待核实，枪位已保留。请核对设备的充电会话。
+      </p>
     </div>
     <div class="actions">
       <button @click="open(g)">编辑充电枪</button

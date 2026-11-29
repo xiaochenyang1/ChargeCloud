@@ -931,6 +931,140 @@
         }
       }
     },
+    "/api/v1/owners/orders" : {
+      "get" : {
+        "tags" : [ "车主充电订单" ],
+        "summary" : "查询我的充电订单",
+        "operationId" : "listOwnerOrders",
+        "parameters" : [ {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOrderPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "车主充电订单" ],
+        "summary" : "扫码建单并请求启动充电",
+        "description" : "传入扫码页展示的费率和本次请求的 UUID。同一车主重试同一请求返回原单。",
+        "operationId" : "startCharging",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StartCharging"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOrderView"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/owners/login/password" : {
       "post" : {
         "tags" : [ "车主账户" ],
@@ -1113,7 +1247,7 @@
       "post" : {
         "tags" : [ "设备心跳" ],
         "summary" : "接收设备心跳和枪位状态",
-        "description" : "X-Device-Signature 为 Base64(HMAC-SHA256(设备密钥, 设备编号 + 换行 + 原始 JSON 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回 applied=false。",
+        "description" : "X-Device-Signature 为 Base64(HMAC-SHA256(设备密钥, 设备编号 + 换行 + 原始 JSON 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回 applied=false。startReceipt 可附带本次会话证据，响应 command 用于下发签名指令。",
         "operationId" : "acceptHeartbeat",
         "parameters" : [ {
           "name" : "deviceCode",
@@ -2349,6 +2483,66 @@
         }
       }
     },
+    "/api/v1/owners/orders/{orderNo}" : {
+      "get" : {
+        "tags" : [ "车主充电订单" ],
+        "summary" : "查看充电订单和启动结果",
+        "operationId" : "getOwnerOrder",
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOrderView"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/owners/me" : {
       "get" : {
         "tags" : [ "车主账户" ],
@@ -2766,6 +2960,9 @@
           "qrToken" : {
             "type" : "string"
           },
+          "activeOrderState" : {
+            "type" : "string"
+          },
           "maxPowerKw" : {
             "type" : "number"
           }
@@ -2953,6 +3150,107 @@
           }
         }
       },
+      "StartCharging" : {
+        "required" : [ "band", "electricityRate", "gunToken", "requestId", "serviceRate", "versionNo" ],
+        "type" : "object",
+        "properties" : {
+          "gunToken" : {
+            "maxLength" : 36,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "requestId" : {
+            "pattern" : "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+            "type" : "string"
+          },
+          "versionNo" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "band" : {
+            "pattern" : "PEAK|FLAT|VALLEY",
+            "type" : "string"
+          },
+          "electricityRate" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "serviceRate" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          }
+        }
+      },
+      "ApiResponseOrderView" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OrderView"
+          }
+        }
+      },
+      "OrderView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "deviceCode" : {
+            "type" : "string"
+          },
+          "gunNo" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "band" : {
+            "type" : "string"
+          },
+          "versionNo" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "createdAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "startedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "startMeterKwh" : {
+            "type" : "number"
+          },
+          "electricityRate" : {
+            "type" : "number"
+          },
+          "serviceRate" : {
+            "type" : "number"
+          },
+          "acknowledged" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "PasswordLogin" : {
         "required" : [ "password", "phone" ],
         "type" : "object",
@@ -3009,12 +3307,58 @@
           "online" : {
             "type" : "boolean"
           },
+          "startReceipt" : {
+            "$ref" : "#/components/schemas/StartReceipt"
+          },
           "guns" : {
             "type" : "object",
             "additionalProperties" : {
               "type" : "string",
               "enum" : [ "IDLE", "CHARGING", "FAULT", "UNKNOWN" ]
             }
+          }
+        }
+      },
+      "StartReceipt" : {
+        "required" : [ "commandId", "gunNo", "orderNo", "outcome", "sessionId" ],
+        "type" : "object",
+        "properties" : {
+          "commandId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNo" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "sessionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "gunNo" : {
+            "pattern" : "[A-Z0-9_-]{1,32}",
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string",
+            "description" : "RECEIVED 表示已收到，STARTED 表示同会话正在供电，REJECTED 证明该指令已终止且从未供电，ENDED 表示同会话已结束，UNKNOWN 表示待核实。",
+            "enum" : [ "RECEIVED", "STARTED", "REJECTED", "ENDED", "UNKNOWN" ]
+          },
+          "eventAt" : {
+            "type" : "integer",
+            "description" : "供电、明确拒绝或结束的设备事件时间，Unix 毫秒。重放时使用原值。",
+            "format" : "int64"
+          },
+          "meterKwh" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "description" : "事件发生时的累计电表读数（kWh），确认开始供电时必填。"
+          },
+          "reason" : {
+            "maxLength" : 160,
+            "minLength" : 0,
+            "type" : "string"
           }
         }
       },
@@ -3037,6 +3381,20 @@
         "properties" : {
           "applied" : {
             "type" : "boolean"
+          },
+          "command" : {
+            "$ref" : "#/components/schemas/SignedCommand"
+          }
+        }
+      },
+      "SignedCommand" : {
+        "type" : "object",
+        "properties" : {
+          "payload" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
           }
         }
       },
@@ -3432,8 +3790,39 @@
           "maxPowerKw" : {
             "type" : "number"
           },
+          "occupied" : {
+            "type" : "boolean"
+          },
           "currentPrice" : {
             "$ref" : "#/components/schemas/CurrentPrice"
+          }
+        }
+      },
+      "ApiResponseOrderPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OrderPage"
+          }
+        }
+      },
+      "OrderPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderView"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string"
           }
         }
       },

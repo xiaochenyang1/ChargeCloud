@@ -1,0 +1,77 @@
+package com.starcharge.server.owner;
+
+import com.starcharge.server.common.ApiResponse;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+
+import javax.validation.Valid;
+import javax.validation.constraints.*;
+
+@RestController
+@Validated
+@Tag(name = "车主充电订单")
+@SecurityRequirement(name = "ownerBearer")
+@RequestMapping(value = "/api/v1/owners/orders", produces = "application/json")
+public class OwnerOrderController {
+    private final ChargingOrders orders;
+
+    OwnerOrderController(ChargingOrders orders) {
+        this.orders = orders;
+    }
+
+    @PostMapping
+    @Operation(summary = "扫码建单并请求启动充电", description = "传入扫码页展示的费率和本次请求的 UUID。同一车主重试同一请求返回原单。")
+    public ApiResponse<ChargingOrders.OrderView> startCharging(
+            @Parameter(hidden = true) Authentication actor,
+            @RequestBody @Valid StartCharging body) {
+        return ApiResponse.success(orders.start((Long) actor.getPrincipal(), body));
+    }
+
+    @GetMapping
+    @Operation(summary = "查询我的充电订单")
+    public ApiResponse<ChargingOrders.OrderPage> listOwnerOrders(
+            @Parameter(hidden = true) Authentication actor,
+            @RequestParam(required = false) @Min(1) Long beforeId,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ApiResponse.success(orders.list((Long) actor.getPrincipal(), beforeId, size));
+    }
+
+    @GetMapping("/{orderNo}")
+    @Operation(summary = "查看充电订单和启动结果")
+    public ApiResponse<ChargingOrders.OrderView> getOwnerOrder(
+            @Parameter(hidden = true) Authentication actor, @PathVariable String orderNo) {
+        return ApiResponse.success(orders.detail((Long) actor.getPrincipal(), orderNo));
+    }
+
+    public static class StartCharging {
+        @NotBlank
+        @Size(max = 36)
+        public String gunToken;
+
+        @NotNull
+        @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+        public String requestId;
+
+        @NotNull
+        @Min(1)
+        public Integer versionNo;
+
+        @NotNull
+        @Pattern(regexp = "PEAK|FLAT|VALLEY")
+        public String band;
+
+        @NotNull
+        @DecimalMin("0")
+        @Digits(integer = 4, fraction = 4)
+        public BigDecimal electricityRate, serviceRate;
+    }
+}

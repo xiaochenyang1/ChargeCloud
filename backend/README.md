@@ -4,8 +4,8 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查枪及查价、业务迁移和 OpenAPI。 |
-| `star-charge-device` | 8081 | MQTT 心跳订阅、转发和设备模拟器。启停指令及充电会话随订单开发。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、业务迁移和 OpenAPI。 |
+| `star-charge-device` | 8081 | MQTT 心跳转发、签名启动与查询指令下发，以及带持久化会话的设备模拟器。 |
 
 ## 构建和启动
 
@@ -102,6 +102,14 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 已登记的设备由运营商管理员签发 32 字节随机密钥。MQTT 消息包含 `report` 字符串和 `signature` 字符串。设备对 UTF-8 的「设备编号、一个换行符、原始 report 字符串」用原始密钥做 HMAC-SHA256，并将签名编码为标准 Base64。网关以 `X-Device-Signature` 转发签名，以原始 report 为 JSON 请求体。`reportedAt` 使用 Unix 毫秒，`online` 为布尔，`guns` 为枪号到状态的映射，下线时传空对象。收取完整快照后，缺席的枪位标为 `UNKNOWN`。重复和乱序报告保持原状态。设备服务暂停期间积压的过期消息不能刷新在线时间。[设备模拟器操作步骤](../README.md#在本机联调设备模拟器与心跳)
 
+## 车主订单与设备启动协议
+
+车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)
+
+业务服务从已提交的指令中选择一条放入心跳响应的 `data.command`，网关以 QoS 1、非保留消息发布到 `starcharge/devices/<设备编号>/commands`。下行正文包括 `payload` 和 `signature`，签名为对 `start-command`、设备编号、原始 payload 以换行符连接后的 UTF-8 字节计算 HMAC-SHA256，再以标准 Base64 编码。payload 包含 `action`、`deviceCode`、`gunNo`、`commandId`、`orderNo`、`sessionId` 和 `expiresAt`（Unix 毫秒）。设备应在执行前验证签名、目标、截止时间，持久保存同一指令的结果。`START` 可重发，`QUERY` 只查询既有会话。
+
+在签名心跳中附上 `startReceipt`，带相同的 `commandId`、`orderNo`、`sessionId`、`gunNo` 和 `outcome`。`RECEIVED` 确认收到。`STARTED` 需要该枪在本次快照中正在供电，并附原始 `eventAt` 和非负 `meterKwh`。`REJECTED` 证明设备已终止这条指令且从未开始供电。`ENDED` 附本会话结束时间、原因及可取得的表读数。`REJECTED` 和 `ENDED` 的 `eventAt` 均取设备事件发生时刻。时钟使用 Unix 毫秒，重发保留事件原值。`UNKNOWN` 表示尚无确证，系统保留枪位，继续核对。[本机联调步骤](../README.md#在本机验证扫码启动充电)
+
 ## 接口验收
 
 ```sh
@@ -127,7 +135,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V8 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V9 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 
