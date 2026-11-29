@@ -8,6 +8,7 @@ import {
   ElSelect,
 } from "element-plus";
 import { reactive, ref } from "vue";
+import StationRegionSelect from "./StationRegionSelect.vue";
 import {
   api,
   errorText,
@@ -34,8 +35,12 @@ const form = reactive({
 });
 const busy = ref(false),
   error = ref("");
+const regionRequired = ref(false);
 async function save() {
+  if (busy.value) return;
   error.value = "";
+  regionRequired.value = true;
+  if (!form.city) return;
   if (!source && !tenant.value) {
     error.value = "请选择所属运营商。";
     return;
@@ -90,13 +95,18 @@ async function save() {
           v-model.trim="form.stationCode"
         />
       </el-form-item>
-      <el-form-item label-position="top" label="站点名称">
-        <el-input required maxlength="128" v-model.trim="form.name" />
-      </el-form-item>
-      <el-form-item label-position="top" label="所在城市">
-        <el-input required maxlength="64" v-model.trim="form.city" />
-      </el-form-item>
     </div>
+    <el-form-item label-position="top" label="站点名称">
+      <el-input required maxlength="128" v-model.trim="form.name" />
+    </el-form-item>
+    <el-form-item
+      label-position="top"
+      label="所在城市"
+      required
+      :error="regionRequired && !form.city ? '请选择完整的省、市和区县。' : ''"
+    >
+      <StationRegionSelect v-model="form.city" />
+    </el-form-item>
     <el-form-item label-position="top" label="详细地址">
       <el-input required maxlength="255" v-model.trim="form.address" />
     </el-form-item>

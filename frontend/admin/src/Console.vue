@@ -8,7 +8,7 @@ import {
   ElSegmented,
   ElTag,
 } from "element-plus";
-import { onMounted, ref } from "vue";
+import { defineAsyncComponent, onMounted, ref } from "vue";
 import {
   api,
   errorText,
@@ -17,9 +17,9 @@ import {
   type AdminStation,
   type Operator,
 } from "../../shared/api";
-import StationForm from "./StationForm.vue";
 import StationManagers from "./StationManagers.vue";
 import Onboarding from "./Onboarding.vue";
+const StationForm = defineAsyncComponent(() => import("./StationForm.vue"));
 const error = ref(""),
   busy = ref(false);
 const tab = ref("stations");

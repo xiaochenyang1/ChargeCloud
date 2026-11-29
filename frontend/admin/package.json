@@ -4,9 +4,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
     "build": "vue-tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@vant/area-data": "2.2.0",
     "element-plus": "^2.11.8",
     "pinia": "3.0.4",
     "qrcode": "^1.5.4"
