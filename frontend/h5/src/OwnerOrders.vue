@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import LiveMeter from "./LiveMeter.vue";
-import { ref, watch } from "vue";
+import { ref, watch, onBeforeUnmount } from "vue";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import { bandLabels } from "../../shared/pricing";
@@ -14,6 +14,46 @@ const order = ref<Order | null>(null),
   rows = ref<Order[]>([]),
   cursor = ref<string | null>(null);
 const more = ref(false);
+const confirming = ref(false),
+  stopping = ref(false),
+  stopError = ref("");
+let stopRequest: AbortController | undefined,
+  detailVersion = 0;
+function resetStop() {
+  stopRequest?.abort();
+  confirming.value = false;
+  stopping.value = false;
+  stopError.value = "";
+}
+watch(() => props.orderNo, resetStop);
+onBeforeUnmount(resetStop);
+async function submitStop() {
+  const number = props.orderNo;
+  if (!number || stopping.value) return;
+  stopRequest = new AbortController();
+  const signal = stopRequest.signal;
+  stopping.value = true;
+  stopError.value = "";
+  try {
+    const { data } = await api.post<ResponseBody<Order>>(
+      `/owners/orders/${encodeURIComponent(number)}/stop`,
+      null,
+      { headers: ownerHeaders(), signal },
+    );
+    if (signal.aborted) return;
+    if (order.value?.endedAt == null && !order.value?.stopAcknowledged) {
+      detailVersion++;
+      order.value = data.data;
+    }
+    confirming.value = false;
+  } catch (e) {
+    if (signal.aborted) return;
+    if (axios.isAxiosError(e) && e.response?.status === 401) sessionExpired();
+    else stopError.value = errorText(e);
+  } finally {
+    if (!signal.aborted) stopping.value = false;
+  }
+}
 watch(
   [() => props.orderNo, retry, more],
   ([number], _, cleanup) => {
@@ -36,12 +76,15 @@ watch(
       const config = { headers: ownerHeaders(), signal: controller.signal };
       try {
         if (number) {
-          order.value = (
+          const version = detailVersion;
+          const latest = (
             await api.get<ResponseBody<Order>>(
               `/owners/orders/${encodeURIComponent(number)}`,
               config,
             )
           ).data.data;
+          if (!controller.signal.aborted && detailVersion === version)
+            order.value = latest;
         } else {
           const page = (
             await api.get<
@@ -68,7 +111,9 @@ watch(
         signedIn.value &&
         !controller.signal.aborted &&
         order.value &&
-        ["PENDING_START", "VERIFYING", "CHARGING"].includes(order.value.state)
+        ["PENDING_START", "VERIFYING", "CHARGING", "STOPPING"].includes(
+          order.value.state,
+        )
       )
         timer = window.setTimeout(load, 2500);
     }
@@ -113,8 +158,47 @@ function refresh() {
           }}
         </p>
         <p v-if="order.state === 'VERIFYING'">
-          枪位已为本单保留。系统正在查询设备，请稍后查看。
+          {{
+            order.stopRequestedAt != null
+              ? "停充请求已保存。系统正在核对设备会话，枪位仍为本单保留。"
+              : "枪位已为本单保留。系统正在查询设备，请稍后查看。"
+          }}
         </p>
+        <p v-if="order.state === 'STOPPING'">
+          {{
+            order.stopAcknowledged
+              ? "设备已收到停充指令，正在等待断电回执。"
+              : "已请求停充，正在等待设备接收指令。"
+          }}
+        </p>
+        <div
+          v-if="
+            order.stopRequestedAt == null &&
+            order.startedAt != null &&
+            ['CHARGING', 'VERIFYING'].includes(order.state)
+          "
+          class="stop-actions"
+        >
+          <button v-if="!confirming" @click="confirming = true">
+            停止充电
+          </button>
+          <template v-else
+            ><p>确认结束本次充电？设备实际断电前会继续计量。</p>
+            <button :disabled="stopping" @click="submitStop">
+              {{ stopping ? "正在提交…" : "确认停充" }}
+            </button>
+            <button
+              :disabled="stopping"
+              @click="
+                confirming = false;
+                stopError = '';
+              "
+            >
+              继续充电
+            </button>
+            <p v-if="stopError" role="alert" class="error">{{ stopError }}</p>
+          </template>
+        </div>
         <p v-if="order.reason">{{ order.reason }}</p>
         <LiveMeter
           v-if="order.startedAt != null || order.state === 'AWAITING_REVIEW'"
@@ -141,6 +225,25 @@ function refresh() {
             <dd>{{ new Date(order.startedAt).toLocaleString() }}</dd>
             <dt>起始电表读数</dt>
             <dd>{{ order.startMeterKwh }} kWh</dd></template
+          >
+          <template v-if="order.endedAt != null"
+            ><dt>结束供电</dt>
+            <dd>{{ new Date(order.endedAt).toLocaleString() }}</dd>
+            <dt>最终电表读数</dt>
+            <dd>
+              {{
+                order.endMeterKwh == null
+                  ? "未取得，待核对"
+                  : `${order.endMeterKwh} kWh`
+              }}<span
+                v-if="
+                  order.endMeterKwh != null &&
+                  order.startMeterKwh != null &&
+                  order.endMeterKwh < order.startMeterKwh
+                "
+                >（低于起始读数，待核对）</span
+              >
+            </dd></template
           >
         </dl>
       </section>
@@ -190,6 +293,12 @@ function refresh() {
 .orders h2 {
   color: var(--brand);
   margin: 0;
+}
+.stop-actions {
+  margin: 16px 0;
+}
+.stop-actions button + button {
+  margin-left: 12px;
 }
 .orders dl {
   display: grid;

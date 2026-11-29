@@ -47,6 +47,8 @@ class ChargingOrdersTest {
         for (String table :
                 Arrays.asList(
                         "charge_order_energy_record",
+                        "charge_stop_receipt",
+                        "charge_stop_command",
                         "charge_start_receipt",
                         "charge_start_command",
                         "charge_order_price_period",
@@ -144,12 +146,16 @@ class ChargingOrdersTest {
     }
 
     private JsonNode heartbeat(String gunState, ObjectNode receipt) throws Exception {
+        return heartbeat(gunState, receipt, "startReceipt");
+    }
+
+    private JsonNode heartbeat(String gunState, ObjectNode receipt, String field) throws Exception {
         reported = Math.max(reported + 1, System.currentTimeMillis());
         ObjectNode report =
                 json.createObjectNode().put("reportedAt", reported).put("online", gunState != null);
         ObjectNode guns = report.putObject("guns");
         if (gunState != null) guns.put("01", gunState);
-        if (receipt != null) report.set("startReceipt", receipt);
+        if (receipt != null) report.set(field, receipt);
         String body = report.toString();
         JsonNode response =
                 data(
@@ -164,9 +170,11 @@ class ChargingOrdersTest {
         JsonNode command = response.path("command");
         if (command.isNull()) return command;
         String payload = command.path("payload").asText();
+        JsonNode decoded = json.readTree(payload);
+        String domain = decoded.has("startCommandId") ? "stop-command" : "start-command";
         assertEquals(
-                sign("start-command\n" + CODE + "\n" + payload), command.get("signature").asText());
-        return json.readTree(payload);
+                sign(domain + "\n" + CODE + "\n" + payload), command.get("signature").asText());
+        return decoded;
     }
 
     private ObjectNode receipt(JsonNode command, String outcome) {
@@ -293,6 +301,99 @@ class ChargingOrdersTest {
         return cmd;
     }
 
+    private JsonNode stop(String number, String token, int expected) throws Exception {
+        return data(
+                http.perform(post(ORDERS + "/" + number + "/stop").header("Authorization", token))
+                        .andExpect(status().is(expected)));
+    }
+
+    @Test
+    void stopIsOwnedIdempotentAndWaitsForEvidenceBeforeReleasingGun() throws Exception {
+        String number = submit(owner, request(), 200).get("orderNo").asText();
+        stop(number, owner, 409);
+        JsonNode start = heartbeat("IDLE", null);
+        ObjectNode started = receipt(start, "STARTED").put("meterKwh", 100);
+        heartbeat("CHARGING", started);
+        http.perform(post(ORDERS + "/" + number + "/stop")).andExpect(status().isUnauthorized());
+        stop(number, other, 404);
+        JsonNode first = stop(number, owner, 200);
+        assertEquals("STOPPING", first.get("state").asText());
+        assertEquals(first, stop(number, owner, 200));
+        JsonNode cmd = heartbeat("CHARGING", started);
+        assertEquals("STOP", cmd.get("action").asText());
+        assertEquals(start.get("commandId"), cmd.get("startCommandId"));
+        assertNotEquals(start.get("commandId"), cmd.get("commandId"));
+        assertEquals(cmd, heartbeat("CHARGING", null));
+        ObjectNode ack = receipt(cmd, "RECEIVED");
+        assertEquals(
+                "QUERY_STOP", heartbeat("CHARGING", ack, "stopReceipt").get("action").asText());
+        assertTrue(detail(number).get("stopAcknowledged").asBoolean());
+        assertEquals(
+                "ACCEPTED", sendSample(sample(start, started.get("eventAt").asLong() + 1, 100.1)));
+        assertTrue(meterView(start).get("fresh").asBoolean());
+        ObjectNode ended = receipt(cmd, "ENDED").put("meterKwh", 101.125).put("reason", "车主主动停止充电");
+        heartbeat(
+                "IDLE",
+                ended.deepCopy().put("sessionId", UUID.randomUUID().toString()),
+                "stopReceipt");
+        assertEquals("VERIFYING", detail(number).get("state").asText());
+        submit(other, request(), 409);
+        heartbeat("CHARGING", ended, "stopReceipt");
+        assertEquals("VERIFYING", detail(number).get("state").asText());
+        heartbeat("IDLE", ended, "stopReceipt");
+        JsonNode done = detail(number);
+        assertEquals("AWAITING_REVIEW", done.get("state").asText());
+        assertEquals(ended.get("eventAt"), done.get("endedAt"));
+        assertEquals(101.125, done.get("endMeterKwh").asDouble());
+        assertEquals(done, stop(number, owner, 200));
+        String next = submit(owner, request(), 200).get("orderNo").asText();
+        heartbeat("IDLE", ended, "stopReceipt");
+        heartbeat("IDLE", ended.deepCopy().put("meterKwh", 123), "stopReceipt");
+        assertEquals(done, detail(number));
+        assertEquals("PENDING_START", detail(next).get("state").asText());
+        assertEquals(
+                3, db.queryForObject("SELECT COUNT(*) FROM charge_stop_receipt", Integer.class));
+    }
+
+    @Test
+    void offlineStopSurvivesExpiryAndFaultMayCompleteItWithoutAnEndReading() throws Exception {
+        JsonNode start = runningOrder();
+        String number = start.get("orderNo").asText();
+        heartbeat(null, null);
+        assertEquals("VERIFYING", stop(number, owner, 200).get("state").asText());
+        JsonNode query = heartbeat("IDLE", null);
+        assertEquals("QUERY_STOP", query.get("action").asText());
+        ObjectNode live =
+                receipt(query, "STARTED")
+                        .put("eventAt", detail(number).get("startedAt").asLong())
+                        .put("meterKwh", 100);
+        JsonNode stop = heartbeat("CHARGING", live, "stopReceipt");
+        assertEquals("STOP", stop.get("action").asText());
+        db.update("UPDATE charge_stop_command SET expires_ms=0");
+        heartbeats.expire();
+        assertEquals(
+                "STOPPING",
+                db.queryForObject(
+                        "SELECT prior_state FROM charge_order WHERE order_no=?",
+                        String.class,
+                        number));
+        assertEquals("QUERY_STOP", heartbeat("IDLE", null).get("action").asText());
+        JsonNode resumed = heartbeat("CHARGING", live, "stopReceipt");
+        assertEquals(stop.get("commandId"), resumed.get("commandId"));
+        assertEquals("STOP", resumed.get("action").asText());
+        assertTrue(resumed.get("expiresAt").asLong() > System.currentTimeMillis());
+        ObjectNode fault = receipt(start, "ENDED").put("reason", "设备故障");
+        heartbeat("FAULT", fault);
+        JsonNode ended = stop(number, owner, 200);
+        assertEquals("AWAITING_REVIEW", ended.get("state").asText());
+        assertTrue(ended.get("endMeterKwh").isNull());
+        assertEquals("设备故障", ended.get("reason").asText());
+        assertEquals(
+                ended.get("endedAt").asLong(),
+                db.queryForObject("SELECT completed_ms FROM charge_stop_command", Long.class)
+                        .longValue());
+    }
+
     private ObjectNode sample(JsonNode cmd, long at, double meter) {
         return json.createObjectNode()
                 .put("orderNo", cmd.get("orderNo").asText())
@@ -388,7 +489,7 @@ class ChargingOrdersTest {
                 "UPDATE charge_order SET started_ms=? WHERE order_no=?", boundary - 600000, order);
         db.update(
                 "UPDATE charge_order_price_period SET electricity_rate=1,service_rate=0.3 WHERE"
-                    + " order_no=? AND day_key='DAILY'",
+                        + " order_no=? AND day_key='DAILY'",
                 order);
         db.update(
                 "INSERT INTO charge_order_price_period"

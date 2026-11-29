@@ -28,6 +28,7 @@ class SimulatorSessionsTest {
                 "A",
                 key,
                 json.createObjectNode().put("01", state),
+                10,
                 10);
     }
 
@@ -44,6 +45,10 @@ class SimulatorSessionsTest {
     }
 
     private byte[] envelope(ObjectNode c, byte[] signingKey) throws Exception {
+        return envelope(c, signingKey, "start-command");
+    }
+
+    private byte[] envelope(ObjectNode c, byte[] signingKey, String domain) throws Exception {
         String s = c.toString();
         return json.writeValueAsBytes(
                 json.createObjectNode()
@@ -53,7 +58,7 @@ class SimulatorSessionsTest {
                                 Base64.getEncoder()
                                         .encodeToString(
                                                 SimulatorSessions.sign(
-                                                        signingKey, "start-command\nA\n" + s))));
+                                                        signingKey, domain + "\nA\n" + s))));
     }
 
     private ObjectNode snapshot(SimulatorSessions sessions, long now) throws Exception {
@@ -135,5 +140,70 @@ class SimulatorSessionsTest {
         JsonNode started = snapshot(device, 21020).get("startReceipt");
         assertEquals(0.020, started.get("meterKwh").asDouble());
         assertEquals(0.021, device.meterSamples(22020).get(0).get("meterKwh").asDouble());
+    }
+
+    @Test
+    void stopIsBoundToTheOriginalSessionAndItsDurableEndReplaysAcrossRestart() throws Exception {
+        SimulatorSessions device = open();
+        ObjectNode start = command();
+        device.command(envelope(start, key), 10);
+        snapshot(device, 20);
+        ObjectNode stop =
+                start.deepCopy()
+                        .put("action", "STOP")
+                        .put("startCommandId", start.get("commandId").asText())
+                        .put("commandId", UUID.randomUUID().toString());
+        device.command(envelope(stop, key), 24);
+        device.command(
+                envelope(
+                        stop.deepCopy().put("sessionId", UUID.randomUUID().toString()),
+                        key,
+                        "stop-command"),
+                24);
+        assertFalse(snapshot(device, 25).has("stopReceipt"));
+        device.command(
+                envelope(stop.deepCopy().put("action", "QUERY_STOP"), key, "stop-command"), 25);
+        assertEquals("STARTED", snapshot(device, 26).at("/stopReceipt/outcome").asText());
+        device.command(envelope(stop, key, "stop-command"), 30);
+        ObjectNode ack = snapshot(device, 31);
+        assertEquals("RECEIVED", ack.at("/stopReceipt/outcome").asText());
+        assertEquals("CHARGING", ack.at("/guns/01").asText());
+        device = open();
+        device.command(envelope(stop, key, "stop-command"), 38);
+        ObjectNode end = snapshot(device, 40);
+        JsonNode evidence = end.get("stopReceipt");
+        assertEquals("IDLE", end.at("/guns/01").asText());
+        assertEquals("ENDED", evidence.get("outcome").asText());
+        assertEquals(40, evidence.get("eventAt").asInt());
+        assertEquals(end.at("/startReceipt/meterKwh"), evidence.get("meterKwh"));
+        device = open();
+        ObjectNode next = command();
+        device.command(envelope(next, key), 50);
+        snapshot(device, 60);
+        device.command(envelope(stop, key, "stop-command"), 70);
+        ObjectNode replay = snapshot(device, 71);
+        assertEquals(evidence.toString(), replay.get("stopReceipt").toString());
+        assertEquals("CHARGING", replay.at("/guns/01").asText());
+    }
+
+    @Test
+    void expiredStopCannotCutPowerUntilSameIdReceivesFreshValidity() throws Exception {
+        SimulatorSessions device = open();
+        ObjectNode start = command();
+        device.command(envelope(start, key), 10);
+        snapshot(device, 20);
+        ObjectNode stop =
+                start.deepCopy()
+                        .put("action", "STOP")
+                        .put("startCommandId", start.get("commandId").asText())
+                        .put("commandId", UUID.randomUUID().toString())
+                        .put("expiresAt", 35);
+        device.command(envelope(stop, key, "stop-command"), 30);
+        snapshot(device, 31);
+        device = open();
+        device.command(envelope(stop, key, "stop-command"), 45);
+        assertEquals("STARTED", snapshot(device, 46).at("/stopReceipt/outcome").asText());
+        device.command(envelope(stop.put("expiresAt", 100), key, "stop-command"), 47);
+        assertEquals("ENDED", snapshot(device, 48).at("/stopReceipt/outcome").asText());
     }
 }

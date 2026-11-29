@@ -55,8 +55,9 @@ public class DeviceHeartbeatController {
             summary = "接收设备心跳和枪位状态",
             description =
                     "X-Device-Signature 为 Base64(HMAC-SHA256(设备密钥, 设备编号 + 换行 + 原始 JSON"
-                        + " 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回"
-                        + " applied=false。startReceipt 可附带本次会话证据，响应 command 用于下发签名指令。",
+                            + " 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回"
+                            + " applied=false。startReceipt、stopReceipt 分别携带启动和停充指令的会话证据，响应 command"
+                            + " 用于下发签名指令。",
             requestBody =
                     @io.swagger.v3.oas.annotations.parameters.RequestBody(
                             content = @Content(schema = @Schema(implementation = Heartbeat.class))))
@@ -81,6 +82,8 @@ public class DeviceHeartbeatController {
         @NotNull public Boolean online;
         @Valid public StartReceipt startReceipt;
 
+        @Valid public StartReceipt stopReceipt;
+
         @NotNull
         @Size(max = 128)
         public Map<@Pattern(regexp = "[A-Z0-9_-]{1,32}") String, @NotNull GunState> guns;
@@ -102,6 +105,7 @@ public class DeviceHeartbeatController {
         UNKNOWN
     }
 
+    @Schema(description = "启停回执以各自的 commandId 关联指令，orderNo、sessionId 和 gunNo 关联原充电会话。")
     public static class StartReceipt {
         @NotNull public java.util.UUID commandId, orderNo, sessionId;
 
@@ -111,8 +115,8 @@ public class DeviceHeartbeatController {
 
         @Schema(
                 description =
-                        "RECEIVED 表示已收到，STARTED 表示同会话正在供电，REJECTED 证明该指令已终止且从未供电，ENDED"
-                            + " 表示同会话已结束，UNKNOWN 表示待核实。")
+                        "RECEIVED 表示已收到，STARTED 表示同会话正在供电，REJECTED 表示拒绝指令（启动被拒须确认从未供电），ENDED"
+                                + " 表示同会话已结束，UNKNOWN 表示待核实。")
         @NotNull
         public Outcome outcome;
 

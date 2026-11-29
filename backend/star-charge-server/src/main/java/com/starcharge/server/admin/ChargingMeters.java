@@ -59,7 +59,8 @@ public class ChargingMeters {
                             + " FROM charge_order o JOIN charge_start_command c ON"
                             + " c.order_no=o.order_no JOIN charge_gun g ON g.id=o.active_gun_id"
                             + " WHERE o.order_no=? AND o.device_id=? AND o.gun_no=? AND"
-                            + " c.session_id=? AND o.state='CHARGING' AND g.gun_status='CHARGING'",
+                            + " c.session_id=? AND o.state IN ('CHARGING','STOPPING') AND"
+                            + " g.gun_status='CHARGING'",
                         (rs, i) -> new Snapshot(rs),
                         number,
                         device.id,
@@ -166,7 +167,7 @@ public class ChargingMeters {
                 view.fresh =
                         last.valid
                                 && view.online
-                                && "CHARGING".equals(view.state)
+                                && ("CHARGING".equals(view.state) || "STOPPING".equals(view.state))
                                 && good.at > clock.millis() - freshMs;
             }
             if (last.issue == null) {

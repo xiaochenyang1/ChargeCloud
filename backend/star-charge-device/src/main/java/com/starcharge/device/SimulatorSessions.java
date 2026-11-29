@@ -14,19 +14,26 @@ import java.util.*;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/** Device-side journal. START and QUERY deliveries share the same durable session identity. */
+/** Durable device sessions keyed by the start command, including any accepted stop. */
 final class SimulatorSessions {
     private final ObjectMapper json;
     private final Path file;
     private final String code;
     private final byte[] key;
     private final ObjectNode baseGuns;
-    private final long delay;
+    private final long delay, stopDelay;
     private final ObjectNode records;
-    private final Map<String, ObjectNode> replies = new LinkedHashMap<>();
+    private final Map<String, ObjectNode> replies = new LinkedHashMap<>(),
+            stopReplies = new LinkedHashMap<>();
 
     SimulatorSessions(
-            ObjectMapper json, Path file, String code, byte[] key, ObjectNode guns, long delay)
+            ObjectMapper json,
+            Path file,
+            String code,
+            byte[] key,
+            ObjectNode guns,
+            long delay,
+            long stopDelay)
             throws IOException {
         this.json = json;
         this.file = file;
@@ -34,6 +41,7 @@ final class SimulatorSessions {
         this.key = key;
         this.baseGuns = guns;
         this.delay = delay;
+        this.stopDelay = stopDelay;
         records =
                 Files.exists(file)
                         ? (ObjectNode) json.readTree(Files.readAllBytes(file))
@@ -62,16 +70,21 @@ final class SimulatorSessions {
         } catch (IllegalArgumentException e) {
             return;
         }
-        if (!MessageDigest.isEqual(sign(key, "start-command\n" + code + "\n" + payload), provided))
-            return;
+        boolean stop =
+                MessageDigest.isEqual(
+                        sign(key, "stop-command\n" + code + "\n" + payload), provided);
+        if (!stop
+                && !MessageDigest.isEqual(
+                        sign(key, "start-command\n" + code + "\n" + payload), provided)) return;
         JsonNode c = json.readTree(payload);
         if (c == null || !code.equals(c.path("deviceCode").asText())) return;
         String gun = c.path("gunNo").asText(),
                 id = c.path("commandId").asText(),
                 action = c.path("action").asText();
-        if (!baseGuns.has(gun)
-                || !("START".equals(action) || "QUERY".equals(action))
-                || !c.path("expiresAt").canConvertToLong()) return;
+        if (!baseGuns.has(gun) || !c.path("expiresAt").canConvertToLong()) return;
+        if (stop
+                ? !("STOP".equals(action) || "QUERY_STOP".equals(action))
+                : !("START".equals(action) || "QUERY".equals(action))) return;
         ObjectNode echo = json.createObjectNode().put("gunNo", gun);
         for (String field : Arrays.asList("commandId", "sessionId", "orderNo")) {
             String value = c.path(field).asText();
@@ -82,7 +95,8 @@ final class SimulatorSessions {
             }
             echo.put(field, value);
         }
-        ObjectNode record = (ObjectNode) records.get(id);
+        String startId = stop ? c.path("startCommandId").asText() : id;
+        ObjectNode record = (ObjectNode) records.get(startId);
         if (record == null && "START".equals(action)) {
             record =
                     json.createObjectNode()
@@ -92,14 +106,37 @@ final class SimulatorSessions {
             store(id, record);
         }
         if (record == null) {
-            replies.put(id, echo.put("outcome", "UNKNOWN"));
+            (stop ? stopReplies : replies).put(id, echo.put("outcome", "UNKNOWN"));
             return;
         }
         ObjectNode receipt = (ObjectNode) record.get("receipt");
         if (!gun.equals(receipt.path("gunNo").asText())
                 || !c.get("sessionId").equals(receipt.get("sessionId"))
                 || !c.get("orderNo").equals(receipt.get("orderNo"))) return;
-        replies.put(id, receipt);
+        if (stop) stopCommand(c, record, receipt, echo, now);
+        else replies.put(id, receipt);
+    }
+
+    private void stopCommand(
+            JsonNode cmd, ObjectNode record, ObjectNode session, ObjectNode echo, long now)
+            throws IOException {
+        String id = cmd.get("commandId").asText(), startId = cmd.get("startCommandId").asText();
+        if (id.equals(startId)
+                || (record.has("stopId") && !id.equals(record.get("stopId").asText()))) return;
+        ObjectNode evidence = session.deepCopy().put("commandId", id);
+        if ("STARTED".equals(session.get("outcome").asText())
+                && "STOP".equals(cmd.get("action").asText())
+                && now < cmd.get("expiresAt").asLong()) {
+            long expires = cmd.get("expiresAt").asLong();
+            if (!record.has("stopId") || expires > record.path("stopExpiresAt").asLong()) {
+                ObjectNode updated =
+                        record.deepCopy().put("stopId", id).put("stopExpiresAt", expires);
+                if (!record.has("stopReadyAt")) updated.put("stopReadyAt", now + stopDelay);
+                store(startId, updated);
+            }
+            evidence = echo.put("outcome", "RECEIVED");
+        }
+        stopReplies.put(id, evidence);
     }
 
     synchronized void snapshot(ObjectNode body, long now) throws IOException {
@@ -110,14 +147,23 @@ final class SimulatorSessions {
                     receipt = (ObjectNode) record.get("receipt");
             if (!"STARTED".equals(receipt.path("outcome").asText())) continue;
             String gun = receipt.get("gunNo").asText();
-            if ("FAULT".equals(baseGuns.path(gun).asText())) {
+            boolean fault = "FAULT".equals(baseGuns.path(gun).asText());
+            boolean stopping =
+                    record.has("stopId")
+                            && now >= record.get("stopReadyAt").asLong()
+                            && now < record.get("stopExpiresAt").asLong();
+            if (fault || stopping) {
                 ObjectNode ended =
                         receipt.deepCopy()
                                 .put("outcome", "ENDED")
                                 .put("eventAt", now)
-                                .put("reason", "模拟设备因枪位故障停止供电");
+                                .put("reason", fault ? "模拟设备因枪位故障停止供电" : "车主主动停止充电");
                 ended.put("meterKwh", meterAt(receipt, now).stripTrailingZeros());
                 saveReceipt(id, record, ended);
+                if (record.has("stopId")) {
+                    String stopId = record.get("stopId").asText();
+                    stopReplies.put(stopId, ended.deepCopy().put("commandId", stopId));
+                }
             } else if (baseGuns.has(gun)) guns.put(gun, "CHARGING");
         }
         for (String id : ids) {
@@ -138,9 +184,14 @@ final class SimulatorSessions {
             saveReceipt(id, record, next);
         }
         body.set("guns", guns);
-        Iterator<ObjectNode> pending = replies.values().iterator();
+        takeReply(body, "startReceipt", replies);
+        takeReply(body, "stopReceipt", stopReplies);
+    }
+
+    private void takeReply(ObjectNode body, String field, Map<String, ObjectNode> queue) {
+        Iterator<ObjectNode> pending = queue.values().iterator();
         if (pending.hasNext()) {
-            body.set("startReceipt", pending.next());
+            body.set(field, pending.next());
             pending.remove();
         }
     }

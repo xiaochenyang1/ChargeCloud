@@ -123,7 +123,10 @@ public class DeviceHeartbeats {
         if (!device.wasOnline || !event.online) commands.verifyDevice(device.id, "设备连接中断");
         commands.checkDeadline(device.id, now);
         commands.checkGunStates(device.id);
-        if (event.startReceipt != null) commands.apply(device.id, event, now);
+        if (event.startReceipt != null)
+            commands.apply(device.id, event, event.startReceipt, false, now);
+        if (event.stopReceipt != null)
+            commands.apply(device.id, event, event.stopReceipt, true, now);
         return new DeviceHeartbeatController.HeartbeatReceipt(
                 true, event.online ? commands.next(device.id, code, device.key, now) : null);
     }
@@ -136,8 +139,11 @@ public class DeviceHeartbeats {
                         "SELECT id FROM charge_device WHERE connection_status='ONLINE' AND"
                             + " heartbeat_until<=CURRENT_TIMESTAMP(3) UNION SELECT o.device_id FROM"
                             + " charge_order o JOIN charge_start_command c ON c.order_no=o.order_no"
-                            + " WHERE o.state='PENDING_START' AND c.expires_ms<=?",
+                            + " WHERE o.state='PENDING_START' AND c.expires_ms<=? UNION SELECT"
+                            + " o.device_id FROM charge_order o JOIN charge_stop_command s ON"
+                            + " s.order_no=o.order_no WHERE o.state='STOPPING' AND s.expires_ms<=?",
                         Long.class,
+                        now,
                         now);
         for (long device : devices) commands.expire(device, now);
     }

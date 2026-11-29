@@ -6,6 +6,7 @@ export function ownerHeaders() {
 export const states = {
   PENDING_START: "待启动",
   VERIFYING: "待核实",
+  STOPPING: "停止中",
   CHARGING: "充电中",
   CANCELLED: "已取消",
   AWAITING_REVIEW: "待核账",
@@ -25,6 +26,10 @@ export interface Order {
   createdAt: number;
   startedAt: number | null;
   startMeterKwh: number | null;
+  stopRequestedAt: number | null;
+  stopAcknowledged: boolean;
+  endedAt: number | null;
+  endMeterKwh: number | null;
   acknowledged: boolean;
 }
 export interface StartRequest {

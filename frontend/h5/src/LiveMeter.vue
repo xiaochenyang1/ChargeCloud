@@ -163,16 +163,18 @@ onBeforeUnmount(() => {
     <p class="status" role="status">{{ status }}</p>
     <div v-if="meter?.sampledAt != null" class="metrics">
       <div>
-        <span>已充电量</span
-        ><strong>{{ meter.energyKwh?.toFixed(3) }} <small>kWh</small></strong>
+        <span>{{ terminal() ? "末次采样电量" : "已充电量" }}</span><strong
+          >{{ meter.energyKwh?.toFixed(3) }} <small>kWh</small></strong
+        >
       </div>
       <div>
         <span>采样功率</span
         ><strong>{{ meter.powerKw }} <small>kW</small></strong>
       </div>
       <div>
-        <span>预估费用</span
-        ><strong>{{
+        <span>{{
+          terminal() ? "末次采样预估费用" : "预估费用"
+        }}</span><strong>{{
           meter.estimatedAmount == null
             ? "待核对"
             : "¥" + meter.estimatedAmount.toFixed(2)

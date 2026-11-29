@@ -1065,6 +1065,87 @@
         } ]
       }
     },
+    "/api/v1/owners/orders/{orderNo}/stop" : {
+      "post" : {
+        "tags" : [ "车主充电订单" ],
+        "summary" : "请求停止我的充电订单",
+        "description" : "同一订单重复请求沿用原停充指令。设备确认结束后可查看结束时间、原因和最终表读数。",
+        "operationId" : "stopOwnerOrder",
+        "parameters" : [ {
+          "name" : "orderNo",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "订单当前无法发起停充",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "返回原订单及停充进度",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOrderView"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "请先登录车主账户",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "订单不存在或不属于当前车主",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/owners/login/password" : {
       "post" : {
         "tags" : [ "车主账户" ],
@@ -1319,7 +1400,7 @@
       "post" : {
         "tags" : [ "设备心跳" ],
         "summary" : "接收设备心跳和枪位状态",
-        "description" : "X-Device-Signature 为 Base64(HMAC-SHA256(设备密钥, 设备编号 + 换行 + 原始 JSON 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回 applied=false。startReceipt 可附带本次会话证据，响应 command 用于下发签名指令。",
+        "description" : "X-Device-Signature 为 Base64(HMAC-SHA256(设备密钥, 设备编号 + 换行 + 原始 JSON 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回 applied=false。startReceipt、stopReceipt 分别携带启动和停充指令的会话证据，响应 command 用于下发签名指令。",
         "operationId" : "acceptHeartbeat",
         "parameters" : [ {
           "name" : "deviceCode",
@@ -2558,7 +2639,7 @@
     "/api/v1/owners/orders/{orderNo}" : {
       "get" : {
         "tags" : [ "车主充电订单" ],
-        "summary" : "查看充电订单和启动结果",
+        "summary" : "查看充电订单和启停结果",
         "operationId" : "getOwnerOrder",
         "parameters" : [ {
           "name" : "orderNo",
@@ -3370,7 +3451,18 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "endedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "stopRequestedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
           "startMeterKwh" : {
+            "type" : "number"
+          },
+          "endMeterKwh" : {
             "type" : "number"
           },
           "electricityRate" : {
@@ -3380,6 +3472,9 @@
             "type" : "number"
           },
           "acknowledged" : {
+            "type" : "boolean"
+          },
+          "stopAcknowledged" : {
             "type" : "boolean"
           }
         }
@@ -3510,6 +3605,9 @@
           "startReceipt" : {
             "$ref" : "#/components/schemas/StartReceipt"
           },
+          "stopReceipt" : {
+            "$ref" : "#/components/schemas/StartReceipt"
+          },
           "guns" : {
             "type" : "object",
             "additionalProperties" : {
@@ -3541,7 +3639,7 @@
           },
           "outcome" : {
             "type" : "string",
-            "description" : "RECEIVED 表示已收到，STARTED 表示同会话正在供电，REJECTED 证明该指令已终止且从未供电，ENDED 表示同会话已结束，UNKNOWN 表示待核实。",
+            "description" : "RECEIVED 表示已收到，STARTED 表示同会话正在供电，REJECTED 表示拒绝指令（启动被拒须确认从未供电），ENDED 表示同会话已结束，UNKNOWN 表示待核实。",
             "enum" : [ "RECEIVED", "STARTED", "REJECTED", "ENDED", "UNKNOWN" ]
           },
           "eventAt" : {
@@ -3560,7 +3658,8 @@
             "minLength" : 0,
             "type" : "string"
           }
-        }
+        },
+        "description" : "启停回执以各自的 commandId 关联指令，orderNo、sessionId 和 gunNo 关联原充电会话。"
       },
       "ApiResponseHeartbeatReceipt" : {
         "type" : "object",

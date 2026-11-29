@@ -133,7 +133,10 @@ onMounted(() => load());
         {{ gunType(g.connectorType) }} · {{ g.maxPowerKw }} kW ·
         {{ gunLabel(g.gunStatus) }}
       </p>
-      <p v-if="g.activeOrderState === 'VERIFYING'" class="error">
+      <p v-if="g.activeOrderState === 'STOPPING'">
+        车主已请求停充，等待设备确认断电。
+      </p>
+      <p v-else-if="g.activeOrderState === 'VERIFYING'" class="error">
         订单待核实，枪位已保留。请核对设备的充电会话。
       </p>
     </div>

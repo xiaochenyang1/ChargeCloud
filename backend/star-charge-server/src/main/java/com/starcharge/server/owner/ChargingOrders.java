@@ -2,6 +2,7 @@ package com.starcharge.server.owner;
 
 import com.starcharge.server.admin.AdminProblem;
 import com.starcharge.server.admin.StationPricing;
+import com.starcharge.server.admin.StopCommands;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -20,21 +21,25 @@ import java.util.UUID;
 @Service
 public class ChargingOrders {
     private static final String VIEW =
-            "SELECT o.*,c.acknowledged FROM charge_order o JOIN charge_start_command c ON"
-                    + " c.order_no=o.order_no WHERE o.owner_id=? ";
+            "SELECT o.*,c.acknowledged,s.requested_ms,s.acknowledged AS stop_acknowledged FROM"
+                + " charge_order o JOIN charge_start_command c ON c.order_no=o.order_no LEFT JOIN"
+                + " charge_stop_command s ON s.order_no=o.order_no WHERE o.owner_id=? ";
     private final JdbcTemplate db;
     private final StationPricing pricing;
     private final Clock clock;
+    private final StopCommands stops;
     private final int timeout;
 
     ChargingOrders(
             JdbcTemplate db,
             StationPricing pricing,
             Clock clock,
+            StopCommands stops,
             @Value("${DEVICE_START_TIMEOUT_SECONDS:60}") int timeout) {
         this.db = db;
         this.pricing = pricing;
         this.clock = clock;
+        this.stops = stops;
         this.timeout = timeout;
         if (timeout < 1 || timeout > 3600)
             throw new IllegalArgumentException("启动指令有效期须在 1 至 3600 秒之间");
@@ -147,6 +152,12 @@ public class ChargingOrders {
         return detail(owner, number);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OrderView stop(long owner, String number) {
+        stops.request(owner, number);
+        return detail(owner, number);
+    }
+
     public OrderView detail(long owner, String number) {
         List<OrderView> rows =
                 db.query(VIEW + "AND o.order_no=?", (rs, n) -> new OrderView(rs), owner, number);
@@ -191,9 +202,9 @@ public class ChargingOrders {
         private final String gunToken;
         public final int versionNo;
         public final long createdAt;
-        public final Long startedAt;
-        public final BigDecimal startMeterKwh, electricityRate, serviceRate;
-        public final boolean acknowledged;
+        public final Long startedAt, endedAt, stopRequestedAt;
+        public final BigDecimal startMeterKwh, endMeterKwh, electricityRate, serviceRate;
+        public final boolean acknowledged, stopAcknowledged;
 
         OrderView(ResultSet rs) throws SQLException {
             id = rs.getString("id");
@@ -208,6 +219,10 @@ public class ChargingOrders {
             band = rs.getString("band");
             createdAt = rs.getLong("created_ms");
             startedAt = rs.getObject("started_ms", Long.class);
+            endedAt = rs.getObject("ended_ms", Long.class);
+            stopRequestedAt = rs.getObject("requested_ms", Long.class);
+            stopAcknowledged = rs.getBoolean("stop_acknowledged");
+            endMeterKwh = rs.getBigDecimal("end_meter_kwh");
             startMeterKwh = rs.getBigDecimal("start_meter_kwh");
             electricityRate = rs.getBigDecimal("electricity_rate");
             serviceRate = rs.getBigDecimal("service_rate");

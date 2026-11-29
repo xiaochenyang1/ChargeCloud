@@ -5,6 +5,8 @@ import com.starcharge.server.common.ApiResponse;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -50,10 +52,52 @@ public class OwnerOrderController {
     }
 
     @GetMapping("/{orderNo}")
-    @Operation(summary = "查看充电订单和启动结果")
+    @Operation(summary = "查看充电订单和启停结果")
     public ApiResponse<ChargingOrders.OrderView> getOwnerOrder(
             @Parameter(hidden = true) Authentication actor, @PathVariable String orderNo) {
         return ApiResponse.success(orders.detail((Long) actor.getPrincipal(), orderNo));
+    }
+
+    @PostMapping("/{orderNo}/stop")
+    @Operation(
+            summary = "请求停止我的充电订单",
+            description = "同一订单重复请求沿用原停充指令。设备确认结束后可查看结束时间、原因和最终表读数。",
+            responses = {
+                @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                        responseCode = "200",
+                        description = "返回原订单及停充进度",
+                        useReturnTypeSchema = true),
+                @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                        responseCode = "401",
+                        description = "请先登录车主账户",
+                        content =
+                                @Content(
+                                        schema =
+                                                @Schema(
+                                                        ref =
+                                                                "#/components/schemas/ApiResponseVoid"))),
+                @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                        responseCode = "404",
+                        description = "订单不存在或不属于当前车主",
+                        content =
+                                @Content(
+                                        schema =
+                                                @Schema(
+                                                        ref =
+                                                                "#/components/schemas/ApiResponseVoid"))),
+                @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                        responseCode = "409",
+                        description = "订单当前无法发起停充",
+                        content =
+                                @Content(
+                                        schema =
+                                                @Schema(
+                                                        ref =
+                                                                "#/components/schemas/ApiResponseVoid")))
+            })
+    public ApiResponse<ChargingOrders.OrderView> stopOwnerOrder(
+            @Parameter(hidden = true) Authentication actor, @PathVariable String orderNo) {
+        return ApiResponse.success(orders.stop((Long) actor.getPrincipal(), orderNo));
     }
 
     @GetMapping("/{orderNo}/meter")

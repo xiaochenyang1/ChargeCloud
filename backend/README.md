@@ -5,7 +5,7 @@
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
 | `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、业务迁移和 OpenAPI。 |
-| `star-charge-device` | 8081 | MQTT 心跳和计量转发、签名启动与查询指令下发，以及带持久化会话的设备模拟器。 |
+| `star-charge-device` | 8081 | MQTT 心跳和计量转发、签名启停与查询指令下发，以及带持久化会话的设备模拟器。 |
 
 ## 构建和启动
 
@@ -110,11 +110,19 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 在签名心跳中附上 `startReceipt`，带相同的 `commandId`、`orderNo`、`sessionId`、`gunNo` 和 `outcome`。`RECEIVED` 确认收到。`STARTED` 需要该枪在本次快照中正在供电，并附原始 `eventAt` 和非负 `meterKwh`。`REJECTED` 证明设备已终止这条指令且从未开始供电。`ENDED` 附本会话结束时间、原因及可取得的表读数。`REJECTED` 和 `ENDED` 的 `eventAt` 均取设备事件发生时刻。时钟使用 Unix 毫秒，重发保留事件原值。`UNKNOWN` 表示尚无确证，系统保留枪位，继续核对。[本机联调步骤](../README.md#在本机验证扫码启动充电)
 
+## 车主主动停充与设备回执
+
+车主使用原订单号调用 `POST /api/v1/owners/orders/{orderNo}/stop`，带车主 Bearer 令牌，请求体为空。本人已开始供电的订单可以请求停充。每笔订单只保存一条停充指令，同时提交或在结束后重发均返回同一订单。详情中的 `stopRequestedAt` 是首次请求时间，`stopAcknowledged` 表示设备确认收到本轮指令，`endedAt`、`endMeterKwh` 和 `reason` 记录实际结束结果。设备缺少最终表底时，`endMeterKwh` 为 `null`。[V11 迁移](star-charge-server/src/main/resources/db/migration/V11__charging_order_stop.sql)
+
+网关在原指令主题下发 `STOP` 或 `QUERY_STOP`。签名输入为 `stop-command`、设备编号和原始 payload，以换行符连接。payload 增加 `startCommandId` 定位原启动记录，`commandId` 使用这笔订单独立的停充 UUID。设备核对订单号、原会话、枪号、指令签名和有效期。`QUERY_STOP` 只查询。设备将已接受的停充指令和最终断电证据持久化，相同指令重放同一结果。
+
+设备在签名心跳中附 `stopReceipt`。`RECEIVED` 表示已收指令，订单保留枪位并继续接收供电采样。`STARTED` 须给出同一会话原始启动时间和起始读数，配合正在供电的枪位快照，可从待核实恢复停止中。核实后系统沿用停充指令 ID 并重新给出有效期，`DEVICE_STOP_TIMEOUT_SECONDS` 默认 60 秒。掉线、超时和状态冲突时优先查询。只有同一会话的 `ENDED` 及一致的在线枪位快照才会释放本单占用。设备主动或故障停充也可从原 `startReceipt` 回报结束。[本机联调步骤](../README.md#在本机验证车主主动停充)
+
 ## 实时充电计量协议
 
 设备将每把正在供电的枪独立发布到 `starcharge/devices/<设备编号>/meter`，使用 QoS 1、非保留消息。外层字段为 `report` 和 `signature`。对 UTF-8 字节串 `meter\n<设备编号>\n<原始 report>` 计算 HMAC-SHA256，其中 `\n` 表示一个换行符，密钥沿用本设备心跳密钥。网关将原始 report 和 Base64 签名转发到 `POST /api/v1/device-events/{deviceCode}/meter`，签名放在 `X-Device-Signature`。采样独立于心跳，在线租约由心跳续期。
 
-`report` 包含 `orderNo`、`sessionId`、`gunNo`、`sampledAt`（Unix 毫秒）、`meterKwh`（累计表读数）、`powerKw`、`voltageV` 和 `currentA`。设备在线、枪在供电、订单处于「充电中」且会话匹配时可入库。`data.disposition` 区分 `ACCEPTED`、`DUPLICATE`、`CONFLICT`（同一时间内容不同）、`OUT_OF_ORDER`、`INVALID_TIME`、`INACTIVE_SESSION` 和 `METER_ROLLBACK`。回退的原始读数存档，页面继续显示最后一次有效采样。[V10 迁移](star-charge-server/src/main/resources/db/migration/V10__charging_meter_samples.sql)
+`report` 包含 `orderNo`、`sessionId`、`gunNo`、`sampledAt`（Unix 毫秒）、`meterKwh`（累计表读数）、`powerKw`、`voltageV` 和 `currentA`。设备在线、枪在供电、订单处于「充电中」或「停止中」且会话匹配时可入库。`data.disposition` 区分 `ACCEPTED`、`DUPLICATE`、`CONFLICT`（同一时间内容不同）、`OUT_OF_ORDER`、`INVALID_TIME`、`INACTIVE_SESSION` 和 `METER_ROLLBACK`。回退的原始读数存档，页面继续显示最后一次有效采样。[V10 迁移](star-charge-server/src/main/resources/db/migration/V10__charging_meter_samples.sql)
 
 车主用 Bearer 令牌查询 `GET /api/v1/owners/orders/{orderNo}/meter`。`sampledAt` 为空表示尚无有效采样；`fresh` 表示本次读数是否仍可作为当前充电数据展示。`energyKwh` 取最新有效表读数与起始表读数之差。`estimatedAmount` 按订单费率快照计算，分别累计电费和服务费，展示时各自四舍五入到分，再相加。跨费率切换缺少分界读数或有表读数回退时，该值为空，原因见 `priceIssue`。
 
@@ -145,7 +153,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V10 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V11 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

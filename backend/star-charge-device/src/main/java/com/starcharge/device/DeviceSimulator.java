@@ -68,12 +68,19 @@ final class DeviceSimulator {
                 FileLock lock = continuous ? channel.tryLock() : null) {
             if (continuous && lock == null) throw new IllegalStateException("该设备模拟器正在运行");
             long delay = Long.parseLong(env.getOrDefault("SIM_START_DELAY_MS", "1500"));
-            if (delay < 0 || delay > 3600000)
-                throw new IllegalArgumentException("启动延时须在 0 至 3600000 毫秒之间");
+            long stopDelay = Long.parseLong(env.getOrDefault("SIM_STOP_DELAY_MS", "1500"));
+            if (stopDelay < 0 || stopDelay > 3600000 || delay < 0 || delay > 3600000)
+                throw new IllegalArgumentException("启停延时须在 0 至 3600000 毫秒之间");
             SimulatorSessions sessions =
                     continuous
                             ? new SimulatorSessions(
-                                    json, directory.resolve(code + ".json"), code, key, guns, delay)
+                                    json,
+                                    directory.resolve(code + ".json"),
+                                    code,
+                                    key,
+                                    guns,
+                                    delay,
+                                    stopDelay)
                             : null;
             boolean subscribed = false;
             do {
