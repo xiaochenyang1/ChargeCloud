@@ -148,6 +148,8 @@ onMounted(init);
             <span class="status"
               >{{ s.published ? "已发布" : "草稿" }} ·
               {{ s.operatingStatus === "OPEN" ? "营业" : "暂停营业" }}</span
+            ><router-link class="action" :to="`/stations/${s.id}/equipment`"
+              >设备与充电枪</router-link
             ><template v-if="canEdit(s)"
               ><button @click="edit(s)">编辑</button
               ><button @click="manage(s)">分配站长</button

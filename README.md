@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、发布撤回和 H5 公开目录。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档，以及 H5 公开目录和扫码查枪。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。库中已有 V1、V2 时，本次执行 V3 和 V4。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 为 `1`、`2`、`3`、`4` 的记录应各有一条，`success` 均为 `1`。
+3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已经完成站点管理模块的 V4 开发库会自动执行 V5，创建充电设备和充电枪两张表。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `5` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -19,6 +19,7 @@ ORDER BY installed_rank;
 | --- | --- |
 | [V3 平台与入驻](backend/star-charge-server/src/main/resources/db/migration/V3__platform_operator_onboarding.sql) | 新增平台授权表 `sys_platform_admin`，扩展 `sys_operation_log` 以记录入驻事由及目标管理员。 |
 | [V4 站点资料](backend/star-charge-server/src/main/resources/db/migration/V4__station_business_details.sql) | 在 `charge_station` 增加经度、纬度、营业时间、电话和营业状态。历史站点默认营业，原发布状态保留。 |
+| [V5 设备与充电枪](backend/star-charge-server/src/main/resources/db/migration/V5__device_and_gun_registry.sql) | 新建 `charge_device` 和 `charge_gun`。设备编号全平台唯一，枪号在同一台设备下唯一，每把枪有独立的二维码标识。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -66,4 +67,24 @@ npm run dev:h5 --prefix frontend
 3. 点击「分配站长」，可开通新的站长账号，也可把本运营商已有站长分配到该站。一名站长可获配多个站点，解除授权后立即收回其访问范围。
 4. 将营业中的站点发布，打开 H5 点击「刷新站点」，核对名称、地址和营业时间。撤回发布或暂停营业后，再次刷新 H5，站点会从目录中消失。
 
-接口联调可在 Apifox 通过 OpenAPI 导入 `backend/docs/openapi.json`。仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)
+## 验证设备建档和扫码查枪
+
+1. 用运营商管理员或获配该站点的站长登录后台，进入「站点管理 → 设备与充电枪 → 登记设备」。填写设备编号和名称，可补充厂商及型号。
+2. 选中设备，点击「登记充电枪」，填写枪号、交流或直流类型及最大功率。点击「查看二维码」可以下载 PNG，也可以直接打开车主页面。
+3. 使用已发布且正在营业的站点验收。H5 扫码页会显示站点、设备编号、枪号、类型、功率和状态。修改功率后，同一张二维码应显示新值。撤回站点或暂停营业后，扫码页会提示当前不可查询。新设备初始显示「离线」，枪位显示「待设备上报」。
+
+在本机浏览器试用时，先按上节启动前端和 H5。用真机扫码时，手机需要能访问二维码里的 H5 地址。在两个终端分别运行下面的命令，将示例 IP `192.168.1.20` 换成本机实际局域网地址。部署时，在构建管理后台前将 `VITE_H5_BASE_URL` 设为车主可访问的 H5 站点地址。
+
+```sh
+npm --prefix frontend run dev -w h5 -- --host 0.0.0.0
+```
+
+```sh
+VITE_H5_BASE_URL=http://192.168.1.20:5174/ npm run dev:admin --prefix frontend
+```
+
+## 在已有 Apifox 项目更新接口
+
+打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 21 个接口、8 个中文分组。核对导入预览里的「站点建档与授权」「运营商管理」「充电设备」「充电枪管理」和「车主扫码」。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
+
+仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)

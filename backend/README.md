@@ -4,7 +4,7 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、业务迁移和 OpenAPI。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、扫码查询、业务迁移和 OpenAPI。 |
 | `star-charge-device` | 8081 | 独立进程及健康检查。后续负责设备会话、MQTT 和指令回执。 |
 
 ## 构建和启动
@@ -47,6 +47,8 @@ java -jar star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.jar
 ```mermaid
 erDiagram
     operator_tenant ||--o{ charge_station : owns
+    charge_station ||--o{ charge_device : hosts
+    charge_device ||--o{ charge_gun : contains
     sys_admin ||--o{ sys_admin_tenant : joins
     operator_tenant ||--o{ sys_admin_tenant : authorizes
     sys_admin_tenant ||--o{ sys_admin_role : receives
@@ -80,6 +82,14 @@ erDiagram
 mysql -u "$DB_USER" -p --default-character-set=utf8mb4 star_charge < sql/demo.sql
 ```
 
+V5 用 `(tenant_id, station_id)` 复合外键校验设备的站点归属，每把枪通过 `device_id` 归属设备。设备编号全平台唯一，枪号在设备内唯一。二维码标识保存在 `charge_gun.qr_token`，编辑枪位资料后仍可用原码查询。登录后的设备管理操作使用当前账号的站点授权范围，并在写入时同时记录操作人和设备或枪号。[V5 迁移](star-charge-server/src/main/resources/db/migration/V5__device_and_gun_registry.sql)
+
+需要预置设备时，先完成 V5，再在已导入 `demo.sql` 的专用开发库执行以下命令。它为演示运营商甲、乙各自的 S01 站创建一台设备和一把直流枪。重复导入保留已生成的二维码。[演示设备 SQL](sql/demo_equipment.sql)
+
+```sh
+mysql -u "$DB_USER" -p --default-character-set=utf8mb4 star_charge < sql/demo_equipment.sql
+```
+
 ## 接口验收
 
 ```sh
@@ -105,7 +115,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V4 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V5 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

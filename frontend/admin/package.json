@@ -8,6 +8,10 @@
   },
   "dependencies": {
     "element-plus": "^2.11.8",
-    "pinia": "3.0.4"
+    "pinia": "3.0.4",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
   }
 }

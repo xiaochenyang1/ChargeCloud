@@ -28,7 +28,7 @@ public class SecurityConfig {
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS);
         http.authorizeRequests()
                 .antMatchers(HttpMethod.POST, "/api/v1/admin/login").permitAll()
-                .antMatchers(HttpMethod.GET, "/api/v1/stations", "/actuator/health", "/v3/api-docs",
+                .antMatchers(HttpMethod.GET, "/api/v1/stations", "/api/v1/scan/guns/*", "/actuator/health", "/v3/api-docs",
                         "/v3/api-docs.yaml", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
                 .antMatchers("/error").permitAll()
                 .antMatchers("/api/v1/admin/**").authenticated()

@@ -1,10 +1,11 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
-import { createRouter, createWebHashHistory, RouterView } from "vue-router";
+import { createRouter, createWebHashHistory } from "vue-router";
 import { api } from "../../shared/api";
 import { useSession } from "./session";
 import Login from "./Login.vue";
 import Console from "./Console.vue";
+import App from "./App.vue";
 import "../../shared/theme.css";
 import "./style.css";
 const pinia = createPinia(),
@@ -14,6 +15,11 @@ const router = createRouter({
   routes: [
     { path: "/login", component: Login },
     { path: "/", component: Console },
+    {
+      path: "/stations/:stationId/equipment",
+      component: () => import("./EquipmentPage.vue"),
+      props: true,
+    },
   ],
 });
 router.beforeEach((to) =>
@@ -40,4 +46,4 @@ api.interceptors.response.use(
     return Promise.reject(error);
   },
 );
-createApp(RouterView).use(pinia).use(router).mount("#app");
+createApp(App).use(pinia).use(router).mount("#app");

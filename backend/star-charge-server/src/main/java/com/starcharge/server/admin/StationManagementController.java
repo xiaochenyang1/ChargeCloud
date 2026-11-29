@@ -3,6 +3,7 @@ package com.starcharge.server.admin;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.starcharge.server.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import java.math.BigDecimal;
@@ -14,6 +15,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 @Validated
+@Tag(name="站点建档与授权")
 @RestController
 @RequestMapping(value="/api/v1/admin", produces="application/json")
 @SecurityRequirement(name="adminBearer")

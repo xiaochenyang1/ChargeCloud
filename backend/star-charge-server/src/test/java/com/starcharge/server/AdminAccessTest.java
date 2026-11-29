@@ -179,6 +179,13 @@ class AdminAccessTest {
         assertTrue(paths.get(STATIONS + "/{id}/publication").at("/put/responses").has("401"));
         for (JsonNode path : paths) {
             for (JsonNode operation : path) {
+                String operationId = operation.path("operationId").asText();
+                assertTrue(operation.path("summary").asText().matches(".*[\\p{IsHan}].*"), operationId);
+                JsonNode tags = operation.path("tags");
+                assertTrue(tags.isArray() && tags.size() > 0, operationId);
+                for (JsonNode tag : tags) {
+                    assertTrue(tag.asText().matches(".*[\\p{IsHan}].*"), operationId);
+                }
                 assertTrue(operation.at("/responses/200/content").has("application/json"),
                         operation.path("operationId").asText());
             }

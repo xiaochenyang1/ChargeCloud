@@ -40,8 +40,19 @@ public class AdminStationService {
     }
 
     public AdminStation detail(long adminId, long stationId) {
-        List<AdminStation> rows = db.query(SELECT + "WHERE s.id = ? AND " + CAN_READ, STATION, stationId, adminId);
+        return findReadable(adminId, stationId, false);
+    }
+
+    private AdminStation findReadable(long adminId, long stationId, boolean lock) {
+        String query = SELECT + "WHERE s.id = ? AND " + CAN_READ + (lock ? " FOR UPDATE" : "");
+        List<AdminStation> rows = db.query(query, STATION, stationId, adminId);
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    AdminStation equipmentStation(long actor, long stationId, boolean lock) {
+        AdminStation station = findReadable(actor, stationId, lock);
+        if (station == null) throw AdminProblem.notFound();
+        return station;
     }
 
     AdminStation writable(long adminId, long stationId) {

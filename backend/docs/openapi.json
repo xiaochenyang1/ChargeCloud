@@ -9,13 +9,22 @@
     "description" : "Generated server url"
   } ],
   "paths" : {
-    "/api/v1/admin/stations/{id}" : {
+    "/api/v1/admin/stations/{stationId}/devices/{deviceId}" : {
       "get" : {
-        "tags" : [ "后台站点" ],
-        "summary" : "读取授权站点详情",
-        "operationId" : "getAdminStation",
+        "tags" : [ "充电设备" ],
+        "summary" : "查看充电设备详情",
+        "operationId" : "getDevice",
         "parameters" : [ {
-          "name" : "id",
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "deviceId",
           "in" : "path",
           "required" : true,
           "schema" : {
@@ -25,6 +34,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -45,8 +64,229 @@
               }
             }
           },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDevice"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "put" : {
+        "tags" : [ "充电设备" ],
+        "summary" : "编辑充电设备资料",
+        "operationId" : "updateDevice",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "deviceId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeviceDetails"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
           "409" : {
             "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDevice"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/devices/{deviceId}/guns/{gunId}" : {
+      "put" : {
+        "tags" : [ "充电枪管理" ],
+        "summary" : "编辑充电枪类型和功率",
+        "operationId" : "updateGun",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "deviceId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "gunId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GunDetails"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGun"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{id}" : {
+      "get" : {
+        "tags" : [ "后台站点" ],
+        "summary" : "读取授权站点详情",
+        "operationId" : "getAdminStation",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -65,22 +305,22 @@
               }
             }
           },
-          "401" : {
-            "description" : "需要有效的后台令牌",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
           "200" : {
             "description" : "成功",
             "content" : {
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseAdminStation"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
                 }
               }
             }
@@ -91,7 +331,7 @@
         } ]
       },
       "put" : {
-        "tags" : [ "station-management-controller" ],
+        "tags" : [ "站点建档与授权" ],
         "summary" : "更新站点资料与营业状态",
         "operationId" : "edit",
         "parameters" : [ {
@@ -115,6 +355,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -127,16 +377,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -188,6 +428,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -208,28 +458,8 @@
               }
             }
           },
-          "409" : {
-            "description" : "Conflict",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
           "404" : {
             "description" : "站点不存在或无发布权限",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "需要有效的后台令牌",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -247,6 +477,16 @@
                 }
               }
             }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -256,7 +496,7 @@
     },
     "/api/v1/admin/stations/{id}/managers/{username}" : {
       "put" : {
-        "tags" : [ "station-management-controller" ],
+        "tags" : [ "站点建档与授权" ],
         "summary" : "为已有的本运营商站长分配站点",
         "operationId" : "assign",
         "parameters" : [ {
@@ -279,6 +519,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -291,16 +541,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -325,7 +565,7 @@
         } ]
       },
       "delete" : {
-        "tags" : [ "station-management-controller" ],
+        "tags" : [ "站点建档与授权" ],
         "summary" : "解除该站点的站长授权",
         "operationId" : "revoke",
         "parameters" : [ {
@@ -348,6 +588,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -360,16 +610,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -394,13 +634,13 @@
         } ]
       }
     },
-    "/api/v1/admin/stations/{id}/managers" : {
+    "/api/v1/admin/stations/{stationId}/devices" : {
       "get" : {
-        "tags" : [ "station-management-controller" ],
-        "summary" : "查询已分配给站点的站长",
-        "operationId" : "managers",
+        "tags" : [ "充电设备" ],
+        "summary" : "查询站点充电设备",
+        "operationId" : "listDevices",
         "parameters" : [ {
-          "name" : "id",
+          "name" : "stationId",
           "in" : "path",
           "required" : true,
           "schema" : {
@@ -408,8 +648,39 @@
             "type" : "integer",
             "format" : "int64"
           }
+        }, {
+          "name" : "afterId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int64",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -430,8 +701,303 @@
               }
             }
           },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageDevice"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "充电设备" ],
+        "summary" : "登记充电设备",
+        "description" : "设备编号全平台唯一。运营商管理员及获配该站的站长可建档。",
+        "operationId" : "registerDevice",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewDevice"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
           "409" : {
             "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDevice"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/devices/{deviceId}/guns" : {
+      "get" : {
+        "tags" : [ "充电枪管理" ],
+        "summary" : "查询设备下的充电枪",
+        "operationId" : "listGuns",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "deviceId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "afterId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int64",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageGun"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "充电枪管理" ],
+        "summary" : "登记充电枪并绑定二维码",
+        "description" : "枪号在同一设备内唯一。每把枪使用固定的扫码标识。",
+        "operationId" : "registerGun",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "deviceId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewGun"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGun"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{id}/managers" : {
+      "get" : {
+        "tags" : [ "站点建档与授权" ],
+        "summary" : "查询已分配给站点的站长",
+        "operationId" : "managers",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -456,7 +1022,7 @@
         } ]
       },
       "post" : {
-        "tags" : [ "station-management-controller" ],
+        "tags" : [ "站点建档与授权" ],
         "summary" : "开通站长账号并分配到该站点",
         "operationId" : "createManager",
         "parameters" : [ {
@@ -480,6 +1046,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -492,16 +1068,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -528,7 +1094,7 @@
     },
     "/api/v1/admin/operators" : {
       "post" : {
-        "tags" : [ "operator-controller" ],
+        "tags" : [ "运营商管理" ],
         "summary" : "开通运营商及首位管理员",
         "operationId" : "onboard",
         "requestBody" : {
@@ -542,6 +1108,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -554,16 +1130,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -590,7 +1156,7 @@
     },
     "/api/v1/admin/operators/{tenantId}/stations" : {
       "post" : {
-        "tags" : [ "station-management-controller" ],
+        "tags" : [ "站点建档与授权" ],
         "summary" : "在获授权的运营商下新建站点草稿",
         "operationId" : "create",
         "parameters" : [ {
@@ -614,6 +1180,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -626,16 +1202,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -677,6 +1243,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -689,16 +1265,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -759,6 +1325,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -779,8 +1355,56 @@
               }
             }
           },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseStationPagePublicStation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scan/guns/{token}" : {
+      "get" : {
+        "tags" : [ "车主扫码" ],
+        "summary" : "扫码查看充电枪资料",
+        "description" : "仅展示启用运营商旗下、已发布且营业站点的枪位资料。",
+        "operationId" : "scanGun",
+        "parameters" : [ {
+          "name" : "token",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
           "409" : {
             "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -794,7 +1418,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseStationPagePublicStation"
+                  "$ref" : "#/components/schemas/ApiResponseScannedGun"
                 }
               }
             }
@@ -831,6 +1455,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -845,26 +1479,6 @@
             "description" : "Internal Server Error",
             "content" : {
               "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "需要有效的后台令牌",
-            "content" : {
-              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
                 }
@@ -880,6 +1494,16 @@
                 }
               }
             }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -889,10 +1513,20 @@
     },
     "/api/v1/admin/me" : {
       "get" : {
-        "tags" : [ "operator-controller" ],
+        "tags" : [ "运营商管理" ],
         "summary" : "查询本人平台权限和可管理的运营商",
         "operationId" : "me",
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -905,16 +1539,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -953,6 +1577,122 @@
           },
           "data" : {
             "type" : "object"
+          }
+        }
+      },
+      "DeviceDetails" : {
+        "required" : [ "name" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "manufacturer" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "model" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseDevice" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Device"
+          }
+        }
+      },
+      "Device" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "stationId" : {
+            "type" : "string"
+          },
+          "deviceCode" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "manufacturer" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "connectionStatus" : {
+            "type" : "string"
+          }
+        }
+      },
+      "GunDetails" : {
+        "required" : [ "connectorType", "maxPowerKw" ],
+        "type" : "object",
+        "properties" : {
+          "connectorType" : {
+            "pattern" : "AC|DC",
+            "type" : "string"
+          },
+          "maxPowerKw" : {
+            "minimum" : 0.01,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          }
+        }
+      },
+      "ApiResponseGun" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Gun"
+          }
+        }
+      },
+      "Gun" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "deviceId" : {
+            "type" : "string"
+          },
+          "gunNo" : {
+            "type" : "string"
+          },
+          "connectorType" : {
+            "type" : "string"
+          },
+          "gunStatus" : {
+            "type" : "string"
+          },
+          "qrToken" : {
+            "type" : "string"
+          },
+          "maxPowerKw" : {
+            "type" : "number"
           }
         }
       },
@@ -1085,6 +1825,50 @@
             "items" : {
               "type" : "string"
             }
+          }
+        }
+      },
+      "NewDevice" : {
+        "required" : [ "deviceCode", "name" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "manufacturer" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "model" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "deviceCode" : {
+            "pattern" : "[A-Za-z0-9_-]{1,64}",
+            "type" : "string"
+          }
+        }
+      },
+      "NewGun" : {
+        "required" : [ "connectorType", "gunNo", "maxPowerKw" ],
+        "type" : "object",
+        "properties" : {
+          "connectorType" : {
+            "pattern" : "AC|DC",
+            "type" : "string"
+          },
+          "maxPowerKw" : {
+            "minimum" : 0.01,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "gunNo" : {
+            "pattern" : "[A-Za-z0-9_-]{1,32}",
+            "type" : "string"
           }
         }
       },
@@ -1326,6 +2110,49 @@
           }
         }
       },
+      "ApiResponseScannedGun" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScannedGun"
+          }
+        }
+      },
+      "ScannedGun" : {
+        "type" : "object",
+        "properties" : {
+          "stationName" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "deviceCode" : {
+            "type" : "string"
+          },
+          "connectionStatus" : {
+            "type" : "string"
+          },
+          "gunNo" : {
+            "type" : "string"
+          },
+          "connectorType" : {
+            "type" : "string"
+          },
+          "gunStatus" : {
+            "type" : "string"
+          },
+          "maxPowerKw" : {
+            "type" : "number"
+          }
+        }
+      },
       "ApiResponseStationPageAdminStation" : {
         "type" : "object",
         "properties" : {
@@ -1353,6 +2180,62 @@
             "type" : "string",
             "description" : "下一页的 afterId，末页为空",
             "nullable" : true
+          }
+        }
+      },
+      "ApiResponsePageDevice" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageDevice"
+          }
+        }
+      },
+      "PageDevice" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Device"
+            }
+          },
+          "nextAfterId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponsePageGun" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageGun"
+          }
+        }
+      },
+      "PageGun" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Gun"
+            }
+          },
+          "nextAfterId" : {
+            "type" : "string"
           }
         }
       },
