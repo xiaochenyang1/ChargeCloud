@@ -4,12 +4,12 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 对外业务 API，持有业务数据库和 Flyway 迁移。首个接口供车主浏览公开站点。 |
+| `star-charge-server` | 8080 | 公开站点目录、后台账号登录、授权站点查询与发布，以及业务数据库迁移和 OpenAPI 文档。 |
 | `star-charge-device` | 8081 | 独立进程及健康检查。后续负责设备会话、MQTT 和指令回执。 |
 
 ## 构建和启动
 
-以下命令在 `backend/` 目录执行。先运行 `mvn -version` 确认 Maven 使用 Java 1.8。macOS 可执行 `export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)` 并将 `$JAVA_HOME/bin` 放到 `PATH` 首位。构建时业务服务集成测试使用 H2 的 MySQL 兼容模式，随测试执行正式 V1 迁移。
+以下命令在 `backend/` 目录执行。先运行 `mvn -version` 确认 Maven 使用 Java 1.8。macOS 可执行 `export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)` 并将 `$JAVA_HOME/bin` 放到 `PATH` 首位。构建时业务服务集成测试使用 H2 的 MySQL 兼容模式执行正式 Flyway 迁移。
 
 ```sh
 mvn clean verify
@@ -47,6 +47,12 @@ java -jar star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.jar
 ```mermaid
 erDiagram
     operator_tenant ||--o{ charge_station : owns
+    sys_admin ||--o{ sys_admin_tenant : joins
+    operator_tenant ||--o{ sys_admin_tenant : authorizes
+    sys_admin_tenant ||--o{ sys_admin_role : receives
+    sys_role ||--o{ sys_admin_role : assigns
+    sys_admin_tenant ||--o{ sys_admin_station : delegates
+    charge_station ||--o{ sys_admin_station : scopes
     operator_tenant {
         BIGINT id PK
         VARCHAR tenant_code UK
@@ -100,3 +106,27 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
 在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 成功记录只有一条。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+
+## 使用 Apifox 测试后台权限
+
+1. 在 IDEA 重新加载 Maven 工程，重启 **ServerApplication**。沿用现有数据库连接。Flyway 自动执行 [V2 迁移](star-charge-server/src/main/resources/db/migration/V2__admin_access.sql)，新增后台账号、角色、运营商及站点授权表，以及登录和发布审计表。
+2. 在已导入 `sql/demo.sql` 的本地开发库执行下面的脚本。命令提示输入 MySQL 的 `star_charge` 密码。脚本可重复运行，示例登录账号由此步骤创建。
+
+   ```sh
+   mysql -h 127.0.0.1 -u star_charge -p --default-character-set=utf8mb4 star_charge < sql/demo_admin.sql
+   ```
+
+3. 在 Apifox 桌面端打开项目，进入「项目设置 → 导入数据」，选择 OpenAPI/Swagger，按 URL 导入 `http://localhost:8080/v3/api-docs`。也可以直接选择 [openapi.json](docs/openapi.json) 文件。请求环境的前置 URL 填 `http://localhost:8080`。后续可用同一地址重新导入或配置定时导入。
+4. 先发 `POST /api/v1/admin/login`，Body 选 JSON。开发账号甲使用 `{"username":"demo_admin_a","password":"DemoA-Local-2026"}`，乙使用 `{"username":"demo_admin_b","password":"DemoB-Local-2026"}`。
+5. 复制响应的 `data.accessToken`，在受保护接口的 Auth 中选择 **Bearer Token**，粘贴令牌值。Apifox 会生成 `Authorization: Bearer …` 请求头。需要对比两个账号时，可分别将令牌保存为本地环境变量 `token_a`、`token_b`，在 Token 一栏使用 `{{token_a}}` 或 `{{token_b}}`。
+
+| 在 Apifox 发送的请求 | 对示例数据的预期结果 |
+| --- | --- |
+| `GET /api/v1/stations`，匿名 | 返回两家运营商的已发布站点。 |
+| `GET /api/v1/admin/stations` | 无令牌时返回 401。甲登录后看到滨江示例站和本方草稿，乙只看到城北示例站。支持 `size` 和 `afterId`。 |
+| `GET /api/v1/admin/stations/{id}` | 先用乙的列表取得城北示例站 ID，再用甲的令牌查此 ID，返回 404。乙查同一 ID 返回 200。 |
+| `PUT /api/v1/admin/stations/{id}/publication` | 甲用 `{"published":true}` 发布本方草稿后，公开列表多一个站点。改回 `false` 可恢复示例数据。甲修改乙的站点返回 404。 |
+
+权限在每次操作时读取。运营商管理员可以读写所授权运营商的站点。站长只能读取分配的站点。发布状态变更与审计记录在同一事务内提交。后台账号使用 BCrypt 校验密码，连续五次密码错误锁定十五分钟。JWT 有效期为一小时。本机默认每次启动生成随机签名密钥，重启后重新登录即可。多实例或需要重启后继续使用旧令牌时，为各实例配置相同的 `ADMIN_JWT_SECRET`，内容为至少 32 个随机字节的 Base64 表示，可用 `openssl rand -base64 32` 生成。
+
+SpringDoc 1.8.0 从业务控制器生成接口文档。修改接口后执行 `mvn clean verify`，将 `star-charge-server/target/openapi.json` 复制到 `docs/openapi.json` 即可更新随工程交付的导入文件。

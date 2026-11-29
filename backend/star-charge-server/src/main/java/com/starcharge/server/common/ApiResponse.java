@@ -15,7 +15,7 @@ public class ApiResponse<T> {
         return new ApiResponse<>("OK", "", data);
     }
 
-    public static ApiResponse<Void> error(String code, String message) {
+    public static <T> ApiResponse<T> error(String code, String message) {
         return new ApiResponse<>(code, message, null);
     }
 

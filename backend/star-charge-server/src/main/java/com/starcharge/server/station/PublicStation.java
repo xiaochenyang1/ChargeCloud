@@ -1,6 +1,7 @@
 package com.starcharge.server.station;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 public class PublicStation {
     private final long id;
@@ -16,6 +17,7 @@ public class PublicStation {
     }
 
     @JsonFormat(shape = JsonFormat.Shape.STRING)
+    @Schema(type = "string", example = "1")
     public long getId() {
         return id;
     }
