@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
@@ -160,27 +161,35 @@ onBeforeUnmount(() => {
   <div class="meter">
     <header>
       <h3>充电计量</h3>
-      <button :disabled="busy || closed" @click="refresh">刷新计量</button>
+      <van-button :disabled="busy || closed" @click="refresh">
+        刷新计量
+      </van-button>
     </header>
     <p class="status" role="status">{{ status }}</p>
     <div v-if="meter?.sampledAt != null" class="metrics">
       <div>
-        <span>{{ terminal() ? "末次采样电量" : "已充电量" }}</span><strong
-          >{{ meter.energyKwh?.toFixed(3) }} <small>kWh</small></strong
-        >
+        <span>{{ terminal() ? "末次采样电量" : "已充电量" }}</span>
+        <strong>
+          {{ meter.energyKwh?.toFixed(3) }}
+          <small>kWh</small>
+        </strong>
       </div>
       <div>
-        <span>采样功率</span
-        ><strong>{{ meter.powerKw }} <small>kW</small></strong>
+        <span>采样功率</span>
+        <strong>
+          {{ meter.powerKw }}
+          <small>kW</small>
+        </strong>
       </div>
       <div>
-        <span>{{
-          terminal() ? "末次采样预估费用" : "预估费用"
-        }}</span><strong>{{
-          meter.estimatedAmount == null
-            ? "待核对"
-            : "¥" + meter.estimatedAmount.toFixed(2)
-        }}</strong>
+        <span>{{ terminal() ? "末次采样预估费用" : "预估费用" }}</span>
+        <strong>
+          {{
+            meter.estimatedAmount == null
+              ? "待核对"
+              : "¥" + meter.estimatedAmount.toFixed(2)
+          }}
+        </strong>
       </div>
     </div>
     <p v-if="meter?.priceIssue" class="notice">
@@ -209,7 +218,7 @@ onBeforeUnmount(() => {
   margin: 18px 0 22px;
   padding: 16px;
   border-radius: 10px;
-  background: #f1f7f4;
+  background: var(--surface);
 }
 .meter header {
   display: flex;
@@ -220,18 +229,11 @@ onBeforeUnmount(() => {
 .metrics strong {
   margin: 0;
 }
-.meter button {
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 6px 10px;
-  color: var(--brand);
-}
 .status,
 .metrics span,
 .meter dt {
   font-size: 13px;
-  color: #426056;
+  color: var(--muted);
 }
 .metrics {
   display: grid;
@@ -244,7 +246,7 @@ onBeforeUnmount(() => {
 }
 .metrics strong {
   font-size: 20px;
-  color: #184e40;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }

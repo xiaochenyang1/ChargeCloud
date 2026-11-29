@@ -1,6 +1,14 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElDialog,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
+  ElSegmented,
+  ElTag,
+} from "element-plus";
 import { onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
 import {
   api,
   errorText,
@@ -9,15 +17,10 @@ import {
   type AdminStation,
   type Operator,
 } from "../../shared/api";
-import { ElDialog } from "element-plus";
-import "element-plus/es/components/dialog/style/css";
 import StationForm from "./StationForm.vue";
 import StationManagers from "./StationManagers.vue";
 import Onboarding from "./Onboarding.vue";
-import { useSession } from "./session";
-const router = useRouter(),
-  session = useSession(),
-  error = ref(""),
+const error = ref(""),
   busy = ref(false);
 const tab = ref("stations");
 const access = ref<{
@@ -73,10 +76,6 @@ async function publish(station: AdminStation) {
 }
 const rows = ref<AdminStation[]>([]),
   cursor = ref<string | null>(null);
-function logout() {
-  session.clear();
-  void router.replace("/login");
-}
 async function load(more = false) {
   busy.value = true;
   error.value = "";
@@ -95,57 +94,66 @@ async function load(more = false) {
 onMounted(init);
 </script>
 <template>
-  <header class="top">
-    <div class="brand">
-      <span class="mark" aria-hidden="true">ϟ</span> 星能充
-      <small>运营管理</small>
-    </div>
-    <button @click="logout">退出登录</button>
-  </header>
   <main class="workspace">
-    <nav v-if="access?.platformAdmin">
-      <button
-        :class="{ active: tab === 'operators' }"
-        @click="tab = 'operators'"
-      >
-        运营商入驻</button
-      ><button
-        :class="{ active: tab === 'stations' }"
-        @click="tab = 'stations'"
-      >
-        站点管理
-      </button>
-    </nav>
-    <Onboarding v-if="tab === 'operators' && access?.platformAdmin" /><template
-      v-else
+    <nav
+      class="console-switch"
+      v-if="access?.platformAdmin"
+      aria-label="管理范围"
     >
+      <el-segmented
+        v-model="tab"
+        :options="[
+          { label: '运营商入驻', value: 'operators' },
+          { label: '站点管理', value: 'stations' },
+        ]"
+      />
+    </nav>
+    <Onboarding v-if="tab === 'operators' && access?.platformAdmin" />
+    <template v-else>
       <div class="heading">
         <h1>站点管理</h1>
         <div class="actions">
-          <button :disabled="busy" @click="access ? load() : init()">
-            刷新</button
-          ><button
+          <el-button :disabled="busy" @click="access ? load() : init()">
+            刷新
+          </el-button>
+          <el-button
             v-if="access?.managedOperators.length"
-            class="primary"
+            type="primary"
             @click="edit(null)"
           >
             新建站点
-          </button>
+          </el-button>
         </div>
       </div>
-      <div class="actions" v-if="access?.managedOperators.length">
-        <template v-for="operator in access.managedOperators" :key="operator.id">
-          <router-link class="action" :to="`/operators/${operator.id}/membership-plans`">
-            {{ operator.name }} · 会员套餐
-          </router-link>
-          <router-link class="action" :to="`/operators/${operator.id}/finance`">
-            {{ operator.name }} · 每日资金对账
-          </router-link>
-          <router-link class="action" :to="`/operators/${operator.id}/reports`">
-            {{ operator.name }} · 财务报表
-          </router-link>
-        </template>
-      </div>
+      <section
+        v-if="access?.managedOperators.length"
+        class="operator-services"
+        aria-label="运营商服务"
+      >
+        <article v-for="operator in access.managedOperators" :key="operator.id">
+          <h2>{{ operator.name }}</h2>
+          <div class="actions">
+            <router-link
+              class="action"
+              :to="`/operators/${operator.id}/membership-plans`"
+            >
+              会员套餐
+            </router-link>
+            <router-link
+              class="action"
+              :to="`/operators/${operator.id}/finance`"
+            >
+              每日资金对账
+            </router-link>
+            <router-link
+              class="action"
+              :to="`/operators/${operator.id}/reports`"
+            >
+              财务报表
+            </router-link>
+          </div>
+        </article>
+      </section>
       <p role="status" class="notice" v-if="notice">{{ notice }}</p>
       <section class="panel">
         <p v-if="error" role="alert" class="error">{{ error }}</p>
@@ -154,33 +162,74 @@ onMounted(init);
         </p>
         <article class="row" v-for="s in rows" :key="s.id">
           <div>
-            <h2>{{ s.name }}</h2>
-            <p>{{ s.city }} · {{ s.address }}</p>
+            <div class="station-title">
+              <h2>{{ s.name }}</h2>
+              <el-tag
+                round
+                effect="light"
+                :type="s.published ? 'success' : 'info'"
+              >
+                {{ s.published ? "已发布" : "草稿" }}
+              </el-tag>
+            </div>
+            <p>
+              {{ s.city }} · {{ s.address }} ·
+              {{ s.operatingStatus === "OPEN" ? "营业" : "暂停营业" }}
+            </p>
           </div>
           <div class="actions">
-            <span class="status"
-              >{{ s.published ? "已发布" : "草稿" }} ·
-              {{ s.operatingStatus === "OPEN" ? "营业" : "暂停营业" }}</span
-            ><router-link class="action" :to="`/stations/${s.id}/equipment`"
-              >设备与充电枪</router-link
-            ><router-link class="action" :to="`/stations/${s.id}/pricing`"
-              >站点计费</router-link
-            ><router-link class="action" :to="`/stations/${s.id}/billing`"
-              >订单核账</router-link
-            ><router-link class="action" :to="`/operators/${s.tenantId}/finance/${s.id}`">站点资金对账</router-link
-            ><router-link class="action" :to="`/operators/${s.tenantId}/reports/${s.id}`">站点财务报表</router-link
-            ><template v-if="canEdit(s)"
-              ><button @click="edit(s)">编辑</button
-              ><button @click="manage(s)">分配站长</button
-              ><button :disabled="busy" @click="publish(s)">
-                {{ s.published ? "撤回" : "发布" }}
-              </button></template
-            >
+            <router-link class="action" :to="`/stations/${s.id}/equipment`">
+              设备与充电枪
+            </router-link>
+            <router-link class="action" :to="`/stations/${s.id}/billing`">
+              订单核账
+            </router-link>
+            <el-button v-if="canEdit(s)" @click="edit(s)">编辑</el-button>
+            <el-dropdown trigger="click">
+              <el-button>更多操作</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    @click="$router.push(`/stations/${s.id}/pricing`)"
+                  >
+                    站点计费
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    @click="
+                      $router.push(`/operators/${s.tenantId}/finance/${s.id}`)
+                    "
+                  >
+                    站点资金对账
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    @click="
+                      $router.push(`/operators/${s.tenantId}/reports/${s.id}`)
+                    "
+                  >
+                    站点财务报表
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="canEdit(s)"
+                    divided
+                    @click="manage(s)"
+                  >
+                    分配站长
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="canEdit(s)"
+                    :disabled="busy"
+                    @click="publish(s)"
+                  >
+                    {{ s.published ? "撤回" : "发布" }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
         </article>
-        <button v-if="cursor" :disabled="busy" @click="load(true)">
+        <el-button v-if="cursor" :disabled="busy" @click="load(true)">
           加载更多
-        </button>
+        </el-button>
       </section>
     </template>
     <el-dialog
@@ -188,20 +237,24 @@ onMounted(init);
       destroy-on-close
       :title="selected ? '编辑站点' : '新建站点'"
       width="580px"
-      ><StationForm
+    >
+      <StationForm
         v-if="editor && access"
         :station="selected"
         :operators="access.managedOperators"
         @saved="saved"
-    /></el-dialog>
+      />
+    </el-dialog>
     <el-dialog
       v-model="managerDialog"
       destroy-on-close
       :title="'分配站长 · ' + (selected?.name || '')"
       width="460px"
-      ><StationManagers
+    >
+      <StationManagers
         v-if="managerDialog && selected"
         :station-id="selected.id"
-    /></el-dialog>
+      />
+    </el-dialog>
   </main>
 </template>

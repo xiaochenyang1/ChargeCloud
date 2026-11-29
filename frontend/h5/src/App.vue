@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { Icon as VanIcon } from "vant";
-import "vant/es/icon/style";
-import { RouterView, useRoute } from "vue-router";
+import {
+  Icon as VanIcon,
+  Tabbar as VanTabbar,
+  TabbarItem as VanTabbarItem,
+} from "vant";
+import { RouterView, useRoute, useRouter } from "vue-router";
 
 const route = useRoute();
+const router = useRouter();
 const navigation = [
   { path: "/", label: "找站", icon: "location-o" },
   { path: "/orders", label: "订单", icon: "orders-o" },
@@ -17,39 +21,84 @@ const navigation = [
     <header class="masthead">
       <router-link class="wordmark" to="/" aria-label="星能充首页">
         <span class="bolt" aria-hidden="true"></span>
-        <span>星能充<small lang="en">StarCharge</small></span>
+        <span>
+          星能充
+          <small lang="en">StarCharge</small>
+        </span>
       </router-link>
       <router-link class="plans-link" to="/membership-plans">
-        <van-icon name="vip-card-o" aria-hidden="true" />会员套餐
+        <van-icon name="vip-card-o" aria-hidden="true" />
+        会员套餐
       </router-link>
     </header>
     <RouterView />
-    <nav class="tab-bar" aria-label="车主主导航">
-      <router-link
-        v-for="item in navigation"
-        :key="item.path"
-        :to="item.path"
-        :aria-current="route.meta.tab === item.path ? 'location' : undefined"
+    <nav aria-label="车主主导航">
+      <van-tabbar
+        class="tab-bar"
+        :model-value="String(route.meta.tab || '')"
+        safe-area-inset-bottom
       >
-        <span><van-icon :name="item.icon" aria-hidden="true" /></span
-        >{{ item.label }}
-      </router-link>
+        <van-tabbar-item
+          v-for="item in navigation"
+          :key="item.path"
+          :name="item.path"
+          :icon="item.icon"
+          :aria-label="item.label"
+          @click="router.push(item.path)"
+          @keydown.enter.prevent="router.push(item.path)"
+          @keydown.space.prevent="router.push(item.path)"
+        >
+          {{ item.label }}
+        </van-tabbar-item>
+      </van-tabbar>
     </nav>
   </div>
 </template>
 
 <style>
-:root {
-  --brand: #146447;
-  --ink: #172d23;
-  --line: #d8e1d8;
-  --surface: #f6f8f3;
-  --muted: #53685a;
+:root:root {
   --driver-width: 640px;
-  color: var(--ink);
-  background: #e7ece6;
+  --van-primary-color: var(--brand);
+  --van-text-color: var(--ink);
+  --van-text-color-2: var(--muted);
+  --van-tabs-card-height: 44px;
+  --van-button-radius: 11px;
+  --van-tabbar-height: 56px;
+  --van-tabbar-item-active-color: var(--brand);
+  --van-popup-round-radius: 22px;
+  --van-overlay-background: rgb(22 26 34 / 42%);
+  --van-field-input-text-color: var(--ink);
+  --van-field-placeholder-text-color: #757a82;
+  --van-cell-font-size: 16px;
+  background: #eeeef1;
   -webkit-text-size-adjust: 100%;
 }
+.driver-app .operator-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+.driver-app .van-field__control {
+  font-size: 16px;
+}
+.van-popup--bottom {
+  max-width: var(--driver-width);
+  margin-inline: auto;
+  right: 0;
+}
+.van-picker__cancel,
+.van-picker__confirm {
+  min-height: 44px;
+}
+.driver-app .van-button {
+  min-height: 44px;
+}
+.driver-app main > h1 {
+  letter-spacing: -0.04em;
+}
+
 .driver-app {
   max-width: var(--driver-width);
   min-height: 100vh;
@@ -62,12 +111,6 @@ const navigation = [
 .driver-app > main {
   width: 100%;
   overflow-wrap: anywhere;
-}
-.driver-app main :where(button, select) {
-  min-height: 44px;
-}
-.driver-app main :where(select, input) {
-  max-width: 100%;
 }
 .driver-app :where(input, select):focus-visible {
   outline: 2px solid var(--brand);
@@ -87,8 +130,7 @@ const navigation = [
   border-bottom: 1px solid var(--line);
 }
 .wordmark,
-.plans-link,
-.tab-bar a {
+.plans-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -114,7 +156,7 @@ const navigation = [
   width: 36px;
   height: 39px;
   border-radius: 11px 5px 11px 5px;
-  background: #184831;
+  background: #25363b;
 }
 .bolt::after {
   content: "";
@@ -132,48 +174,20 @@ const navigation = [
   font-size: 20px;
   color: var(--brand);
 }
-.tab-bar {
-  position: fixed;
-  z-index: 5;
-  bottom: 0;
+.tab-bar.van-tabbar {
   left: 50%;
   transform: translateX(-50%);
   width: min(100%, var(--driver-width));
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 5px max(8px, env(safe-area-inset-right))
-    calc(5px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  border-top: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(18px);
 }
-.tab-bar a {
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
+.van-tabbar-item {
   min-height: 48px;
-  color: #57665b;
-  font-size: 12px;
-  font-weight: 550;
-}
-.tab-bar span {
-  display: grid;
-  place-items: center;
-  height: 26px;
-  width: 50px;
-  border-radius: 10px;
-  font-size: 21px;
-}
-.tab-bar a[aria-current] {
-  color: #144b31;
-  font-weight: 750;
-}
-.tab-bar a[aria-current] span {
-  background: #dff2c3;
 }
 @media (max-height: 480px) and (orientation: landscape) {
-  .tab-bar {
+  .tab-bar.van-tabbar {
     position: static;
     transform: none;
-    margin-top: 16px;
   }
   .driver-app {
     padding-bottom: 0;

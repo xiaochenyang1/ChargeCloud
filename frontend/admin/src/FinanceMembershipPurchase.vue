@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton } from "element-plus";
 import { onBeforeUnmount, ref } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import type { MemberPurchase } from "../../shared/membership";
@@ -35,14 +36,14 @@ async function toggle() {
 onBeforeUnmount(() => controller.abort());
 </script>
 <template>
-  <button
-    type="button"
+  <el-button
+    native-type="button"
     :disabled="busy"
     :aria-expanded="!!purchase"
     @click="toggle"
   >
     {{ purchase ? "收起会员购买单" : "查看会员购买单" }}
-  </button>
+  </el-button>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <section v-if="purchase" aria-label="会员购买单快照" class="purchase">
     <strong>{{ purchase.planName }} · {{ states[purchase.state] }}</strong>

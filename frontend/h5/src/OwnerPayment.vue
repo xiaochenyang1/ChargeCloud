@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
@@ -57,10 +58,10 @@ onBeforeUnmount(() => controller.abort());
 </script>
 <template>
   <div class="payment" aria-label="账单付款">
-    <button :disabled="busy" @click="act(true)">
-      支付宝沙箱付款 ¥{{ amount.toFixed(2) }}
-    </button>
-    <button :disabled="busy" @click="act(false)">查询支付结果</button>
+    <van-button type="primary" :disabled="busy" @click="act(true)">
+      支付宝沙箱付款 ¥ {{ amount.toFixed(2) }}
+    </van-button>
+    <van-button :disabled="busy" @click="act(false)">查询支付结果</van-button>
     <p v-if="busy || message" role="status">
       {{ busy ? "正在联系支付服务…" : message }}
     </p>
@@ -71,7 +72,7 @@ onBeforeUnmount(() => controller.abort());
 .payment {
   margin: 16px 0;
 }
-.payment button {
+.payment .van-button {
   margin: 0 8px 8px 0;
 }
 </style>

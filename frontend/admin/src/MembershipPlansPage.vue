@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElForm, ElFormItem, ElInput } from "element-plus";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { api, errorText, type Page, type ResponseBody } from "../../shared/api";
 import axios from "axios";
@@ -149,43 +150,52 @@ function refresh() {
 </script>
 <template>
   <main class="workspace">
-    <router-link to="/">返回站点管理</router-link>
     <div class="heading">
       <h1>会员套餐管理</h1>
       <div class="actions">
-        <button :disabled="reading || saving" @click="refresh">
-          {{ editor ? "取消编辑并刷新列表" : "刷新列表" }}</button><button
+        <el-button :disabled="reading || saving" @click="refresh">
+          {{ editor ? "取消编辑并刷新列表" : "刷新列表" }}
+        </el-button>
+        <el-button
           v-if="ready"
-          class="primary"
+          type="primary"
           :disabled="!!editor || saving || reading"
           @click="open(null)"
         >
           新建套餐
-        </button>
+        </el-button>
       </div>
     </div>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <form v-if="editor" class="panel" @submit.prevent="change()">
+    <el-form
+      label-position="top"
+      v-if="editor"
+      class="panel"
+      @submit.prevent="change()"
+    >
       <h2>{{ editor.plan ? "编辑套餐" : "新建套餐草稿" }}</h2>
-      <label
-        >套餐名称<input
+      <el-form-item label-position="top" label="套餐名称">
+        <el-input
           v-model.trim="editor.name"
           required
           maxlength="64"
           :disabled="saving"
-      /></label>
+        />
+      </el-form-item>
       <div class="grid">
-        <label
-          >价格（元）<input
+        <el-form-item label-position="top" label="价格（元）">
+          <el-input
             v-model.trim="editor.price"
             required
             inputmode="decimal"
             pattern="[0-9]{1,8}(\.[0-9]{1,2})?"
             title="正数，最多两位小数"
-            :disabled="saving" /></label
-        ><label
-          >有效天数<input
+            :disabled="saving"
+          />
+        </el-form-item>
+        <el-form-item label-position="top" label="有效天数">
+          <el-input
             v-model="editor.durationDays"
             required
             type="number"
@@ -193,31 +203,35 @@ function refresh() {
             max="2147483647"
             step="1"
             :disabled="saving"
-        /></label>
+          />
+        </el-form-item>
       </div>
-      <label
-        >权益说明<textarea
+      <el-form-item label-position="top" label="权益说明">
+        <el-input
           v-model.trim="editor.benefits"
-          rows="4"
+          :rows="4"
           maxlength="1000"
           required
           :disabled="saving"
-        ></textarea>
-      </label>
+          type="textarea"
+        />
+      </el-form-item>
       <p v-if="editor.plan?.published">
         保存后，车主会看到更新后的价格、期限和权益。
       </p>
       <div class="actions">
-        <button type="submit" class="primary" :disabled="saving">
-          {{ editor.plan ? "保存修改" : "保存草稿" }}</button><button
-          type="button"
+        <el-button native-type="submit" type="primary" :disabled="saving">
+          {{ editor.plan ? "保存修改" : "保存草稿" }}
+        </el-button>
+        <el-button
+          native-type="button"
           :disabled="saving"
           @click="editor = null"
         >
           取消
-        </button>
+        </el-button>
       </div>
-    </form>
+    </el-form>
     <section class="panel" aria-label="套餐列表">
       <p v-if="reading" role="status">正在读取套餐…</p>
       <p v-else-if="ready && !plans.length">暂无会员套餐。</p>
@@ -231,16 +245,24 @@ function refresh() {
           <p class="benefits">{{ p.benefits }}</p>
         </div>
         <div class="actions">
-          <button :disabled="!!editor || saving || reading" @click="open(p)">
-            编辑</button
-          ><button :disabled="!!editor || saving || reading" @click="change(p)">
+          <el-button :disabled="!!editor || saving || reading" @click="open(p)">
+            编辑
+          </el-button>
+          <el-button
+            :disabled="!!editor || saving || reading"
+            @click="change(p)"
+          >
             {{ p.published ? "下架" : "上架" }}
-          </button>
+          </el-button>
         </div>
       </article>
-      <button v-if="cursor" :disabled="reading || saving" @click="load(true)">
+      <el-button
+        v-if="cursor"
+        :disabled="reading || saving"
+        @click="load(true)"
+      >
         加载更多
-      </button>
+      </el-button>
     </section>
   </main>
 </template>
@@ -273,8 +295,5 @@ form h2 {
 }
 .heading {
   margin-top: 18px;
-}
-textarea {
-  resize: vertical;
 }
 </style>

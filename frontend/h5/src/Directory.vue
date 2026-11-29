@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { Button as VanButton, Icon as VanIcon } from "vant";
-import "vant/es/button/style";
 import PriceQuote from "./PriceQuote.vue";
 import type { CurrentPrice } from "../../shared/pricing";
 import {
@@ -63,7 +62,9 @@ onMounted(() => load());
     <header class="directory-hero">
       <h1>找充电站</h1>
       <p v-if="rows.length">
-        已显示 <b>{{ rows.length }}</b> 个营业站点
+        已显示
+        <b>{{ rows.length }}</b>
+        个营业站点
       </p>
       <a
         class="photo-credit"
@@ -71,8 +72,9 @@ onMounted(() => load());
         target="_blank"
         rel="noopener"
         aria-label="查看首页照片的作者与使用许可"
-        >图 / OregonDOT</a
       >
+        图 / OregonDOT
+      </a>
     </header>
     <div class="list-heading">
       <h2>站点列表</h2>
@@ -84,8 +86,9 @@ onMounted(() => load());
         size="small"
         :loading="busy"
         @click="load()"
-        >刷新站点</van-button
       >
+        刷新站点
+      </van-button>
     </div>
     <p v-if="error" role="alert" class="state error">{{ error }}</p>
     <p v-else-if="busy && !rows.length" class="state" role="status">
@@ -99,28 +102,33 @@ onMounted(() => load());
         <h3>{{ s.name }}</h3>
         <span v-if="s.city" class="city">{{ s.city }}</span>
       </header>
-      <p><van-icon name="location-o" aria-hidden="true" />{{ s.address }}</p>
+      <p>
+        <van-icon name="location-o" aria-hidden="true" />
+        {{ s.address }}
+      </p>
       <p v-if="s.openingHours">
-        <van-icon name="clock-o" aria-hidden="true" /><span
-          >营业时间 · {{ s.openingHours }}</span
-        >
+        <van-icon name="clock-o" aria-hidden="true" />
+        <span>营业时间 · {{ s.openingHours }}</span>
       </p>
       <div class="station-actions">
         <a
           v-if="s.contactPhone"
           :href="'tel:' + s.contactPhone"
           :aria-label="`拨打站点电话 ${s.contactPhone}`"
-          ><van-icon name="phone-o" aria-hidden="true" />{{ s.contactPhone }}</a
         >
+          <van-icon name="phone-o" aria-hidden="true" />
+          {{ s.contactPhone }}
+        </a>
         <van-button
           class="price-button"
           size="small"
           round
           :loading="priceStation === s.id && priceBusy"
           @click="lookupPrice(s.id)"
-          >{{ priceStation === s.id ? "刷新费率" : "查看费率"
-          }}<van-icon name="arrow" aria-hidden="true"
-        /></van-button>
+        >
+          {{ priceStation === s.id ? "刷新费率" : "查看费率" }}
+          <van-icon name="arrow" aria-hidden="true" />
+        </van-button>
       </div>
       <div
         v-if="priceStation === s.id && !priceBusy"
@@ -131,9 +139,9 @@ onMounted(() => load());
         <PriceQuote v-else :price="price" />
       </div>
     </article>
-    <van-button v-if="cursor" block plain :loading="busy" @click="load(true)"
-      >加载更多站点</van-button
-    >
+    <van-button v-if="cursor" block plain :loading="busy" @click="load(true)">
+      加载更多站点
+    </van-button>
   </main>
 </template>
 <style scoped>
@@ -244,8 +252,8 @@ onMounted(() => load());
 .city {
   flex: none;
   max-width: 36%;
-  color: #3c644d;
-  background: #eff4e9;
+  color: #495c6b;
+  background: #f0f3f6;
   border-radius: 6px;
   padding: 3px 7px;
   font-size: 12px;
@@ -269,7 +277,7 @@ onMounted(() => load());
   flex-wrap: wrap;
   gap: 2px 12px;
   margin-top: 12px;
-  border-top: 1px solid #e6ece5;
+  border-top: 1px solid var(--line);
   padding-top: 5px;
 }
 .station-actions a {
@@ -282,8 +290,8 @@ onMounted(() => load());
 .price-button {
   margin-left: auto;
   border: none;
-  color: #204f35;
-  background: #e6f2d8;
+  color: var(--brand);
+  background: #eef4fb;
   font-weight: 650;
 }
 .price-button .van-icon {

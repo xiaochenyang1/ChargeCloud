@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElDatePicker,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElOption,
+  ElSelect,
+} from "element-plus";
 import { ref, watch, onBeforeUnmount } from "vue";
 import { useRoute } from "vue-router";
 import { api, errorText, type ResponseBody } from "../../shared/api";
@@ -88,6 +97,11 @@ async function open(order: string) {
 }
 async function submit() {
   if (!view.value || saving.value) return;
+  const at = new Date(form.value.time).getTime();
+  if (!form.value.time || !Number.isFinite(at)) {
+    error.value = "请选择有效的读数时间。";
+    return;
+  }
   const number = selected.value;
   const station = props.stationId;
   saving.value = true;
@@ -98,7 +112,7 @@ async function submit() {
       `${path()}/${number}/evidence`,
       {
         kind: f.kind,
-        at: new Date(f.time).getTime(),
+        at,
         meterKwh: f.kind === "EXCLUDE" ? null : f.meter,
         sourceNote: f.source,
       },
@@ -137,10 +151,9 @@ const labels: Record<string, string> = {
 </script>
 <template>
   <main class="workspace">
-    <router-link to="/">返回站点管理</router-link>
     <div class="heading">
       <h1>订单核账</h1>
-      <button
+      <el-button
         :disabled="busy || saving"
         @click="
           load();
@@ -149,7 +162,7 @@ const labels: Record<string, string> = {
         "
       >
         刷新
-      </button>
+      </el-button>
     </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <PendingRefunds
@@ -164,7 +177,7 @@ const labels: Record<string, string> = {
         <p v-if="!rows.length">
           {{ busy ? "正在读取订单…" : "本站暂无已结束订单。" }}
         </p>
-        <button
+        <el-button
           v-for="row in rows"
           :key="row.id"
           class="order-button"
@@ -172,13 +185,15 @@ const labels: Record<string, string> = {
           :disabled="saving"
           @click="open(row.orderNo)"
         >
-          <strong
-            >{{ row.deviceCode }} · {{ row.gunNo }} 号枪 ·
-            {{ labels[row.state] || row.state }}</strong
-          ><span>{{ row.orderNo }}</span></button
-        ><button v-if="cursor" :disabled="busy" @click="load(true)">
+          <strong>
+            {{ row.deviceCode }} · {{ row.gunNo }} 号枪 ·
+            {{ labels[row.state] || row.state }}
+          </strong>
+          <span>{{ row.orderNo }}</span>
+        </el-button>
+        <el-button v-if="cursor" :disabled="busy" @click="load(true)">
           加载更多
-        </button>
+        </el-button>
       </section>
       <section v-if="view" class="panel">
         <h2>{{ view.detail.order.stationName }}</h2>
@@ -198,7 +213,8 @@ const labels: Record<string, string> = {
           :station-id="stationId"
           :order-no="view.detail.order.orderNo"
         />
-        <form
+        <el-form
+          label-position="top"
           v-if="
             view.canReview &&
             view.detail.order.issue &&
@@ -207,40 +223,57 @@ const labels: Record<string, string> = {
           @submit.prevent="submit"
         >
           <h3>补录与复核</h3>
-          <label
-            >记录类型<select v-model="form.kind">
-              <option v-for="(label, k) in evidenceKinds" :key="k" :value="k">
-                {{ label }}
-              </option>
-            </select></label
-          ><label
-            >读数时间<input
-              required
-              type="datetime-local"
-              step="0.001"
-              v-model="form.time" /></label
-          ><label v-if="form.kind !== 'EXCLUDE'"
-            >累计电表读数（kWh）<input
+          <el-form-item label-position="top" label="记录类型">
+            <el-select v-model="form.kind">
+              <el-option
+                v-for="(label, k) in evidenceKinds"
+                :key="k"
+                :value="k"
+                :label="label"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label-position="top" label="读数时间">
+            <el-date-picker
+              v-model="form.time"
+              type="datetime"
+              format="YYYY-MM-DD HH:mm:ss.SSS"
+              value-format="YYYY-MM-DDTHH:mm:ss.SSS"
+              :clearable="false"
+            />
+          </el-form-item>
+          <el-form-item
+            label-position="top"
+            label="累计电表读数（kWh）"
+            v-if="form.kind !== 'EXCLUDE'"
+          >
+            <el-input
               v-model="form.meter"
               required
               type="number"
               min="0"
-              step="0.001" /></label
-          ><label
-            >原始依据<textarea
+              step="0.001"
+            />
+          </el-form-item>
+          <el-form-item label-position="top" label="原始依据">
+            <el-input
               v-model.trim="form.source"
               required
               maxlength="300"
               placeholder="填写设备记录编号及核对情况"
-            ></textarea></label
-          ><button class="primary" :disabled="saving">提交依据并复核</button>
-        </form>
+              type="textarea"
+            />
+          </el-form-item>
+          <el-button type="primary" :disabled="saving" native-type="submit">
+            提交依据并复核
+          </el-button>
+        </el-form>
         <section v-if="view.history.length">
           <h3>复核记录</h3>
           <article v-for="(entry, i) in view.history" :key="i">
-            <strong
-              >{{ entry.reviewer }} · {{ evidenceKinds[entry.kind] }}</strong
-            >
+            <strong>
+              {{ entry.reviewer }} · {{ evidenceKinds[entry.kind] }}
+            </strong>
             <p>
               {{ new Date(entry.at).toLocaleString() }} ·
               {{
@@ -276,10 +309,6 @@ form {
   display: grid;
   gap: 12px;
   margin: 22px 0;
-}
-form label {
-  display: grid;
-  gap: 5px;
 }
 .panel p {
   overflow-wrap: anywhere;

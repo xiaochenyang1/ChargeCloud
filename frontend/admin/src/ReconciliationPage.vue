@@ -1,4 +1,19 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElCheckbox,
+  ElDatePicker,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElTable,
+  ElTableColumn,
+  ElUpload,
+  genFileId,
+  type UploadInstance,
+  type UploadRawFile,
+  type UploadUserFile,
+} from "element-plus";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { api, errorText } from "../../shared/api";
@@ -54,9 +69,14 @@ const day = ref(
   ),
 );
 const route = useRoute();
-watch(() => route.query.day, (value) => {
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) day.value = value;
-}, {immediate: true});
+watch(
+  () => route.query.day,
+  (value) => {
+    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value))
+      day.value = value;
+  },
+  { immediate: true },
+);
 const path = computed(
   () => `/admin/operators/${props.tenantId}/reconciliation/${day.value}`,
 );
@@ -66,17 +86,24 @@ const report = ref<Report | null>(null),
   error = ref(""),
   message = ref(""),
   saving = ref(false);
-const file = ref<File>(),
-  input = ref<HTMLInputElement>(),
-  selection = ref<Entry | null>(null),
+const uploads = ref<UploadUserFile[]>([]);
+const file = computed(() => uploads.value[0]?.raw);
+const upload = ref<UploadInstance>();
+function replaceFile(files: File[]) {
+  const replacement = files[0] as UploadRawFile | undefined;
+  if (!upload.value || !replacement) return;
+  upload.value.clearFiles();
+  replacement.uid = genFileId();
+  upload.value.handleStart(replacement);
+}
+const selection = ref<Entry | null>(null),
   note = ref("");
 const history = ref<Review[]>([]),
   showHistory = ref(false),
   historyPage = ref(1);
 let request: AbortController | undefined;
 function clearFile() {
-  file.value = undefined;
-  if (input.value) input.value.value = "";
+  uploads.value = [];
 }
 function timeInShanghai(ms: number | null) {
   return ms == null
@@ -184,80 +211,105 @@ const labels: Record<string, string> = {
 </script>
 <template>
   <main class="workspace">
-    <router-link to="/">返回站点管理</router-link>
     <div class="heading">
       <h1>{{ stationId ? "站点资金对账" : "运营商每日资金对账" }}</h1>
-      <button :disabled="saving" @click="load">刷新</button>
+      <el-button :disabled="saving" @click="load">刷新</el-button>
     </div>
     <div class="actions">
-      <label
-        >交易日（北京时间）<input type="date" v-model="day" :disabled="saving"
-      /></label>
+      <el-form-item label-position="top" label="交易日（北京时间）">
+        <el-date-picker
+          v-model="day"
+          :disabled="saving"
+          type="date"
+          format="YYYY-MM-DD"
+          value-format="YYYY-MM-DD"
+        />
+      </el-form-item>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="message" class="notice" role="status">{{ message }}</p>
-    <template v-if="report"
-      ><section class="panel">
+    <template v-if="report">
+      <section class="panel">
         <div class="heading">
           <h2>资金汇总</h2>
-          <span>{{
-            report.revision
-              ? `渠道账单第 ${report.revision} 版`
-              : "尚未导入渠道账单"
-          }}</span>
+          <span>
+            {{
+              report.revision
+                ? `渠道账单第 ${report.revision} 版`
+                : "尚未导入渠道账单"
+            }}
+          </span>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>来源</th>
-              <th>收款（元）</th>
-              <th v-if="!stationId">其中会员（笔 / 元）</th>
-              <th>退款（元）</th>
-              <th>净收款（元）</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th>本地流水</th>
-              <td>{{ report.local.paid }}</td>
-              <td v-if="!stationId">{{ report.local.membershipPayments }} / {{ report.local.membershipPaid }}</td>
-              <td>{{ report.local.refunded }}</td>
-              <td>{{ report.local.net }}</td>
-            </tr>
-            <tr>
-              <th>支付宝</th>
-              <td>{{ report.revision ? report.channel.paid : "—" }}</td>
-              <td v-if="!stationId">{{ report.revision ? `${report.channel.membershipPayments} / ${report.channel.membershipPaid}` : "—" }}</td>
-              <td>{{ report.revision ? report.channel.refunded : "—" }}</td>
-              <td>{{ report.revision ? report.channel.net : "—" }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <form v-if="!stationId" @submit.prevent="submit('import')">
-          <label
-            >支付宝交易明细 CSV（本运营商单日文件，最多 1 MiB）<input
-              ref="input"
-              type="file"
+        <el-table
+          :data="[
+            { label: '本地流水', flow: report.local },
+            { label: '支付宝', flow: report.revision ? report.channel : null },
+          ]"
+        >
+          <el-table-column label="来源" min-width="100">
+            <template #default="{ row }">{{ row.label }}</template>
+          </el-table-column>
+          <el-table-column label="收款（元）" min-width="100">
+            <template #default="{ row }">{{ row.flow?.paid ?? "—" }}</template>
+          </el-table-column>
+          <el-table-column
+            v-if="!stationId"
+            label="其中会员（笔 / 元）"
+            min-width="142"
+          >
+            <template #default="{ row }">
+              {{
+                row.flow
+                  ? `${row.flow.membershipPayments} / ${row.flow.membershipPaid}`
+                  : "—"
+              }}
+            </template>
+          </el-table-column>
+          <el-table-column label="退款（元）" min-width="100">
+            <template #default="{ row }">
+              {{ row.flow?.refunded ?? "—" }}
+            </template>
+          </el-table-column>
+          <el-table-column label="净收款（元）" min-width="100">
+            <template #default="{ row }">{{ row.flow?.net ?? "—" }}</template>
+          </el-table-column>
+        </el-table>
+        <el-form
+          label-position="top"
+          v-if="!stationId"
+          @submit.prevent="submit('import')"
+        >
+          <el-form-item
+            label-position="top"
+            label="支付宝交易明细 CSV（本运营商单日文件，最多 1 MiB）"
+          >
+            <el-upload
+              v-model:file-list="uploads"
               accept=".csv,text/csv"
+              :auto-upload="false"
               :disabled="saving"
-              @change="
-                file = ($event.target as HTMLInputElement).files?.[0]
-              " /></label
-          ><button :disabled="!file || saving" class="primary">
+              ref="upload"
+              :limit="1"
+              :on-exceed="replaceFile"
+            >
+              <el-button :disabled="saving">选择 CSV 文件</el-button>
+            </el-upload>
+          </el-form-item>
+          <el-button
+            :disabled="!file || saving"
+            type="primary"
+            native-type="submit"
+          >
             {{ report.revision ? "替换当日账单" : "导入账单" }}
-          </button>
-        </form>
+          </el-button>
+        </el-form>
       </section>
       <section class="panel">
         <div class="heading">
           <h2>逐笔流水</h2>
-          <label class="filter"
-            ><input
-              type="checkbox"
-              v-model="differences"
-              :disabled="saving"
-            />仅看差异</label
-          >
+          <el-checkbox v-model="differences" :disabled="saving">
+            仅看差异
+          </el-checkbox>
         </div>
         <p v-if="report.revision">
           差异 {{ report.differences }} 笔，待处理
@@ -267,63 +319,80 @@ const labels: Record<string, string> = {
           {{ differences ? "当前没有符合条件的差异。" : "当日暂无流水。" }}
         </p>
         <div class="scroll" v-else>
-          <table>
-            <thead>
-              <tr>
-                <th>类型 / 业务单号</th>
-                <th>本地（元）</th>
-                <th>渠道（元）</th>
-                <th>核对结果</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="e in report.items" :key="e.kind + e.number">
-                <td>
-                  {{ e.kind === "PAYMENT" ? (e.membershipPurchaseNo ? "会员支付" : "支付") : "退款"
-                  }}<small>{{ e.number }}</small
-                  ><router-link
-                    v-if="e.stationId && e.orderNo"
-                    :to="{
-                      path: `/stations/${e.stationId}/billing`,
-                      query: { order: e.orderNo },
-                    }"
-                    >查看原订单</router-link>
-                  <FinanceMembershipPurchase v-if="!stationId && e.membershipPurchaseNo" :key="tenantId + e.membershipPurchaseNo" :tenant-id="tenantId" :purchase-no="e.membershipPurchaseNo" />
-                </td>
-                <td>{{ e.localAmount ?? "—" }}</td>
-                <td>{{ e.channelAmount ?? "—" }}</td>
-                <td>
-                  {{ labels[e.result]
-                  }}<small v-if="e.reason">{{ e.reason }}</small
-                  ><small v-if="e.reviewNote"
-                    >处理结果：{{ e.reviewNote }}</small
-                  ><button
-                    v-if="e.result === 'DIFFERENCE'"
-                    :disabled="saving"
-                    @click="
-                      selection = e;
-                      note = '';
-                    "
-                  >
-                    查看差异
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <el-table :data="report.items">
+            <el-table-column label="类型 / 业务单号" min-width="240">
+              <template #default="{ row: e }">
+                {{
+                  e.kind === "PAYMENT"
+                    ? e.membershipPurchaseNo
+                      ? "会员支付"
+                      : "支付"
+                    : "退款"
+                }}
+                <small>{{ e.number }}</small>
+                <router-link
+                  v-if="e.stationId && e.orderNo"
+                  :to="{
+                    path: `/stations/${e.stationId}/billing`,
+                    query: { order: e.orderNo },
+                  }"
+                >
+                  查看原订单
+                </router-link>
+                <FinanceMembershipPurchase
+                  v-if="!stationId && e.membershipPurchaseNo"
+                  :key="tenantId + e.membershipPurchaseNo"
+                  :tenant-id="tenantId"
+                  :purchase-no="e.membershipPurchaseNo"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column label="本地（元）" min-width="100">
+              <template #default="{ row: e }">
+                {{ e.localAmount ?? "—" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="渠道（元）" min-width="100">
+              <template #default="{ row: e }">
+                {{ e.channelAmount ?? "—" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="核对结果" min-width="190">
+              <template #default="{ row: e }">
+                {{ labels[e.result] }}
+                <small v-if="e.reason">{{ e.reason }}</small>
+                <small v-if="e.reviewNote">处理结果：{{ e.reviewNote }}</small>
+                <el-button
+                  v-if="e.result === 'DIFFERENCE'"
+                  :disabled="saving"
+                  @click="
+                    selection = e as Entry;
+                    note = '';
+                  "
+                >
+                  查看差异
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
         </div>
         <div class="actions" v-if="page > 1 || report.total > 30">
-          <button :disabled="page === 1 || saving" @click="page--">
-            上一页</button
-          ><span>第 {{ page }} 页</span
-          ><button
+          <el-button :disabled="page === 1 || saving" @click="page--">
+            上一页
+          </el-button>
+          <span>第 {{ page }} 页</span>
+          <el-button
             :disabled="page * 30 >= report.total || saving"
             @click="page++"
           >
             下一页
-          </button>
+          </el-button>
         </div>
-        <form v-if="selection" @submit.prevent="submit('review')">
+        <el-form
+          label-position="top"
+          v-if="selection"
+          @submit.prevent="submit('review')"
+        >
           <h3>差异详情</h3>
           <p>{{ selection.number }} · {{ selection.reason }}</p>
           <p>
@@ -346,24 +415,31 @@ const labels: Record<string, string> = {
               timeInShanghai(selection.completedAt)
             }}
           </p>
-          <template v-if="!stationId && !selection.reviewNote"
-            ><label
-              >处理说明<textarea
+          <template v-if="!stationId && !selection.reviewNote">
+            <el-form-item label-position="top" label="处理说明">
+              <el-input
                 required
                 maxlength="200"
                 v-model="note"
-              /></label
-            ><button class="primary" :disabled="saving || !note.trim()">
+                type="textarea"
+              />
+            </el-form-item>
+            <el-button
+              type="primary"
+              :disabled="saving || !note.trim()"
+              native-type="submit"
+            >
               保存处理结果
-            </button></template
-          >
-        </form>
+            </el-button>
+          </template>
+        </el-form>
       </section>
       <section v-if="!stationId" class="panel">
-        <button @click="showHistory = !showHistory" :disabled="saving">
-          {{ showHistory ? "收起处理历史" : "查看处理历史" }}</button><template
-          v-if="showHistory"
-          ><p v-if="!history.length">暂无处理记录。</p>
+        <el-button @click="showHistory = !showHistory" :disabled="saving">
+          {{ showHistory ? "收起处理历史" : "查看处理历史" }}
+        </el-button>
+        <template v-if="showHistory">
+          <p v-if="!history.length">暂无处理记录。</p>
           <article
             v-for="r in history"
             :key="r.evidence.evidenceHash!"
@@ -383,15 +459,16 @@ const labels: Record<string, string> = {
             </div>
           </article>
           <div class="actions" v-if="historyPage > 1 || history.length === 30">
-            <button :disabled="historyPage === 1" @click="historyPage--">
-              上一页记录</button
-            ><button :disabled="history.length < 30" @click="historyPage++">
+            <el-button :disabled="historyPage === 1" @click="historyPage--">
+              上一页记录
+            </el-button>
+            <el-button :disabled="history.length < 30" @click="historyPage++">
               下一页记录
-            </button>
-          </div></template
-        >
-      </section></template
-    >
+            </el-button>
+          </div>
+        </template>
+      </section>
+    </template>
     <p v-else-if="day && !error">正在读取对账数据…</p>
   </main>
 </template>
@@ -402,18 +479,6 @@ const labels: Record<string, string> = {
 h2 {
   font-size: 19px;
   margin: 0;
-}
-table {
-  border-collapse: collapse;
-  width: 100%;
-  text-align: left;
-  font-variant-numeric: tabular-nums;
-}
-th,
-td {
-  padding: 10px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
 }
 small {
   display: block;
@@ -431,8 +496,5 @@ form {
   display: flex;
   align-items: center;
   margin: 0;
-}
-.filter input {
-  width: auto;
 }
 </style>

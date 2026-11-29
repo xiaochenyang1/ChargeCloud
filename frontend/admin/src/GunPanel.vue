@@ -1,6 +1,14 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElDialog,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElOption,
+  ElSelect,
+} from "element-plus";
 import { onMounted, reactive, ref } from "vue";
-import { ElDialog } from "element-plus";
 import QRCode from "qrcode";
 import { api, errorText, type Page, type ResponseBody } from "../../shared/api";
 import {
@@ -118,10 +126,11 @@ onMounted(() => load());
 <template>
   <div class="heading">
     <h3>充电枪</h3>
-    <button @click="open(null)">登记充电枪</button>
+    <el-button @click="open(null)">登记充电枪</el-button>
   </div>
   <p v-if="error" class="error" role="alert">
-    {{ error }} <button @click="load()">重试</button>
+    {{ error }}
+    <el-button @click="load()">重试</el-button>
   </p>
   <p v-else-if="!rows.length" class="muted">
     {{ busy ? "正在查询…" : "该设备尚未登记充电枪。" }}
@@ -141,62 +150,71 @@ onMounted(() => load());
       </p>
     </div>
     <div class="actions">
-      <button @click="open(g)">编辑充电枪</button
-      ><button @click="showQr(g)">查看二维码</button>
+      <el-button @click="open(g)">编辑充电枪</el-button>
+      <el-button @click="showQr(g)">查看二维码</el-button>
     </div>
   </article>
-  <button v-if="cursor" :disabled="busy" @click="load(true)">
+  <el-button v-if="cursor" :disabled="busy" @click="load(true)">
     加载更多充电枪
-  </button>
+  </el-button>
   <el-dialog
     v-model="editOpen"
     destroy-on-close
     :title="editing ? '编辑充电枪' : '登记充电枪'"
     width="460px"
-    ><form @submit.prevent="save">
-      <label
-        >枪号<input
+  >
+    <el-form label-position="top" @submit.prevent="save">
+      <el-form-item label-position="top" label="枪号">
+        <el-input
           v-model.trim="form.gunNo"
           required
           maxlength="32"
           pattern="[A-Za-z0-9_\-]+"
-          :disabled="!!editing" /></label
-      ><label
-        >充电枪类型<select v-model="form.connectorType">
-          <option value="DC">直流快充</option>
-          <option value="AC">交流慢充</option>
-        </select></label
-      ><label
-        >最大功率（kW）<input
+          :disabled="!!editing"
+        />
+      </el-form-item>
+      <el-form-item label-position="top" label="充电枪类型">
+        <el-select v-model="form.connectorType">
+          <el-option value="DC" label="直流快充" />
+          <el-option value="AC" label="交流慢充" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label-position="top" label="最大功率（kW）">
+        <el-input
           v-model="form.maxPowerKw"
           type="number"
           required
           min="0.01"
           max="99999.99"
           step="0.01"
-      /></label>
+        />
+      </el-form-item>
       <p v-if="formError" class="error" role="alert">{{ formError }}</p>
-      <button class="primary" :disabled="saving">保存充电枪</button>
-    </form></el-dialog
-  >
-  <el-dialog v-model="qrOpen" title="充电枪二维码" width="400px"
-    ><div v-if="qrGun" class="qr">
+      <el-button type="primary" :disabled="saving" native-type="submit">
+        保存充电枪
+      </el-button>
+    </el-form>
+  </el-dialog>
+  <el-dialog v-model="qrOpen" title="充电枪二维码" width="400px">
+    <div v-if="qrGun" class="qr">
       <strong>{{ device.deviceCode }} · {{ qrGun.gunNo }} 号枪</strong>
       <p v-if="qrError" role="alert" class="error">{{ qrError }}</p>
-      <template v-else-if="qrImage"
-        ><img :src="qrImage" alt="充电枪二维码" />
+      <template v-else-if="qrImage">
+        <img :src="qrImage" alt="充电枪二维码" />
         <div class="actions">
           <a
             class="action"
             :href="qrImage"
             :download="`${device.deviceCode}-${qrGun.gunNo}.png`"
-            >下载二维码</a
-          ><a :href="scanUrl" target="_blank" rel="noopener">打开车主页面</a>
-        </div></template
-      >
+          >
+            下载二维码
+          </a>
+          <a :href="scanUrl" target="_blank" rel="noopener">打开车主页面</a>
+        </div>
+      </template>
       <p v-else>正在生成二维码…</p>
-    </div></el-dialog
-  >
+    </div>
+  </el-dialog>
 </template>
 <style scoped>
 h3,

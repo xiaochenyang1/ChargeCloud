@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElOption,
+  ElSelect,
+} from "element-plus";
 import { onMounted, ref } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 const props = defineProps<{ stationId: string }>();
@@ -45,32 +53,41 @@ onMounted(() => update("load"));
   <div aria-live="polite">
     <p v-if="!users.length && !busy && !error">尚未分配站长。</p>
     <div class="row" v-for="u in users" :key="u">
-      <span>{{ u }}</span
-      ><button :disabled="busy" @click="update('revoke', u)">解除授权</button>
+      <span>{{ u }}</span>
+      <el-button :disabled="busy" @click="update('revoke', u)">
+        解除授权
+      </el-button>
     </div>
   </div>
-  <form @submit.prevent="update('save')">
-    <label
-      >分配方式<select v-model="mode">
-        <option value="existing">分配已有站长</option>
-        <option value="new">开通并分配新站长</option>
-      </select></label
-    ><label
-      >站长账号<input
+  <el-form label-position="top" @submit.prevent="update('save')">
+    <el-form-item label-position="top" label="分配方式">
+      <el-select v-model="mode">
+        <el-option value="existing" label="分配已有站长" />
+        <el-option value="new" label="开通并分配新站长" />
+      </el-select>
+    </el-form-item>
+    <el-form-item label-position="top" label="站长账号">
+      <el-input
         v-model.trim="username"
         required
         maxlength="64"
-        autocomplete="off" /></label
-    ><label v-if="mode === 'new'"
-      >站长密码<input
+        autocomplete="off"
+      />
+    </el-form-item>
+    <el-form-item label-position="top" label="站长密码" v-if="mode === 'new'">
+      <el-input
         v-model="password"
         type="password"
         required
         minlength="8"
         maxlength="72"
         autocomplete="new-password"
-    /></label>
+        show-password
+      />
+    </el-form-item>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <button class="primary" :disabled="busy">确认分配</button>
-  </form>
+    <el-button type="primary" :disabled="busy" native-type="submit">
+      确认分配
+    </el-button>
+  </el-form>
 </template>

@@ -1,5 +1,11 @@
 <script setup lang="ts">
+import {
+  Button as VanButton,
+  Collapse as VanCollapse,
+  CollapseItem as VanCollapseItem,
+} from "vant";
 import GuestLoginLink from "./GuestLoginLink.vue";
+import MobilePicker from "./MobilePicker.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
@@ -56,12 +62,12 @@ const filters = computed(() => ({
   tenantId: tenant.value || undefined,
   kind: kind.value || undefined,
 }));
-function filter(key: "tenantId" | "kind", event: Event) {
+function filter(key: "tenantId" | "kind", value: string) {
   void router.replace({
     path: "/wallet",
     query: {
       ...filters.value,
-      [key]: (event.target as HTMLSelectElement).value || undefined,
+      [key]: value || undefined,
     },
   });
 }
@@ -121,35 +127,47 @@ async function load(more = false) {
 }
 watch([tenant, kind], () => load(), { immediate: true });
 onBeforeUnmount(() => request?.abort());
+const operatorOptions = computed(() => {
+  const choices = operators.value.map((operator) => ({
+    value: operator.id,
+    text: operator.name,
+  }));
+  if (tenant.value && !choices.some((choice) => choice.value === tenant.value))
+    choices.unshift({ value: tenant.value, text: "所选运营商" });
+  return [{ value: "", text: "全部运营商" }, ...choices];
+});
+const kindOptions = [
+  { value: "", text: "全部类型" },
+  ...Object.entries(labels).map(([value, text]) => ({ value, text })),
+];
+const expanded = ref<string[]>([]);
 </script>
 <template>
   <main class="wallet">
     <router-link to="/account">返回车主账户</router-link>
     <header>
       <h1>我的钱包</h1>
-      <button v-if="signedIn" :disabled="busy" @click="load()">刷新</button>
+      <van-button v-if="signedIn" :disabled="busy" @click="load()">
+        刷新
+      </van-button>
     </header>
     <GuestLoginLink
       v-if="!signedIn"
       icon="balance-o"
       :to="{ path: '/account', query: { wallet: '1', ...filters } }"
-      >登录车主账户查看钱包</GuestLoginLink
     >
+      登录车主账户查看钱包
+    </GuestLoginLink>
     <template v-else>
-      <label
-        >运营商<select :value="tenant" @change="filter('tenantId', $event)">
-          <option value="">全部运营商</option>
-          <option
-            v-if="tenant && !operators.some((item) => item.id === tenant)"
-            :value="tenant"
-          >
-            指定运营商
-          </option>
-          <option v-for="item in operators" :key="item.id" :value="item.id">
-            {{ item.name }}
-          </option>
-        </select></label
-      >
+      <div class="operator-filter">
+        <span>运营商</span>
+        <MobilePicker
+          label="运营商"
+          :value="tenant"
+          :options="operatorOptions"
+          @change="filter('tenantId', $event)"
+        />
+      </div>
       <section v-if="summary" class="summary" aria-label="所选运营商累计金额">
         <h2>累计净支出（元）</h2>
         <strong>{{ summary.netPaid }}</strong>
@@ -170,16 +188,12 @@ onBeforeUnmount(() => request?.abort());
       </section>
       <div class="list-heading">
         <h2>交易明细</h2>
-        <select
-          aria-label="交易类型"
+        <MobilePicker
+          label="交易类型"
           :value="kind"
+          :options="kindOptions"
           @change="filter('kind', $event)"
-        >
-          <option value="">全部类型</option>
-          <option v-for="(label, key) in labels" :key="key" :value="key">
-            {{ label }}
-          </option>
-        </select>
+        />
       </div>
       <p v-if="error" role="alert" class="error">{{ error }}</p>
       <p v-if="busy" role="status">正在读取交易明细…</p>
@@ -187,52 +201,60 @@ onBeforeUnmount(() => request?.abort());
       <article v-for="e in rows" :key="`${e.kind}-${e.referenceNo}`">
         <header>
           <h3>{{ labels[e.kind] }}</h3>
-          <b :class="e.kind.toLowerCase()"
-            >{{
+          <b :class="e.kind.toLowerCase()">
+            {{
               e.kind === "PAYMENT" || e.kind === "MEMBERSHIP"
                 ? "−"
                 : e.kind === "REFUND"
                   ? "+"
                   : ""
-            }}¥{{ e.amount }}</b
-          >
+            }}¥{{ e.amount }}
+          </b>
         </header>
         <p>
-          {{ e.operatorName
-          }}<template v-if="e.stationName"> · {{ e.stationName }}</template>
+          {{ e.operatorName }}
+          <template v-if="e.stationName">· {{ e.stationName }}</template>
         </p>
         <p class="muted">{{ time.format(e.bookedAt) }} 入账</p>
-        <details>
-          <summary>流水信息</summary>
-          <dl>
-            <dt>
-              {{
-                e.kind === "REFUND"
-                  ? "退款单号"
-                  : e.kind === "PAYMENT" || e.kind === "MEMBERSHIP"
-                    ? "支付单号"
-                    : "账单号"
-              }}
-            </dt>
-            <dd>{{ e.referenceNo }}</dd>
-            <template v-if="e.kind === 'REFUND' && e.paymentNo"
-              ><dt>原支付单号</dt>
-              <dd>{{ e.paymentNo }}</dd></template
-            ><template v-if="e.tradeNo"
-              ><dt>支付宝交易号</dt>
-              <dd>{{ e.tradeNo }}</dd></template
-            ><template v-if="e.channelAt != null"
-              ><dt>渠道确认时间</dt>
-              <dd>{{ time.format(e.channelAt) }}</dd></template
-            ><template v-if="e.couponName"
-              ><dt>使用优惠券</dt>
-              <dd>{{ e.couponName }}</dd></template
-            ><template v-if="e.couponNo"
-              ><dt>优惠券编号</dt>
-              <dd>{{ e.couponNo }}</dd></template
-            >
-          </dl>
-        </details>
+        <van-collapse v-model="expanded">
+          <van-collapse-item
+            title="流水信息"
+            :name="`${e.kind}-${e.referenceNo}`"
+          >
+            <dl>
+              <dt>
+                {{
+                  e.kind === "REFUND"
+                    ? "退款单号"
+                    : e.kind === "PAYMENT" || e.kind === "MEMBERSHIP"
+                      ? "支付单号"
+                      : "账单号"
+                }}
+              </dt>
+              <dd>{{ e.referenceNo }}</dd>
+              <template v-if="e.kind === 'REFUND' && e.paymentNo">
+                <dt>原支付单号</dt>
+                <dd>{{ e.paymentNo }}</dd>
+              </template>
+              <template v-if="e.tradeNo">
+                <dt>支付宝交易号</dt>
+                <dd>{{ e.tradeNo }}</dd>
+              </template>
+              <template v-if="e.channelAt != null">
+                <dt>渠道确认时间</dt>
+                <dd>{{ time.format(e.channelAt) }}</dd>
+              </template>
+              <template v-if="e.couponName">
+                <dt>使用优惠券</dt>
+                <dd>{{ e.couponName }}</dd>
+              </template>
+              <template v-if="e.couponNo">
+                <dt>优惠券编号</dt>
+                <dd>{{ e.couponNo }}</dd>
+              </template>
+            </dl>
+          </van-collapse-item>
+        </van-collapse>
         <router-link
           :to="{
             path:
@@ -241,12 +263,18 @@ onBeforeUnmount(() => request?.abort());
                 : `/orders/${e.orderNo}`,
             query: { from: 'wallet', ...filters },
           }"
-          >查看原订单</router-link
         >
+          查看原订单
+        </router-link>
       </article>
-      <button v-if="cursor" class="more" :disabled="busy" @click="load(true)">
+      <van-button
+        v-if="cursor"
+        class="more"
+        :disabled="busy"
+        @click="load(true)"
+      >
         加载更多
-      </button>
+      </van-button>
     </template>
   </main>
 </template>
@@ -255,10 +283,9 @@ onBeforeUnmount(() => request?.abort());
   max-width: 560px;
   margin: auto;
   padding: 26px 18px 50px;
-  color: #193137;
+  color: var(--ink);
 }
-a,
-summary {
+a {
   color: var(--brand);
 }
 header,
@@ -276,22 +303,9 @@ h3 {
   font-size: 1.05rem;
   margin: 0;
 }
-button,
-select {
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: white;
-  color: inherit;
-  padding: 8px 11px;
-}
-label {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
 .summary {
   margin: 16px 0 24px;
-  background: #153f36;
+  background: #273343;
   color: white;
   border-radius: 14px;
   padding: 20px;
@@ -310,7 +324,7 @@ label {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
-  border-top: 1px solid #497267;
+  border-top: 1px solid #546475;
   padding-top: 12px;
   margin: 0;
 }
@@ -323,7 +337,7 @@ dd {
 }
 .summary dt {
   font-size: 0.83rem;
-  color: #d1e9df;
+  color: #e0e5ed;
 }
 .summary,
 article {
@@ -340,18 +354,8 @@ article {
 article p {
   margin: 7px 0;
 }
-.muted,
-details {
+.muted {
   font-size: 0.88rem;
-}
-details {
-  margin: 12px 0;
-}
-summary {
-  cursor: pointer;
-}
-details dd {
-  margin-bottom: 8px;
 }
 .refund {
   color: #086553;

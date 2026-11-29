@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
@@ -156,11 +157,14 @@ watch(
       <router-link
         v-if="!signedIn"
         :to="{ path: '/account', query: { gun: token } }"
-        >登录后启动充电</router-link
       >
-      <button
+        登录后启动充电
+      </router-link>
+      <van-button
         v-else
         class="start"
+        type="primary"
+        block
         :disabled="sending || (!pending && !canStart)"
         @click="start"
       >
@@ -171,25 +175,28 @@ watch(
               ? "重试上次启动请求"
               : "确认费率并启动充电"
         }}
-      </button>
+      </van-button>
       <p
         v-if="signedIn && !canStart && !pending && !gun.occupied"
         class="muted"
       >
         启动需要设备在线、枪位空闲且有生效费率。
       </p>
-      <button :disabled="sending" @click="attempt++">刷新状态与费率</button>
+      <van-button :disabled="sending" @click="attempt++">
+        刷新状态与费率
+      </van-button>
     </section>
     <section v-else-if="error">
       <p class="error" role="alert">{{ error }}</p>
-      <button @click="attempt++">重新查询</button>
+      <van-button @click="attempt++">重新查询</van-button>
     </section>
     <p v-else>正在读取充电枪资料…</p>
     <p v-if="startError" class="error" role="alert">{{ startError }}</p>
-    <router-link to="/orders">我的充电订单</router-link> ·
-    <router-link :to="{ path: '/account', query: { gun: token } }"
-      >车主账户</router-link
-    >
+    <router-link to="/orders">我的充电订单</router-link>
+    ·
+    <router-link :to="{ path: '/account', query: { gun: token } }">
+      车主账户
+    </router-link>
     ·
     <router-link to="/">查看公开站点</router-link>
   </main>
@@ -220,32 +227,17 @@ watch(
   gap: 14px;
 }
 .scan dt {
-  color: #55716a;
+  color: var(--muted);
 }
 .scan dd {
   margin: 0;
   text-align: right;
   overflow-wrap: anywhere;
 }
-.scan a,
-.scan button {
+.scan a {
   color: var(--brand);
 }
-.scan button {
-  padding: 6px 12px;
-}
 .scan .start {
-  display: block;
-  width: 100%;
   margin: 16px 0 12px;
-  padding: 12px;
-  background: var(--brand);
-  color: white;
-  border: 0;
-  border-radius: 8px;
-  font-weight: 600;
-}
-.scan .start:disabled {
-  opacity: 0.55;
 }
 </style>

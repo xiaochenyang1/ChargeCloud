@@ -1,7 +1,6 @@
 <script setup lang="ts">
+import { ElButton, ElDialog, ElForm, ElFormItem, ElInput } from "element-plus";
 import { onMounted, reactive, ref } from "vue";
-import { ElDialog } from "element-plus";
-import "element-plus/es/components/dialog/style/css";
 import {
   api,
   errorText,
@@ -145,22 +144,15 @@ async function save() {
 onMounted(() => load());
 </script>
 <template>
-  <header class="top">
-    <div class="brand">
-      <span class="mark" aria-hidden="true">ϟ</span>星能充
-      <small>运营管理</small>
-    </div>
-    <router-link class="back" to="/">返回站点管理</router-link>
-  </header>
   <main class="workspace">
     <p v-if="station" class="muted">{{ station.name }} · {{ station.city }}</p>
     <div class="heading">
       <h1>设备与充电枪</h1>
       <div class="actions">
-        <button :disabled="busy" @click="load()">刷新</button
-        ><button v-if="station" class="primary" @click="open(null)">
+        <el-button :disabled="busy" @click="load()">刷新</el-button>
+        <el-button v-if="station" type="primary" @click="open(null)">
           登记设备
-        </button>
+        </el-button>
       </div>
     </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
@@ -170,21 +162,21 @@ onMounted(() => load());
         <p v-if="!devices.length && !error" class="muted">
           {{ busy ? "正在查询…" : "本站尚未登记设备。" }}
         </p>
-        <button
+        <el-button
           v-for="d in devices"
           :key="d.id"
           class="device-item"
           :aria-pressed="selected?.id === d.id"
           @click="selected = d"
         >
-          <strong>{{ d.name }}</strong><span
-            >{{ d.deviceCode }} ·
-            {{ connectionLabel(d.connectionStatus) }}</span
-          >
-        </button>
-        <button v-if="cursor" :disabled="busy" @click="load(true)">
+          <strong>{{ d.name }}</strong>
+          <span>
+            {{ d.deviceCode }} · {{ connectionLabel(d.connectionStatus) }}
+          </span>
+        </el-button>
+        <el-button v-if="cursor" :disabled="busy" @click="load(true)">
           加载更多设备
-        </button>
+        </el-button>
       </section>
       <section v-if="selected" class="panel">
         <div class="heading">
@@ -196,10 +188,10 @@ onMounted(() => load());
             </p>
           </div>
           <div class="actions">
-            <button @click="open(selected)">编辑设备</button
-            ><button v-if="canIssueKey" @click="showKeyDialog(selected)">
+            <el-button @click="open(selected)">编辑设备</el-button>
+            <el-button v-if="canIssueKey" @click="showKeyDialog(selected)">
               设备心跳密钥
-            </button>
+            </el-button>
           </div>
         </div>
         <p v-if="selected.manufacturer || selected.model">
@@ -227,23 +219,25 @@ onMounted(() => load());
       "
     >
       <p>{{ keyDevice?.deviceCode }}</p>
-      <template v-if="issuedKey"
-        ><label>新密钥（仅此次显示）<input readonly :value="issuedKey" /></label
-        ><button
+      <template v-if="issuedKey">
+        <el-form-item label-position="top" label="新密钥（仅此次显示）">
+          <el-input readonly :model-value="issuedKey" />
+        </el-form-item>
+        <el-button
           @click="
             keyDevice = null;
             issuedKey = '';
           "
         >
           完成
-        </button></template
-      >
-      <template v-else
-        ><p>签发后旧密钥立即失效，设备使用新密钥上报后恢复在线。</p>
-        <button class="primary" :disabled="issuing" @click="issueKey">
+        </el-button>
+      </template>
+      <template v-else>
+        <p>签发后旧密钥立即失效，设备使用新密钥上报后恢复在线。</p>
+        <el-button type="primary" :disabled="issuing" @click="issueKey">
           签发新密钥
-        </button></template
-      >
+        </el-button>
+      </template>
       <p v-if="keyError" class="error" role="alert">{{ keyError }}</p>
     </el-dialog>
     <el-dialog
@@ -251,36 +245,37 @@ onMounted(() => load());
       destroy-on-close
       :title="editing ? '编辑设备' : '登记设备'"
       width="500px"
-      ><form @submit.prevent="save">
-        <label
-          >设备编号<input
+    >
+      <el-form label-position="top" @submit.prevent="save">
+        <el-form-item label-position="top" label="设备编号">
+          <el-input
             v-model.trim="form.deviceCode"
             :disabled="!!editing"
             required
             maxlength="64"
-            pattern="[A-Za-z0-9_\-]+" /></label
-        ><label
-          >设备名称<input v-model.trim="form.name" required maxlength="128"
-        /></label>
+            pattern="[A-Za-z0-9_\-]+"
+          />
+        </el-form-item>
+        <el-form-item label-position="top" label="设备名称">
+          <el-input v-model.trim="form.name" required maxlength="128" />
+        </el-form-item>
         <div class="grid">
-          <label
-            >厂商<input
-              v-model.trim="form.manufacturer"
-              maxlength="128" /></label
-          ><label
-            >型号<input v-model.trim="form.model" maxlength="128"
-          /></label>
+          <el-form-item label-position="top" label="厂商">
+            <el-input v-model.trim="form.manufacturer" maxlength="128" />
+          </el-form-item>
+          <el-form-item label-position="top" label="型号">
+            <el-input v-model.trim="form.model" maxlength="128" />
+          </el-form-item>
         </div>
         <p v-if="formError" class="error" role="alert">{{ formError }}</p>
-        <button class="primary" :disabled="saving">保存设备</button>
-      </form></el-dialog
-    >
+        <el-button type="primary" :disabled="saving" native-type="submit">
+          保存设备
+        </el-button>
+      </el-form>
+    </el-dialog>
   </main>
 </template>
 <style scoped>
-.back {
-  color: #fff;
-}
 .equipment-layout {
   display: grid;
   grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
@@ -295,13 +290,13 @@ onMounted(() => load());
   margin: 0 0 8px;
 }
 .device-item[aria-pressed="true"] {
-  background: #edf6f1;
+  background: var(--el-color-primary-light-9);
   border-color: var(--brand);
 }
 .device-item span {
   font-size: 13px;
   font-weight: 400;
-  color: #506960;
+  color: var(--muted);
 }
 .panel h2 {
   margin: 0 0 12px;

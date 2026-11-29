@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton } from "element-plus";
 import { ref, onMounted, onBeforeUnmount } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import type { RefundPage } from "../../shared/billing";
@@ -39,18 +40,19 @@ defineExpose({ load });
   <section class="panel">
     <h2>待审核退款</h2>
     <p v-if="page && !page.items.length">本站暂无待审核退款。</p>
-    <button
+    <el-button
       class="refund-entry"
       v-for="row in page?.items"
       :key="row.refundNo"
       @click="emit('open', row.orderNo)"
     >
-      ¥{{ row.amount.toFixed(2) }} · {{ row.reason }}<br />{{
-        row.orderNo
-      }}</button
-    ><button v-if="page?.nextBeforeId" :disabled="busy" @click="load(true)">
+      ¥ {{ row.amount.toFixed(2) }} · {{ row.reason }}
+      <br />
+      {{ row.orderNo }}
+    </el-button>
+    <el-button v-if="page?.nextBeforeId" :disabled="busy" @click="load(true)">
       更多待审核退款
-    </button>
+    </el-button>
     <p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>

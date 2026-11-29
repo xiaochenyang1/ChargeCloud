@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElOption,
+  ElSelect,
+} from "element-plus";
 import { reactive, ref } from "vue";
 import {
   api,
@@ -28,6 +36,10 @@ const busy = ref(false),
   error = ref("");
 async function save() {
   error.value = "";
+  if (!source && !tenant.value) {
+    error.value = "请选择所属运营商。";
+    return;
+  }
   if (Boolean(form.longitude) !== Boolean(form.latitude)) {
     error.value = "经度和纬度需一起填写。";
     return;
@@ -57,75 +69,76 @@ async function save() {
 }
 </script>
 <template>
-  <form @submit.prevent="save">
+  <el-form label-position="top" @submit.prevent="save">
     <div class="grid">
-      <label
-        >所属运营商<select v-model="tenant" :disabled="!!station" required>
-          <option v-for="t in operators" :key="t.id" :value="t.id">
-            {{ t.name }}
-          </option>
-        </select></label
-      ><label
-        >站点编号<input
+      <el-form-item label-position="top" label="所属运营商">
+        <el-select v-model="tenant" :disabled="!!station">
+          <el-option
+            v-for="t in operators"
+            :key="t.id"
+            :value="t.id"
+            :label="t.name"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item label-position="top" label="站点编号">
+        <el-input
           required
           maxlength="64"
           pattern="[A-Za-z0-9_\-]+"
           :disabled="!!station"
-          v-model.trim="form.stationCode" /></label
-      ><label
-        >站点名称<input
-          required
-          maxlength="128"
-          v-model.trim="form.name" /></label
-      ><label
-        >所在城市<input required maxlength="64" v-model.trim="form.city"
-      /></label>
+          v-model.trim="form.stationCode"
+        />
+      </el-form-item>
+      <el-form-item label-position="top" label="站点名称">
+        <el-input required maxlength="128" v-model.trim="form.name" />
+      </el-form-item>
+      <el-form-item label-position="top" label="所在城市">
+        <el-input required maxlength="64" v-model.trim="form.city" />
+      </el-form-item>
     </div>
-    <label
-      >详细地址<input required maxlength="255" v-model.trim="form.address"
-    /></label>
+    <el-form-item label-position="top" label="详细地址">
+      <el-input required maxlength="255" v-model.trim="form.address" />
+    </el-form-item>
     <div class="grid">
-      <label
-        >经度<input
+      <el-form-item label-position="top" label="经度">
+        <el-input
           type="number"
           step="0.000001"
           min="-180"
           max="180"
-          :value="form.longitude"
-          @input="
-            form.longitude = ($event.target as HTMLInputElement).value
-          " /></label
-      ><label
-        >纬度<input
+          v-model="form.longitude"
+        />
+      </el-form-item>
+      <el-form-item label-position="top" label="纬度">
+        <el-input
           type="number"
           step="0.000001"
           min="-90"
           max="90"
-          :value="form.latitude"
-          @input="
-            form.latitude = ($event.target as HTMLInputElement).value
-          " /></label
-      ><label
-        >营业时间<input
+          v-model="form.latitude"
+        />
+      </el-form-item>
+      <el-form-item label-position="top" label="营业时间">
+        <el-input
           maxlength="128"
           v-model.trim="form.openingHours"
-          placeholder="如 06:00–22:00" /></label
-      ><label
-        >联系电话<input
-          maxlength="32"
-          type="tel"
-          v-model.trim="form.contactPhone"
-      /></label>
+          placeholder="如 06:00–22:00"
+        />
+      </el-form-item>
+      <el-form-item label-position="top" label="联系电话">
+        <el-input maxlength="32" type="tel" v-model.trim="form.contactPhone" />
+      </el-form-item>
     </div>
-    <label
-      >营业状态<select v-model="form.operatingStatus">
-        <option value="OPEN">营业</option>
-        <option value="CLOSED">暂停营业</option>
-      </select></label
-    >
+    <el-form-item label-position="top" label="营业状态">
+      <el-select v-model="form.operatingStatus">
+        <el-option value="OPEN" label="营业" />
+        <el-option value="CLOSED" label="暂停营业" />
+      </el-select>
+    </el-form-item>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <button class="primary" :disabled="busy">
+    <el-button type="primary" :disabled="busy" native-type="submit">
       {{ station ? "保存修改" : "保存草稿" }}
-    </button>
-  </form>
+    </el-button>
+  </el-form>
 </template>

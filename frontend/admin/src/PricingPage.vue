@@ -1,7 +1,15 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElDatePicker,
+  ElDialog,
+  ElForm,
+  ElFormItem,
+  ElMessageBox,
+  ElTable,
+  ElTableColumn,
+} from "element-plus";
 import { onMounted, ref } from "vue";
-import { ElDialog } from "element-plus";
-import "element-plus/es/components/dialog/style/css";
 import {
   api,
   errorText,
@@ -87,20 +95,33 @@ function saved(id: string) {
     notice.value = "草稿已保存。";
   });
 }
-function remove(v: PriceVersion) {
-  if (!window.confirm(`删除草稿「${v.name}」？`)) return;
+async function confirmChange(message: string, action: string) {
+  try {
+    await ElMessageBox.confirm(message, action, {
+      confirmButtonText: action,
+      cancelButtonText: "取消",
+      type: "warning",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function remove(v: PriceVersion) {
+  if (!(await confirmChange(`删除草稿「${v.name}」？`, "删除草稿"))) return;
   void run(async () => {
     await api.delete(`${url}/${v.id}`, { params: { revision: v.revision } });
     await reload();
     notice.value = "草稿已删除。";
   });
 }
-function publish(v: PriceVersion) {
+async function publish(v: PriceVersion) {
   const time = effectiveAt.value;
   if (
-    !window.confirm(
+    !(await confirmChange(
       `确认${time ? "在北京时间 " + time.replace("T", " ") : "立即"}启用「${v.name}」？发布后费率将锁定。`,
-    )
+      "发布版本",
+    ))
   )
     return;
   void run(async () => {
@@ -116,13 +137,6 @@ function publish(v: PriceVersion) {
 onMounted(init);
 </script>
 <template>
-  <header class="top">
-    <div class="brand">
-      <span class="mark" aria-hidden="true">ϟ</span> 星能充
-      <small>运营管理</small>
-    </div>
-    <router-link to="/">返回站点管理</router-link>
-  </header>
   <main class="workspace">
     <div class="heading">
       <div>
@@ -130,15 +144,15 @@ onMounted(init);
         <p>{{ station?.name }}</p>
       </div>
       <div class="actions">
-        <button :disabled="busy" @click="init">刷新</button
-        ><button
+        <el-button :disabled="busy" @click="init">刷新</el-button>
+        <el-button
           v-if="canEdit"
-          class="primary"
+          type="primary"
           :disabled="busy"
           @click="edit(null, false)"
         >
           新建计费草稿
-        </button>
+        </el-button>
       </div>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -147,7 +161,7 @@ onMounted(init);
       <section class="panel">
         <h2>计费版本</h2>
         <p v-if="!rows.length">{{ busy ? "正在加载…" : "暂无计费版本。" }}</p>
-        <button
+        <el-button
           v-for="v in rows"
           :key="v.id"
           class="version"
@@ -155,80 +169,89 @@ onMounted(init);
           :aria-pressed="detail?.version.id === v.id"
           @click="run(() => show(v.id))"
         >
-          <strong>{{ v.name }}</strong
-          ><span
-            >{{ v.versionNo ? "V" + v.versionNo + " · " : ""
-            }}{{ priceStates[v.state] }}</span
-          >
-        </button>
-        <button v-if="cursor" :disabled="busy" @click="run(() => list(true))">
+          <strong>{{ v.name }}</strong>
+          <span>
+            {{ v.versionNo ? "V" + v.versionNo + " · " : ""
+            }}{{ priceStates[v.state] }}
+          </span>
+        </el-button>
+        <el-button
+          v-if="cursor"
+          :disabled="busy"
+          @click="run(() => list(true))"
+        >
           加载更多
-        </button>
+        </el-button>
       </section>
       <section v-if="detail" class="panel">
         <h2>{{ detail.version.name }}</h2>
         <p>
-          {{ priceStates[detail.version.state]
-          }}<template v-if="detail.version.effectiveAt">
+          {{ priceStates[detail.version.state] }}
+          <template v-if="detail.version.effectiveAt">
             · V{{ detail.version.versionNo }} ·
-            {{
-              detail.version.effectiveAt.replace("T", " ")
-            }}
-            生效（北京时间）</template
-          >
+            {{ detail.version.effectiveAt.replace("T", " ") }}
+            生效（北京时间）
+          </template>
         </p>
         <div class="table-wrap">
-          <table>
-            <caption>
-              分时费率（元/kWh，北京时间）
-            </caption>
-            <thead>
-              <tr>
-                <th>适用日期</th>
-                <th>起始</th>
-                <th>时段</th>
-                <th>电费</th>
-                <th>服务费</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="p in detail.periods"
-                :key="`${p.specialDate}/${p.startTime}`"
-              >
-                <td>{{ p.specialDate || "常规日" }}</td>
-                <td>{{ p.startTime }}</td>
-                <td>{{ bandLabels[p.band] }}</td>
-                <td>{{ p.electricityRate }}</td>
-                <td>{{ p.serviceRate }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <h3>分时费率（元/kWh，北京时间）</h3>
+          <el-table :data="detail.periods">
+            <el-table-column label="适用日期" min-width="100">
+              <template #default="{ row: p }">
+                {{ p.specialDate || "常规日" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="起始" min-width="100">
+              <template #default="{ row: p }">{{ p.startTime }}</template>
+            </el-table-column>
+            <el-table-column label="时段" min-width="100">
+              <template #default="{ row: p }">
+                {{ bandLabels[p.band as keyof typeof bandLabels] }}
+              </template>
+            </el-table-column>
+            <el-table-column label="电费" min-width="100">
+              <template #default="{ row: p }">{{ p.electricityRate }}</template>
+            </el-table-column>
+            <el-table-column label="服务费" min-width="100">
+              <template #default="{ row: p }">{{ p.serviceRate }}</template>
+            </el-table-column>
+          </el-table>
         </div>
-        <template v-if="canEdit"
-          ><div class="actions" v-if="detail.version.state === 'DRAFT'">
-            <button :disabled="busy" @click="edit(detail, true)">
-              编辑草稿</button
-            ><button :disabled="busy" @click="remove(detail.version)">
+        <template v-if="canEdit">
+          <div class="actions" v-if="detail.version.state === 'DRAFT'">
+            <el-button :disabled="busy" @click="edit(detail, true)">
+              编辑草稿
+            </el-button>
+            <el-button :disabled="busy" @click="remove(detail.version)">
               删除草稿
-            </button>
+            </el-button>
           </div>
           <div class="actions" v-else>
-            <button :disabled="busy" @click="edit(detail, false)">
+            <el-button :disabled="busy" @click="edit(detail, false)">
               复制为新草稿
-            </button>
+            </el-button>
           </div>
-          <form
+          <el-form
+            label-position="top"
             v-if="detail.version.state === 'DRAFT'"
             @submit.prevent="publish(detail.version)"
           >
-            <label
-              >生效时间（北京时间，留空立即生效）<input
-                type="datetime-local"
-                v-model="effectiveAt" /></label
-            ><button class="primary" :disabled="busy">发布版本</button>
-          </form></template
-        >
+            <el-form-item
+              label-position="top"
+              label="生效时间（北京时间，留空立即生效）"
+            >
+              <el-date-picker
+                v-model="effectiveAt"
+                type="datetime"
+                format="YYYY-MM-DD HH:mm"
+                value-format="YYYY-MM-DDTHH:mm"
+              />
+            </el-form-item>
+            <el-button type="primary" :disabled="busy" native-type="submit">
+              发布版本
+            </el-button>
+          </el-form>
+        </template>
       </section>
     </div>
     <el-dialog
@@ -236,19 +259,18 @@ onMounted(init);
       destroy-on-close
       :title="editing ? '编辑计费草稿' : '新建计费草稿'"
       width="740px"
-      ><PriceDraftForm
+    >
+      <PriceDraftForm
         v-if="editor"
         :url="url"
         :source="source"
         :editing="editing"
         @saved="saved"
-    /></el-dialog>
+      />
+    </el-dialog>
   </main>
 </template>
 <style scoped>
-.top a {
-  color: white;
-}
 .heading p {
   margin: 4px 0 0;
 }
@@ -267,31 +289,15 @@ onMounted(init);
   overflow-wrap: anywhere;
 }
 .version[aria-pressed="true"] {
-  background: #edf6f1;
+  background: var(--el-color-primary-light-9);
   border-color: var(--brand);
 }
-.version span,
-caption {
+.version span {
   font-size: 14px;
   font-weight: 400;
 }
 .table-wrap {
   overflow-x: auto;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-}
-caption {
-  text-align: left;
-  padding-bottom: 8px;
-}
-th,
-td {
-  padding: 8px 5px;
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
 }
 @media (max-width: 740px) {
   .pricing-layout {

@@ -1,19 +1,30 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import {
+  ElButton,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  type FormInstance,
+} from "element-plus";
+import { reactive, ref } from "vue";
 import { useRouter } from "vue-router";
-import { useSession } from "./session";
 import { errorText } from "../../shared/api";
-const session = useSession(),
-  router = useRouter(),
-  username = ref(""),
-  password = ref(""),
-  busy = ref(false),
-  error = ref("");
+import { useSession } from "./session";
+
+const session = useSession();
+const router = useRouter();
+const loginForm = ref<FormInstance>();
+const credentials = reactive({ username: "", password: "" });
+const busy = ref(false);
+const error = ref("");
+
 async function login() {
+  if (busy.value || !loginForm.value) return;
   busy.value = true;
   error.value = "";
   try {
-    await session.signIn(username.value.trim(), password.value);
+    if (!(await loginForm.value.validate().catch(() => false))) return;
+    await session.signIn(credentials.username.trim(), credentials.password);
     await router.replace("/");
   } catch (e) {
     error.value = errorText(e);
@@ -24,29 +35,56 @@ async function login() {
 </script>
 <template>
   <main class="login">
-    <div class="brand">
-      <span class="mark" aria-hidden="true">ϟ</span> 星能充
-      <small>StarCharge</small>
-    </div>
-    <form class="panel" @submit.prevent="login">
+    <el-form
+      ref="loginForm"
+      :model="credentials"
+      class="panel login-panel"
+      label-position="top"
+      novalidate
+      @submit.prevent="login"
+    >
       <h1>登录运营后台</h1>
-      <label
-        >账号<input
-          v-model="username"
-          required
+      <el-form-item
+        label="账号"
+        prop="username"
+        :rules="[
+          {
+            required: true,
+            whitespace: true,
+            message: '请输入后台账号',
+            trigger: 'blur',
+          },
+        ]"
+      >
+        <el-input
+          v-model="credentials.username"
           maxlength="64"
-          autocomplete="username" /></label
-      ><label
-        >密码<input
-          v-model="password"
+          autocomplete="username"
+          placeholder="请输入后台账号"
+        />
+      </el-form-item>
+      <el-form-item
+        label="密码"
+        prop="password"
+        :rules="[{ required: true, message: '请输入密码', trigger: 'blur' }]"
+      >
+        <el-input
+          v-model="credentials.password"
           type="password"
-          required
+          show-password
           autocomplete="current-password"
-      /></label>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <button class="primary" :disabled="busy">
+          placeholder="请输入密码"
+        />
+      </el-form-item>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <el-button
+        type="primary"
+        native-type="submit"
+        :loading="busy"
+        :disabled="busy"
+      >
         {{ busy ? "正在登录…" : "登录" }}
-      </button>
-    </form>
+      </el-button>
+    </el-form>
   </main>
 </template>

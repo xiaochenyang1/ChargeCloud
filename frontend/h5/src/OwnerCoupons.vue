@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
 import GuestLoginLink from "./GuestLoginLink.vue";
 import { onMounted, onBeforeUnmount, ref } from "vue";
 import axios from "axios";
@@ -60,10 +61,11 @@ onBeforeUnmount(() => stop.abort());
       v-if="!signedIn"
       icon="coupon-o"
       :to="{ path: '/account', query: { coupons: '1' } }"
-      >登录车主账户查看优惠券</GuestLoginLink
     >
-    <template v-else
-      ><button @click="load()" :disabled="busy">刷新优惠券</button>
+      登录车主账户查看优惠券
+    </GuestLoginLink>
+    <template v-else>
+      <van-button @click="load()" :disabled="busy">刷新优惠券</van-button>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-else-if="!rows.length">
         {{ busy ? "正在读取优惠券…" : "暂无充电优惠券。" }}
@@ -83,14 +85,14 @@ onBeforeUnmount(() => stop.abort());
           }}
         </p>
         <p>{{ time(c.issuedAt) }} 至 {{ time(c.expiresAt) }}</p>
-        <router-link v-if="c.usedOrder" :to="`/orders/${c.usedOrder}`"
-          >查看抵扣订单</router-link
-        >
+        <router-link v-if="c.usedOrder" :to="`/orders/${c.usedOrder}`">
+          查看抵扣订单
+        </router-link>
       </article>
-      <button v-if="cursor" :disabled="busy" @click="load(true)">
+      <van-button v-if="cursor" :disabled="busy" @click="load(true)">
         加载更多
-      </button></template
-    >
+      </van-button>
+    </template>
   </main>
 </template>
 <style scoped>

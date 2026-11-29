@@ -1,3 +1,12 @@
+import "element-plus/dist/index.css";
+import { billingControlsKey } from "../../shared/billingControls";
+import {
+  ElButton,
+  ElInput,
+  ElForm,
+  ElCollapse,
+  ElCollapseItem,
+} from "element-plus";
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { createRouter, createWebHashHistory } from "vue-router";
@@ -15,9 +24,21 @@ const router = createRouter({
   routes: [
     { path: "/login", component: Login },
     { path: "/", component: Console },
-    { path: "/operators/:tenantId/membership-plans", component: () => import("./MembershipPlansPage.vue"), props: true },
-    { path: "/operators/:tenantId/reports/:stationId?", component: () => import("./FinancialReportsPage.vue"), props: true },
-    { path: "/operators/:tenantId/finance/:stationId?", component: () => import("./ReconciliationPage.vue"), props: true },
+    {
+      path: "/operators/:tenantId/membership-plans",
+      component: () => import("./MembershipPlansPage.vue"),
+      props: true,
+    },
+    {
+      path: "/operators/:tenantId/reports/:stationId?",
+      component: () => import("./FinancialReportsPage.vue"),
+      props: true,
+    },
+    {
+      path: "/operators/:tenantId/finance/:stationId?",
+      component: () => import("./ReconciliationPage.vue"),
+      props: true,
+    },
     {
       path: "/stations/:stationId/billing",
       component: () => import("./BillingPage.vue"),
@@ -59,4 +80,14 @@ api.interceptors.response.use(
     return Promise.reject(error);
   },
 );
-createApp(App).use(pinia).use(router).mount("#app");
+createApp(App)
+  .provide(billingControlsKey, {
+    Button: ElButton,
+    Field: ElInput,
+    Form: ElForm,
+    Collapse: ElCollapse,
+    CollapseItem: ElCollapseItem,
+  })
+  .use(pinia)
+  .use(router)
+  .mount("#app");

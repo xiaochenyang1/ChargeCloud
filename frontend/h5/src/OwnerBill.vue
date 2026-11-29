@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
 import { ref, watch } from "vue";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
@@ -63,6 +64,7 @@ watch(
     @paid="emit('paid')"
   />
   <p v-if="error" role="alert">
-    {{ error }} <button @click="retry++">重新查询账单</button>
+    {{ error }}
+    <van-button @click="retry++">重新查询账单</van-button>
   </p>
 </template>

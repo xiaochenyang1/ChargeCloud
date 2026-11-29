@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
+import MobilePicker from "./MobilePicker.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -63,10 +65,10 @@ async function buy(plan: MemberPlan) {
     if (!signal.aborted) ordering.value = false;
   }
 }
-function filter(e: Event) {
+function filter(value: string) {
   void router.replace({
     path: "/membership-plans",
-    query: { tenantId: (e.target as HTMLSelectElement).value || undefined },
+    query: { tenantId: value || undefined },
   });
 }
 async function load(more = false) {
@@ -103,29 +105,34 @@ onBeforeUnmount(() => {
   request?.abort();
   purchaseRequest?.abort();
 });
+const operatorOptions = computed(() => {
+  const choices = operators.value.map((operator) => ({
+    value: operator.id,
+    text: operator.name,
+  }));
+  if (tenant.value && !choices.some((choice) => choice.value === tenant.value))
+    choices.unshift({ value: tenant.value, text: "所选运营商" });
+  return [{ value: "", text: "全部运营商" }, ...choices];
+});
 </script>
 <template>
   <main class="catalog">
     <router-link to="/">返回站点目录</router-link>
     <header>
       <h1>会员套餐</h1>
-      <button :disabled="busy" @click="load()">刷新</button>
+      <van-button :disabled="busy" @click="load()">刷新</van-button>
     </header>
     <router-link to="/memberships">我的会员与购买记录</router-link>
-    <label
-      >运营商<select :disabled="ordering" :value="tenant" @change="filter">
-        <option value="">全部运营商</option>
-        <option
-          v-if="tenant && !operators.some((o) => o.id === tenant)"
-          :value="tenant"
-        >
-          所选运营商
-        </option>
-        <option v-for="o in operators" :key="o.id" :value="o.id">
-          {{ o.name }}
-        </option>
-      </select></label
-    >
+    <div class="operator-filter">
+      <span>运营商</span>
+      <MobilePicker
+        label="运营商"
+        :value="tenant"
+        :options="operatorOptions"
+        :disabled="ordering"
+        @change="filter"
+      />
+    </div>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <p v-if="busy" role="status">正在读取套餐…</p>
     <p v-else-if="!error && !rows.length" class="empty">
@@ -135,13 +142,18 @@ onBeforeUnmount(() => {
       <p class="operator">{{ p.operatorName }}</p>
       <h2>{{ p.name }}</h2>
       <p class="price">
-        <strong>¥{{ p.price }}</strong> / {{ p.durationDays }} 天
+        <strong>¥{{ p.price }}</strong>
+        / {{ p.durationDays }} 天
       </p>
       <h3>套餐权益</h3>
       <p class="benefits">{{ p.benefits }}</p>
-      <button :disabled="ordering || busy" @click="buy(p)">购买或续费</button>
+      <van-button type="primary" :disabled="ordering || busy" @click="buy(p)">
+        购买或续费
+      </van-button>
     </article>
-    <button v-if="cursor" :disabled="busy" @click="load(true)">加载更多</button>
+    <van-button v-if="cursor" :disabled="busy" @click="load(true)">
+      加载更多
+    </van-button>
   </main>
 </template>
 <style scoped>
@@ -155,8 +167,7 @@ onBeforeUnmount(() => {
 .price strong {
   color: var(--brand);
 }
-header,
-label {
+header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -169,18 +180,6 @@ h1,
 h2,
 h3 {
   margin: 0;
-}
-button,
-select {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: white;
-  color: inherit;
-  padding: 8px 12px;
-}
-label {
-  justify-content: flex-start;
-  margin: 16px 0;
 }
 article {
   margin: 14px 0;
@@ -199,7 +198,7 @@ h2 {
 }
 .price {
   margin: 12px 0;
-  color: #406258;
+  color: var(--muted);
 }
 .price strong {
   font-size: 1.55rem;

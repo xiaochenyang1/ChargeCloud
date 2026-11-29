@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
 import GuestLoginLink from "./GuestLoginLink.vue";
 import OwnerBill from "./OwnerBill.vue";
 import LiveMeter from "./LiveMeter.vue";
@@ -158,11 +159,12 @@ function refresh() {
         path: '/wallet',
         query: { tenantId: $route.query.tenantId, kind: $route.query.kind },
       }"
-      >返回我的钱包</router-link
     >
-    <router-link v-else :to="orderNo ? '/orders' : '/account'">{{
-      orderNo ? "返回我的订单" : "返回车主账户"
-    }}</router-link>
+      返回我的钱包
+    </router-link>
+    <router-link v-else :to="orderNo ? '/orders' : '/account'">
+      {{ orderNo ? "返回我的订单" : "返回车主账户" }}
+    </router-link>
     <h1>{{ orderNo ? "充电订单详情" : "我的充电订单" }}</h1>
     <GuestLoginLink
       v-if="!signedIn"
@@ -175,8 +177,9 @@ function refresh() {
           paymentReturn: $route.query.paymentReturn,
         },
       }"
-      >登录车主账户查看订单</GuestLoginLink
     >
+      登录车主账户查看订单
+    </GuestLoginLink>
     <template v-else>
       <section v-if="order" aria-live="polite">
         <h2>{{ states[order.state] }}</h2>
@@ -209,15 +212,20 @@ function refresh() {
           "
           class="stop-actions"
         >
-          <button v-if="!confirming" @click="confirming = true">
+          <van-button v-if="!confirming" @click="confirming = true">
             停止充电
-          </button>
-          <template v-else
-            ><p>确认结束本次充电？设备实际断电前会继续计量。</p>
-            <button :disabled="stopping" @click="submitStop">
+          </van-button>
+          <template v-else>
+            <p>确认结束本次充电？设备实际断电前会继续计量。</p>
+            <van-button
+              type="danger"
+              plain
+              :disabled="stopping"
+              @click="submitStop"
+            >
               {{ stopping ? "正在提交…" : "确认停充" }}
-            </button>
-            <button
+            </van-button>
+            <van-button
               :disabled="stopping"
               @click="
                 confirming = false;
@@ -225,7 +233,7 @@ function refresh() {
               "
             >
               继续充电
-            </button>
+            </van-button>
             <p v-if="stopError" role="alert" class="error">{{ stopError }}</p>
           </template>
         </div>
@@ -257,14 +265,14 @@ function refresh() {
             {{ bandLabels[order.band] }} · 电费 {{ order.electricityRate }} +
             服务费 {{ order.serviceRate }} 元/度
           </dd>
-          <template v-if="order.startedAt != null"
-            ><dt>开始供电</dt>
+          <template v-if="order.startedAt != null">
+            <dt>开始供电</dt>
             <dd>{{ new Date(order.startedAt).toLocaleString() }}</dd>
             <dt>起始电表读数</dt>
-            <dd>{{ order.startMeterKwh }} kWh</dd></template
-          >
-          <template v-if="order.endedAt != null"
-            ><dt>结束供电</dt>
+            <dd>{{ order.startMeterKwh }} kWh</dd>
+          </template>
+          <template v-if="order.endedAt != null">
+            <dt>结束供电</dt>
             <dd>{{ new Date(order.endedAt).toLocaleString() }}</dd>
             <dt>最终电表读数</dt>
             <dd>
@@ -272,40 +280,41 @@ function refresh() {
                 order.endMeterKwh == null
                   ? "未取得，待核对"
                   : `${order.endMeterKwh} kWh`
-              }}<span
+              }}
+              <span
                 v-if="
                   order.endMeterKwh != null &&
                   order.startMeterKwh != null &&
                   order.endMeterKwh < order.startMeterKwh
                 "
-                >（低于起始读数，待核对）</span
               >
-            </dd></template
-          >
+                （低于起始读数，待核对）
+              </span>
+            </dd>
+          </template>
         </dl>
       </section>
-      <template v-if="!orderNo"
-        ><section v-for="row in rows" :key="row.orderNo">
-          <router-link :to="`/orders/${row.orderNo}`"
-            ><strong
-              >{{ row.stationName }} · {{ row.gunNo }} 号枪</strong
-            ></router-link
-          >
+      <template v-if="!orderNo">
+        <section v-for="row in rows" :key="row.orderNo">
+          <router-link :to="`/orders/${row.orderNo}`">
+            <strong>{{ row.stationName }} · {{ row.gunNo }} 号枪</strong>
+          </router-link>
           <p>
             {{ states[row.state] }} ·
             {{ new Date(row.createdAt).toLocaleString() }}
           </p>
         </section>
         <p v-if="!busy && !error && !rows.length">暂无充电订单。</p>
-        <button v-if="cursor" :disabled="busy" @click="loadMore">
+        <van-button v-if="cursor" :disabled="busy" @click="loadMore">
           加载更多
-        </button></template
-      >
+        </van-button>
+      </template>
       <p v-if="busy && !order && !rows.length">正在读取订单…</p>
       <p v-if="error" class="error" role="alert">
-        {{ error }} <button @click="refresh">重试</button>
-      </p></template
-    >
+        {{ error }}
+        <van-button @click="refresh">重试</van-button>
+      </p>
+    </template>
   </main>
 </template>
 <style scoped>
@@ -334,7 +343,7 @@ function refresh() {
 .stop-actions {
   margin: 16px 0;
 }
-.stop-actions button + button {
+.stop-actions .van-button + .van-button {
   margin-left: 12px;
 }
 .orders dl {
@@ -344,7 +353,7 @@ function refresh() {
   font-size: 14px;
 }
 .orders dt {
-  color: #55716a;
+  color: var(--muted);
 }
 .orders dd {
   margin: 0;

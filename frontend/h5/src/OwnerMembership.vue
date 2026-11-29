@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button as VanButton } from "vant";
 import { onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
@@ -155,14 +156,15 @@ onBeforeUnmount(() => request?.abort());
         path: '/wallet',
         query: { tenantId: route.query.tenantId, kind: route.query.kind },
       }"
-      >返回我的钱包</router-link
     >
-    <router-link v-else :to="purchaseNo ? '/memberships' : '/account'">{{
-      purchaseNo ? "返回我的会员" : "返回车主账户"
-    }}</router-link>
+      返回我的钱包
+    </router-link>
+    <router-link v-else :to="purchaseNo ? '/memberships' : '/account'">
+      {{ purchaseNo ? "返回我的会员" : "返回车主账户" }}
+    </router-link>
     <header>
       <h1>{{ purchaseNo ? "会员购买单" : "我的会员" }}</h1>
-      <button :disabled="loading" @click="load()">刷新</button>
+      <van-button :disabled="loading" @click="load()">刷新</van-button>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">正在读取…</p>
@@ -186,23 +188,25 @@ onBeforeUnmount(() => request?.abort());
         </p>
         <template
           v-if="selected.state === 'CREATED' || selected.state === 'PENDING'"
-          ><button :disabled="loading" @click="load('pay')">
-            支付宝沙箱付款 ¥{{ selected.price }}</button
-          ><button
+        >
+          <van-button type="primary" :disabled="loading" @click="load('pay')">
+            支付宝沙箱付款 ¥ {{ selected.price }}
+          </van-button>
+          <van-button
             v-if="selected.state === 'PENDING'"
             :disabled="loading"
             @click="load('query')"
           >
             核对付款结果
-          </button></template
-        >
-        <router-link v-if="selected.state === 'CLOSED'" to="/membership-plans"
-          >重新选择套餐</router-link
-        >
+          </van-button>
+        </template>
+        <router-link v-if="selected.state === 'CLOSED'" to="/membership-plans">
+          重新选择套餐
+        </router-link>
       </article>
     </template>
-    <template v-else-if="!purchaseNo"
-      ><router-link to="/membership-plans">选购或续费会员套餐</router-link>
+    <template v-else-if="!purchaseNo">
+      <router-link to="/membership-plans">选购或续费会员套餐</router-link>
       <h2>当前会员权益</h2>
       <p v-if="!loading && !error && !memberships.length">
         暂无生效的会员权益。
@@ -217,15 +221,15 @@ onBeforeUnmount(() => request?.abort());
       <h2>购买记录</h2>
       <p v-if="!loading && !error && !rows.length">暂无购买记录。</p>
       <article v-for="p in rows" :key="p.purchaseNo">
-        <router-link :to="`/memberships/${p.purchaseNo}`"
-          >{{ p.planName }} · {{ labels[p.state] }}</router-link
-        >
+        <router-link :to="`/memberships/${p.purchaseNo}`">
+          {{ p.planName }} · {{ labels[p.state] }}
+        </router-link>
         <p>{{ p.operatorName }} · ¥{{ p.price }} / {{ p.durationDays }} 天</p>
         <p>{{ time(p.createdAt) }}</p>
       </article>
-      <button v-if="cursor" :disabled="loading" @click="load('more')">
+      <van-button v-if="cursor" :disabled="loading" @click="load('more')">
         加载更多
-      </button>
+      </van-button>
     </template>
   </main>
 </template>
@@ -234,7 +238,7 @@ onBeforeUnmount(() => request?.abort());
   max-width: 560px;
   margin: auto;
   padding: 26px 18px 50px;
-  color: #193137;
+  color: var(--ink);
 }
 .membership a {
   color: var(--brand);
@@ -264,12 +268,7 @@ h3 {
 .terms {
   white-space: pre-wrap;
 }
-button {
-  background: white;
-  color: inherit;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 8px 12px;
+.van-button {
   margin: 4px 6px 4px 0;
 }
 [role="alert"] {

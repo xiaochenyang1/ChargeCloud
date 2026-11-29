@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElCollapse,
+  ElCollapseItem,
+  ElForm,
+  ElFormItem,
+  ElInput,
+} from "element-plus";
 import axios from "axios";
 import { ref } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
@@ -28,6 +36,7 @@ function restore() {
   } catch {}
   return empty();
 }
+const expanded = ref<string[]>([]);
 const form = ref(restore()),
   pending = ref(!!sessionStorage.getItem(key)),
   working = ref(false),
@@ -67,67 +76,64 @@ function reset() {
 }
 </script>
 <template>
-  <details>
-    <summary>向本单车主发放充电券</summary>
-    <form v-if="!issued" @submit.prevent="submit">
-      <label
-        >优惠券名称<input
-          v-model.trim="form.name"
-          :disabled="working || pending"
-          required
-          maxlength="64" /></label
-      ><label
-        >面额（元）<input
-          v-model="form.amount"
-          type="number"
-          :disabled="working || pending"
-          required
-          min="0.01"
-          max="99999999.99"
-          step="0.01" /></label
-      ><label
-        >最低消费（元）<input
-          v-model="form.minimumAmount"
-          type="number"
-          :disabled="working || pending"
-          required
-          min="0"
-          max="99999999.99"
-          step="0.01" /></label
-      ><label
-        >有效天数<input
-          v-model.number="form.validDays"
-          type="number"
-          :disabled="working || pending"
-          required
-          min="1"
-          max="3650"
-          step="1"
-      /></label>
-      <p>本券限本站使用，符合门槛的订单在结算时自动抵扣。</p>
-      <button :disabled="working" class="primary">
-        {{ working ? "正在发放…" : pending ? "重试上次发券" : "确认发券" }}
-      </button>
-    </form>
-    <div v-else role="status">
-      <p>已发放「{{ form.name }}」</p>
-      <button @click="reset">再发一张</button>
-    </div>
-    <p v-if="error" role="alert">{{ error }}</p>
-  </details>
+  <el-collapse v-model="expanded">
+    <el-collapse-item name="coupon" title="向本单车主发放充电券">
+      <el-form label-position="top" v-if="!issued" @submit.prevent="submit">
+        <el-form-item label-position="top" label="优惠券名称">
+          <el-input
+            v-model.trim="form.name"
+            :disabled="working || pending"
+            required
+            maxlength="64"
+          />
+        </el-form-item>
+        <el-form-item label-position="top" label="面额（元）">
+          <el-input
+            v-model="form.amount"
+            type="number"
+            :disabled="working || pending"
+            required
+            min="0.01"
+            max="99999999.99"
+            step="0.01"
+          />
+        </el-form-item>
+        <el-form-item label-position="top" label="最低消费（元）">
+          <el-input
+            v-model="form.minimumAmount"
+            type="number"
+            :disabled="working || pending"
+            required
+            min="0"
+            max="99999999.99"
+            step="0.01"
+          />
+        </el-form-item>
+        <el-form-item label-position="top" label="有效天数">
+          <el-input
+            v-model.number="form.validDays"
+            type="number"
+            :disabled="working || pending"
+            required
+            min="1"
+            max="3650"
+            step="1"
+          />
+        </el-form-item>
+        <p>本券限本站使用，符合门槛的订单在结算时自动抵扣。</p>
+        <el-button :disabled="working" type="primary" native-type="submit">
+          {{ working ? "正在发放…" : pending ? "重试上次发券" : "确认发券" }}
+        </el-button>
+      </el-form>
+      <div v-else role="status">
+        <p>已发放「{{ form.name }}」</p>
+        <el-button @click="reset">再发一张</el-button>
+      </div>
+      <p v-if="error" role="alert">{{ error }}</p>
+    </el-collapse-item>
+  </el-collapse>
 </template>
 <style scoped>
-details {
-  margin-top: 20px;
-}
-summary {
-  cursor: pointer;
-}
-form,
-label {
-  display: grid;
-  gap: 6px;
-}
 form {
   gap: 12px;
   margin-top: 14px;

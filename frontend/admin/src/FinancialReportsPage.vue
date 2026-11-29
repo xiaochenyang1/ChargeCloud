@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElDatePicker,
+  ElFormItem,
+  ElOption,
+  ElSelect,
+  ElTable,
+  ElTableColumn,
+} from "element-plus";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import axios from "axios";
 import { api, errorText } from "../../shared/api";
@@ -110,34 +119,48 @@ async function exportReport() {
 </script>
 <template>
   <main class="workspace">
-    <router-link to="/">返回站点管理</router-link>
     <div class="heading">
       <h1>{{ stationId ? "站点财务报表" : "运营商财务报表" }}</h1>
       <div class="actions">
-        <button @click="load" :disabled="loading || saving || !period">
-          刷新</button
-        ><button
-          class="primary"
+        <el-button @click="load" :disabled="loading || saving || !period">
+          刷新
+        </el-button>
+        <el-button
+          type="primary"
           @click="exportReport"
           :disabled="!report || saving"
         >
           {{ saving ? "正在导出…" : "导出 Excel" }}
-        </button>
+        </el-button>
       </div>
     </div>
     <div class="actions">
-      <label
-        >报表类型<select v-model="mode">
-          <option value="daily">日报</option>
-          <option value="monthly">月报</option>
-        </select></label
+      <el-form-item label-position="top" label="报表类型">
+        <el-select v-model="mode">
+          <el-option value="daily" label="日报" />
+          <el-option value="monthly" label="月报" />
+        </el-select>
+      </el-form-item>
+      <el-form-item
+        label-position="top"
+        label="交易日（北京时间）"
+        v-if="mode === 'daily'"
       >
-      <label v-if="mode === 'daily'"
-        >交易日（北京时间）<input type="date" v-model="day"
-      /></label>
-      <label v-else
-        >月份（北京时间）<input type="month" v-model="month"
-      /></label>
+        <el-date-picker
+          v-model="day"
+          type="date"
+          format="YYYY-MM-DD"
+          value-format="YYYY-MM-DD"
+        />
+      </el-form-item>
+      <el-form-item label-position="top" label="月份（北京时间）" v-else>
+        <el-date-picker
+          v-model="month"
+          type="month"
+          format="YYYY-MM"
+          value-format="YYYY-MM"
+        />
+      </el-form-item>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">正在读取财务报表…</p>
@@ -149,36 +172,52 @@ async function exportReport() {
           {{ report.days.length }} 天。渠道金额与差异只统计已导入日。
         </p>
         <div class="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>资金来源</th>
-                <th>收款笔数</th>
-                <th>收款（元）</th>
-                <th v-if="!stationId">其中会员（笔 / 元）</th>
-                <th>退款笔数</th>
-                <th>退款（元）</th>
-                <th>净收款（元）</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="row in [
-                  { label: '本地流水', flow: report.total.local },
-                  { label: '渠道成功流水', flow: report.total.channel },
-                ]"
-                :key="row.label"
-              >
-                <th>{{ row.label }}</th>
-                <td>{{ row.flow?.payments ?? "—" }}</td>
-                <td>{{ row.flow?.paid ?? "—" }}</td>
-                <td v-if="!stationId">{{ row.flow ? `${row.flow.membershipPayments} / ${row.flow.membershipPaid}` : "—" }}</td>
-                <td>{{ row.flow?.refunds ?? "—" }}</td>
-                <td>{{ row.flow?.refunded ?? "—" }}</td>
-                <td>{{ row.flow?.net ?? "—" }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <el-table
+            :data="[
+              { label: '本地流水', flow: report.total.local },
+              { label: '渠道成功流水', flow: report.total.channel },
+            ]"
+          >
+            <el-table-column label="资金来源" min-width="100">
+              <template #default="{ row }">{{ row.label }}</template>
+            </el-table-column>
+            <el-table-column label="收款笔数" min-width="100">
+              <template #default="{ row }">
+                {{ row.flow?.payments ?? "—" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="收款（元）" min-width="100">
+              <template #default="{ row }">
+                {{ row.flow?.paid ?? "—" }}
+              </template>
+            </el-table-column>
+            <el-table-column
+              v-if="!stationId"
+              label="其中会员（笔 / 元）"
+              min-width="142"
+            >
+              <template #default="{ row }">
+                {{
+                  row.flow
+                    ? `${row.flow.membershipPayments} / ${row.flow.membershipPaid}`
+                    : "—"
+                }}
+              </template>
+            </el-table-column>
+            <el-table-column label="退款笔数" min-width="100">
+              <template #default="{ row }">
+                {{ row.flow?.refunds ?? "—" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="退款（元）" min-width="100">
+              <template #default="{ row }">
+                {{ row.flow?.refunded ?? "—" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="净收款（元）" min-width="100">
+              <template #default="{ row }">{{ row.flow?.net ?? "—" }}</template>
+            </el-table-column>
+          </el-table>
         </div>
         <p v-if="report.coveredDays">
           已导入日共有 {{ report.total.differences }} 笔差异，其中
@@ -188,48 +227,68 @@ async function exportReport() {
       <section class="panel">
         <h2>每日明细</h2>
         <div class="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>交易日</th>
-                <th>渠道账单</th>
-                <th>本地收款（元）</th>
-                <th>本地退款（元）</th>
-                <th>本地净收（元）</th>
-                <th>渠道净收（元）</th>
-                <th v-if="!stationId">本地会员收款（元）</th>
-                <th v-if="!stationId">渠道会员收款（元）</th>
-                <th>差异 / 待处理</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="item in report.days" :key="item.day">
-                <td>
-                  <router-link
-                    :to="{ path: reconcile, query: { day: item.day } }"
-                    :aria-label="`查看 ${item.day} 资金对账`"
-                    >{{ item.day }}</router-link
-                  >
-                </td>
-                <td>
-                  {{ item.revision ? `第 ${item.revision} 版` : "待导入" }}
-                </td>
-                <td>{{ item.local.paid }}</td>
-                <td>{{ item.local.refunded }}</td>
-                <td>{{ item.local.net }}</td>
-                <td>{{ item.channel?.net ?? "—" }}</td>
-                <td v-if="!stationId">{{ item.local.membershipPaid }}</td>
-                <td v-if="!stationId">{{ item.channel?.membershipPaid ?? "—" }}</td>
-                <td>
-                  {{
-                    item.channel
-                      ? `${item.differences} / ${item.openDifferences}`
-                      : "—"
-                  }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <el-table :data="report.days">
+            <el-table-column label="交易日" min-width="118">
+              <template #default="{ row: item }">
+                <router-link
+                  :to="{ path: reconcile, query: { day: item.day } }"
+                  :aria-label="`查看 ${item.day} 资金对账`"
+                >
+                  {{ item.day }}
+                </router-link>
+              </template>
+            </el-table-column>
+            <el-table-column label="渠道账单" min-width="100">
+              <template #default="{ row: item }">
+                {{ item.revision ? `第 ${item.revision} 版` : "待导入" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="本地收款（元）" min-width="100">
+              <template #default="{ row: item }">
+                {{ item.local.paid }}
+              </template>
+            </el-table-column>
+            <el-table-column label="本地退款（元）" min-width="100">
+              <template #default="{ row: item }">
+                {{ item.local.refunded }}
+              </template>
+            </el-table-column>
+            <el-table-column label="本地净收（元）" min-width="100">
+              <template #default="{ row: item }">{{ item.local.net }}</template>
+            </el-table-column>
+            <el-table-column label="渠道净收（元）" min-width="100">
+              <template #default="{ row: item }">
+                {{ item.channel?.net ?? "—" }}
+              </template>
+            </el-table-column>
+            <el-table-column
+              v-if="!stationId"
+              label="本地会员收款（元）"
+              min-width="142"
+            >
+              <template #default="{ row: item }">
+                {{ item.local.membershipPaid }}
+              </template>
+            </el-table-column>
+            <el-table-column
+              v-if="!stationId"
+              label="渠道会员收款（元）"
+              min-width="142"
+            >
+              <template #default="{ row: item }">
+                {{ item.channel?.membershipPaid ?? "—" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="差异 / 待处理" min-width="100">
+              <template #default="{ row: item }">
+                {{
+                  item.channel
+                    ? `${item.differences} / ${item.openDifferences}`
+                    : "—"
+                }}
+              </template>
+            </el-table-column>
+          </el-table>
         </div>
       </section>
     </template>
@@ -245,21 +304,5 @@ h2 {
 }
 .scroll {
   overflow-x: auto;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-th,
-td {
-  padding: 9px;
-  border-bottom: 1px solid var(--line);
-  text-align: right;
-  white-space: nowrap;
-}
-th:first-child,
-td:first-child {
-  text-align: left;
 }
 </style>

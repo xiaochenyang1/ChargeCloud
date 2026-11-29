@@ -1,3 +1,18 @@
+import "vant/es/button/style";
+import "vant/es/cell-group/style";
+import "vant/es/collapse/style";
+import "vant/es/collapse-item/style";
+import "vant/es/field/style";
+import "vant/es/form/style";
+import "vant/es/icon/style";
+import "vant/es/picker/style";
+import "vant/es/popup/style";
+import "vant/es/tab/style";
+import "vant/es/tabbar/style";
+import "vant/es/tabbar-item/style";
+import "vant/es/tabs/style";
+import { billingControlsKey } from "../../shared/billingControls";
+import { Button, Field, Form, Collapse, CollapseItem } from "vant";
 import "../../shared/theme.css";
 import { createApp } from "vue";
 import { createRouter, createWebHashHistory } from "vue-router";
@@ -79,4 +94,7 @@ router.afterEach((to) => {
       : to.meta.title;
   document.title = title ? `${title} · 星能充` : "星能充";
 });
-createApp(App).use(router).mount("#app");
+createApp(App)
+  .provide(billingControlsKey, { Button, Field, Form, Collapse, CollapseItem })
+  .use(router)
+  .mount("#app");

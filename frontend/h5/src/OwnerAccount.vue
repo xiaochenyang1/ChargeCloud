@@ -1,8 +1,16 @@
 <script setup lang="ts">
+import {
+  Button as VanButton,
+  CellGroup as VanCellGroup,
+  Field as VanField,
+  Form as VanForm,
+  Icon as VanIcon,
+  Tab as VanTab,
+  Tabs as VanTabs,
+} from "vant";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
-import { Icon as VanIcon } from "vant";
 import { ownerTokenKey as key } from "./orders";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 const modes = {
@@ -97,6 +105,9 @@ function change(value: typeof mode.value) {
   password.value = "";
   error.value = "";
   notice.value = "";
+}
+function selectLoginMode(value: string | number) {
+  if (value === "password" || value === "sms") change(value);
 }
 function logout() {
   sessionStorage.removeItem(key);
@@ -200,11 +211,10 @@ async function submit() {
 </script>
 <template>
   <main class="owner">
-    <router-link v-if="returnPage" class="back-link" :to="returnPage.path"
-      ><van-icon name="arrow-left" aria-hidden="true" />{{
-        returnPage.label
-      }}</router-link
-    >
+    <router-link v-if="returnPage" class="back-link" :to="returnPage.path">
+      <van-icon name="arrow-left" aria-hidden="true" />
+      {{ returnPage.label }}
+    </router-link>
     <p v-if="restoring" class="status" role="status">正在读取车主账户…</p>
     <template v-else-if="account">
       <header class="profile">
@@ -215,345 +225,298 @@ async function submit() {
         </div>
       </header>
       <nav class="services" aria-label="我的车主服务">
-        <router-link v-for="item in services" :key="item.to" :to="item.to"
-          ><van-icon :name="item.icon" aria-hidden="true" />{{ item.label
-          }}<van-icon name="arrow" aria-hidden="true"
-        /></router-link>
+        <router-link v-for="item in services" :key="item.to" :to="item.to">
+          <van-icon :name="item.icon" aria-hidden="true" />
+          {{ item.label }}
+          <van-icon name="arrow" aria-hidden="true" />
+        </router-link>
       </nav>
-      <button class="logout" @click="logout">退出登录</button>
+      <van-button class="logout" @click="logout">退出登录</van-button>
     </template>
     <template v-else>
       <header class="auth-heading">
         <h1>{{ mode === "register" ? "注册车主账号" : "车主账户" }}</h1>
         <p v-if="mode === 'register'">
-          已有车主账号？<button
-            type="button"
+          已有车主账号？
+          <van-button
+            native-type="button"
             :disabled="busy"
             @click="change('password')"
           >
-            去登录<van-icon name="arrow" aria-hidden="true" />
-          </button>
+            去登录
+            <van-icon name="arrow" aria-hidden="true" />
+          </van-button>
         </p>
         <p v-else>
-          首次使用星能充？<button
-            type="button"
+          首次使用星能充？
+          <van-button
+            native-type="button"
             :disabled="busy"
             @click="change('register')"
           >
-            注册账号<van-icon name="arrow" aria-hidden="true" />
-          </button>
+            注册账号
+            <van-icon name="arrow" aria-hidden="true" />
+          </van-button>
         </p>
       </header>
-      <form class="auth-form" @submit.prevent="submit" @input="error = ''">
-        <div
+      <van-form
+        :key="mode"
+        class="auth-form"
+        validate-trigger="onSubmit"
+        @submit="submit"
+        @input="error = ''"
+      >
+        <van-tabs
           v-if="mode !== 'register'"
-          class="modes"
-          role="group"
+          class="login-modes"
+          type="card"
+          :active="mode"
           aria-label="登录方式"
+          @change="selectLoginMode"
         >
-          <button
-            v-for="(label, value) in modes"
-            :key="value"
-            type="button"
-            :aria-pressed="mode === value"
-            :disabled="busy"
-            @click="mode !== value && change(value)"
-          >
-            {{ label }}
-          </button>
-        </div>
-        <div class="field">
-          <label for="owner-phone">手机号</label>
-          <input
-            id="owner-phone"
-            v-model.trim="phone"
-            type="tel"
-            inputmode="tel"
-            autocomplete="tel-national"
-            placeholder="请输入 11 位手机号"
-            pattern="1[3-9][0-9]{9}"
-            maxlength="11"
-            required
+          <van-tab
+            v-for="(label, name) in modes"
+            :key="name"
+            :name="name"
+            :title="label"
             :disabled="busy"
           />
-        </div>
-        <div v-if="mode !== 'sms'" class="field">
-          <label for="owner-password">{{
-            mode === "register" ? "设置密码" : "密码"
-          }}</label>
-          <div class="input-row">
-            <input
-              id="owner-password"
-              v-model="password"
-              :type="showPassword ? 'text' : 'password'"
-              :autocomplete="
-                mode === 'register' ? 'new-password' : 'current-password'
-              "
-              :placeholder="
-                mode === 'register' ? '至少 8 个字符' : '请输入车主账号密码'
-              "
-              :minlength="mode === 'register' ? 8 : 1"
-              maxlength="72"
-              required
-              :disabled="busy"
-            />
-            <button
-              class="eye"
-              type="button"
-              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
-              @click="showPassword = !showPassword"
-            >
-              <van-icon
-                :name="showPassword ? 'eye-o' : 'closed-eye'"
-                aria-hidden="true"
+        </van-tabs>
+        <van-cell-group class="credential-fields" :border="false">
+          <van-field
+            id="owner-phone"
+            v-model.trim="phone"
+            name="phone"
+            label="手机号"
+            type="tel"
+            autocomplete="tel-national"
+            placeholder="请输入 11 位手机号"
+            maxlength="11"
+            :rules="[
+              { pattern: /^1[3-9]\d{9}$/, message: '请输入有效的 11 位手机号' },
+            ]"
+            :disabled="busy"
+          />
+          <van-field
+            v-if="mode !== 'sms'"
+            id="owner-password"
+            v-model="password"
+            name="password"
+            :label="mode === 'register' ? '设置密码' : '密码'"
+            :type="showPassword ? 'text' : 'password'"
+            :autocomplete="
+              mode === 'register' ? 'new-password' : 'current-password'
+            "
+            :placeholder="
+              mode === 'register' ? '至少 8 个字符' : '请输入车主密码'
+            "
+            maxlength="72"
+            :rules="[
+              { required: true, message: '请输入密码' },
+              {
+                validator: (value: string) =>
+                  mode !== 'register' || value.length >= 8,
+                message: '密码至少 8 个字符',
+              },
+            ]"
+            :disabled="busy"
+          >
+            <template #button>
+              <van-button
+                class="field-action eye"
+                size="small"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                :icon="showPassword ? 'eye-o' : 'closed-eye'"
+                @click="showPassword = !showPassword"
               />
-            </button>
-          </div>
-        </div>
-        <div v-if="mode !== 'password'" class="field">
-          <label for="owner-code">{{
-            mode === "register" ? "注册验证码" : "登录验证码"
-          }}</label>
-          <div class="input-row code-row">
-            <input
-              id="owner-code"
-              v-model.trim="code"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              placeholder="6 位验证码"
-              pattern="[0-9]{6}"
-              maxlength="6"
-              required
-              :disabled="busy"
-            />
-            <button
-              class="send-code"
-              type="button"
-              :disabled="busy || seconds > 0"
-              @click="send"
-            >
-              {{
-                seconds
-                  ? `${seconds} 秒后重发`
-                  : pending === "send"
-                    ? "发送中…"
-                    : "获取验证码"
-              }}
-            </button>
-          </div>
-          <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-        </div>
+            </template>
+          </van-field>
+          <van-field
+            v-if="mode !== 'password'"
+            id="owner-code"
+            v-model.trim="code"
+            name="code"
+            :label="mode === 'register' ? '注册验证码' : '登录验证码'"
+            type="digit"
+            autocomplete="one-time-code"
+            placeholder="6 位验证码"
+            maxlength="6"
+            :rules="[{ pattern: /^\d{6}$/, message: '请输入 6 位验证码' }]"
+            :disabled="busy"
+          >
+            <template #button>
+              <van-button
+                class="field-action"
+                size="small"
+                :disabled="busy || seconds > 0"
+                @click="send"
+              >
+                {{
+                  seconds
+                    ? `${seconds} 秒后重发`
+                    : pending === "send"
+                      ? "发送中…"
+                      : "获取验证码"
+                }}
+              </van-button>
+            </template>
+          </van-field>
+        </van-cell-group>
+        <p v-if="notice" class="notice" role="status">{{ notice }}</p>
         <p v-if="error" class="feedback" role="alert">
-          <van-icon name="warning-o" aria-hidden="true" />{{ error }}
+          <van-icon name="warning-o" aria-hidden="true" />
+          {{ error }}
         </p>
-        <button class="submit" :disabled="busy">
-          {{
-            pending === "submit"
-              ? "正在提交…"
-              : mode === "register"
-                ? "注册并登录"
-                : "登录"
-          }}
-        </button>
-      </form>
+        <van-button
+          block
+          type="primary"
+          native-type="submit"
+          :loading="pending === 'submit'"
+          :disabled="busy"
+          loading-text="正在提交…"
+        >
+          {{ mode === "register" ? "注册并登录" : "登录" }}
+        </van-button>
+      </van-form>
     </template>
   </main>
 </template>
 <style scoped>
 .owner {
-  max-width: 520px;
+  max-width: 510px;
   margin: auto;
-  padding: 26px 20px;
+  padding: clamp(24px, 6vw, 38px) 20px;
 }
-.back-link,
-.auth-heading button {
+.back-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  gap: 3px;
   text-decoration: none;
   color: var(--brand);
 }
-.auth-heading {
-  padding: 5px 2px 12px;
-}
 .auth-heading h1 {
   margin: 0;
-  font-size: clamp(29px, 7.6vw, 38px);
+  font-size: clamp(32px, 8vw, 42px);
   letter-spacing: -0.045em;
 }
 .auth-heading p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-.auth-heading button {
-  border: 0;
-  padding: 0 4px;
-  background: none;
-  font-weight: 700;
-}
-.auth-heading button .van-icon {
-  font-size: 12px;
-}
-.auth-form,
-.services {
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-}
-.auth-form {
-  padding: clamp(16px, 5vw, 26px);
-  display: grid;
-  gap: 19px;
-}
-.modes {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  padding: 4px;
-  border-radius: 12px;
-  background: #edf2eb;
-}
-.modes button {
-  color: var(--muted);
-  border: 0;
-  border-radius: 9px;
-  font-size: 15px;
-  background: transparent;
-}
-.modes button[aria-pressed="true"] {
-  background: white;
-  color: var(--brand);
-  box-shadow: 0 1px 5px #17382124;
-  font-weight: 700;
-}
-.field {
-  min-width: 0;
-  display: grid;
-  gap: 8px;
-}
-.field label {
-  font-size: 14px;
-  font-weight: 650;
-}
-.field input,
-.input-row {
-  width: 100%;
-  min-width: 0;
-  height: 48px;
-  border: 1px solid #becdc1;
-  border-radius: 9px;
-  background: white;
-}
-.field input {
-  appearance: none;
-  color: var(--ink);
-  padding: 0 12px;
-  font-size: 16px;
-}
-.field input::placeholder {
-  color: #67776b;
-}
-.input-row {
   display: flex;
   align-items: center;
+  margin: 2px 0 18px;
+  color: var(--muted);
+  font-size: 14px;
 }
-.input-row input {
-  border: none;
-  height: 100%;
-  flex: 1;
-  background: transparent;
-}
-.input-row:focus-within {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-.input-row input:focus-visible {
-  outline: none;
-}
-.eye,
-.send-code {
-  flex-shrink: 0;
-  border: 0;
+.auth-heading .van-button,
+.field-action {
   background: transparent;
   color: var(--brand);
+  border: 0;
+  padding: 0 6px;
+}
+.auth-form {
+  padding: 18px;
+  display: grid;
+  gap: 18px;
+  background: white;
+  border-radius: 22px;
+  box-shadow: var(--card-shadow);
+}
+.login-modes :deep(.van-tabs__nav--card) {
+  background: #f0f1f3;
+  padding: 3px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  margin: 0;
+}
+.login-modes :deep(.van-tab--card) {
+  border: 0;
+  color: var(--muted);
+  border-radius: 9px;
+}
+.login-modes :deep(.van-tab--active) {
+  background: white;
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: 0 1px 4px #252f3a25;
+}
+.credential-fields :deep(.van-field) {
+  padding: 12px 0;
+}
+.credential-fields :deep(.van-field__label) {
+  width: 5em;
+  font-weight: 550;
+}
+.credential-fields :deep(.van-cell::after) {
+  left: 0;
+  right: 0;
+}
+.credential-fields :deep(.van-field__body) {
+  min-height: 36px;
+}
+.field-action {
+  min-height: 44px;
+  font-weight: 600;
 }
 .eye {
   width: 44px;
-  font-size: 20px;
-}
-.send-code {
-  padding: 0 10px;
-  font-size: 14px;
-  font-weight: 650;
 }
 .notice,
 .feedback {
   margin: 0;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 .notice {
   color: var(--brand);
 }
 .feedback {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  padding: 10px 12px;
-  border-radius: 8px;
-  color: #8b3328;
-  background: #fff0eb;
-}
-.submit {
-  border: 0;
+  color: #9c312a;
+  background: #fff2f0;
   border-radius: 10px;
-  min-height: 48px;
-  background: #194c35;
-  color: white;
-  font-weight: 700;
+  padding: 10px;
 }
 .profile {
-  margin-bottom: 18px;
-  padding: 23px;
   display: flex;
+  gap: 14px;
   align-items: center;
-  gap: 16px;
-  background: #194c35;
-  color: white;
-  border-radius: 18px;
+  padding: 20px;
+  background: white;
+  border-radius: 20px;
+  margin-bottom: 16px;
 }
 .profile > .van-icon {
+  color: var(--brand);
   font-size: 42px;
-  color: #dcf986;
 }
 .profile h1 {
-  margin: 0 0 5px;
+  color: var(--muted);
   font-size: 14px;
-  font-weight: 500;
+  margin: 0 0 5px;
 }
 .profile strong {
-  font-size: 25px;
-  font-variant-numeric: tabular-nums;
+  font-size: 24px;
 }
 .services {
-  padding: 0 16px;
+  display: grid;
+  border-radius: 18px;
+  background: white;
+  padding: 0 15px;
 }
 .services a {
   display: flex;
   gap: 12px;
-  padding: 16px 0;
   align-items: center;
-  color: var(--ink);
+  padding: 16px 0;
   text-decoration: none;
-  font-weight: 600;
+  color: var(--ink);
 }
 .services a + a {
   border-top: 1px solid var(--line);
 }
 .services .van-icon:first-child {
-  font-size: 22px;
   color: var(--brand);
+  font-size: 22px;
 }
 .services .van-icon:last-child {
   margin-left: auto;
@@ -561,10 +524,18 @@ async function submit() {
 }
 .logout {
   display: block;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  margin: 12px auto;
-  padding: 4px 14px;
+  margin: 16px auto;
+}
+@media (max-width: 360px) {
+  .owner {
+    padding-inline: 12px;
+  }
+  .auth-form {
+    padding: 14px;
+  }
+  .credential-fields :deep(.van-field__label) {
+    width: 4.2em;
+    margin-right: 6px;
+  }
 }
 </style>

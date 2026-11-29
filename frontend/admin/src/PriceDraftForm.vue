@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElDatePicker,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElOption,
+  ElSelect,
+  ElTimePicker,
+} from "element-plus";
 import { ref } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import {
@@ -32,6 +42,10 @@ const periods = ref<InputPeriod[]>(
 const busy = ref(false),
   error = ref("");
 async function save() {
+  if (periods.value.some((period) => !period.startTime)) {
+    error.value = "请选择每个时段的起始时间。";
+    return;
+  }
   busy.value = true;
   error.value = "";
   try {
@@ -59,8 +73,10 @@ async function save() {
 }
 </script>
 <template>
-  <form @submit.prevent="save">
-    <label>规则名称<input required maxlength="80" v-model.trim="name" /></label>
+  <el-form label-position="top" @submit.prevent="save">
+    <el-form-item label-position="top" label="规则名称">
+      <el-input required maxlength="80" v-model.trim="name" />
+    </el-form-item>
     <p class="muted">
       每一天都从 00:00
       开始，每段费率持续至下一段或当日结束。节假日填写具体日期，常规日留空。
@@ -68,60 +84,75 @@ async function save() {
     <fieldset v-for="(p, i) in periods" :key="i">
       <legend>时段 {{ i + 1 }}</legend>
       <div class="period-fields">
-        <label>节假日日期<input type="date" v-model="p.specialDate" /></label>
-        <label
-          >起始时间<input type="time" required v-model="p.startTime"
-        /></label>
-        <label
-          >时段类型<select v-model="p.band">
-            <option
+        <el-form-item label-position="top" label="节假日日期">
+          <el-date-picker
+            v-model="p.specialDate"
+            type="date"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+          />
+        </el-form-item>
+        <el-form-item label-position="top" label="起始时间">
+          <el-time-picker
+            v-model="p.startTime"
+            format="HH:mm"
+            value-format="HH:mm"
+            :clearable="false"
+          />
+        </el-form-item>
+        <el-form-item label-position="top" label="时段类型">
+          <el-select v-model="p.band">
+            <el-option
               v-for="(label, value) in bandLabels"
               :value="value"
               :key="value"
-            >
-              {{ label }}
-            </option>
-          </select></label
-        >
-        <label
-          >电费（元/kWh）<input
+              :label="label"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label-position="top" label="电费（元/kWh）">
+          <el-input
             type="number"
             required
             min="0"
             step="0.0001"
             max="9999.9999"
             v-model.number="p.electricityRate"
-        /></label>
-        <label
-          >服务费（元/kWh）<input
+          />
+        </el-form-item>
+        <el-form-item label-position="top" label="服务费（元/kWh）">
+          <el-input
             type="number"
             required
             min="0"
             step="0.0001"
             max="9999.9999"
             v-model.number="p.serviceRate"
-        /></label>
-        <button
-          type="button"
+          />
+        </el-form-item>
+        <el-button
+          native-type="button"
           @click="periods.splice(i, 1)"
           :disabled="busy || periods.length === 1"
         >
           移除时段
-        </button>
+        </el-button>
       </div>
     </fieldset>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <div class="actions">
-      <button
-        type="button"
+      <el-button
+        native-type="button"
         :disabled="busy || periods.length >= 512"
         @click="periods.push(blankPeriod())"
       >
         添加时段
-      </button>
-      <button class="primary" :disabled="busy">保存草稿</button>
+      </el-button>
+      <el-button type="primary" :disabled="busy" native-type="submit">
+        保存草稿
+      </el-button>
     </div>
-  </form>
+  </el-form>
 </template>
 <style scoped>
 fieldset {
@@ -134,8 +165,5 @@ fieldset {
   grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 10px;
   align-items: end;
-}
-.period-fields label {
-  margin: 0;
 }
 </style>

@@ -4,6 +4,8 @@ import axios from "axios";
 import { api, errorText, type ResponseBody } from "./api";
 import { requestId } from "./requestId";
 import type { RefundHistory, RefundItem } from "./billing";
+import { useBillingControls } from "./billingControls";
+const { Button, Field, Form } = useBillingControls();
 const props = defineProps<{
   orderNo: string;
   stationId?: string;
@@ -73,6 +75,14 @@ async function load(more = false) {
     busy.value = false;
   }
 }
+function validAmount(value: string) {
+  return (
+    !!pending.value ||
+    (/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value) &&
+      Number(value) > 0 &&
+      Number(value) <= (view.value?.available ?? 0))
+  );
+}
 async function apply() {
   if (busy.value) return;
   busy.value = true;
@@ -129,40 +139,53 @@ onBeforeUnmount(() => controller.abort());
 <template>
   <section class="refunds" aria-label="订单退款">
     <h3>订单退款</h3>
-    <button :disabled="busy" @click="load()">刷新退款记录</button>
-    <template v-if="view"
-      ><p>
+    <Button :disabled="busy" @click="load()">刷新退款记录</Button>
+    <template v-if="view">
+      <p>
         实付 ¥{{ view.paid.toFixed(2) }} · 已退 ¥{{
           view.refunded.toFixed(2)
         }}
         · 可申请 ¥{{ view.available.toFixed(2) }}
       </p>
       <p v-if="view.reserved">审核或处理中 ¥{{ view.reserved.toFixed(2) }}</p>
-      <form
+      <Form
         v-if="!stationId && (view.available > 0 || pending)"
-        @submit.prevent="apply"
+        validate-trigger="onSubmit"
+        @submit="apply"
       >
-        <label
-          >退款金额（元）<input
-            v-model="amount"
-            type="number"
-            step="0.01"
-            min="0.01"
-            :max="pending ? undefined : view.available"
-            required
-            :disabled="!!pending || busy"
-        /></label>
-        <label
-          >退款原因<textarea
-            v-model.trim="reason"
-            maxlength="200"
-            required
-            :disabled="!!pending || busy"
-          ></textarea></label
-        ><button :disabled="busy">
+        <Field
+          name="amount"
+          label="退款金额（元）"
+          v-model="amount"
+          inputmode="decimal"
+          placeholder="输入退款金额"
+          :disabled="!!pending || busy"
+          :rules="[
+            {
+              validator: validAmount,
+              message: '请填写可退范围内的金额，最多两位小数',
+            },
+          ]"
+        />
+        <Field
+          name="reason"
+          label="退款原因"
+          v-model.trim="reason"
+          type="textarea"
+          maxlength="200"
+          placeholder="填写退款原因"
+          :disabled="!!pending || busy"
+          :rules="[
+            {
+              validator: (value: string) => !!value.trim(),
+              message: '请填写退款原因',
+            },
+          ]"
+        />
+        <Button type="primary" native-type="submit" :disabled="busy">
           {{ pending ? "重试上次申请" : "提交退款申请" }}
-        </button>
-      </form>
+        </Button>
+      </Form>
       <article v-for="row in view.items" :key="row.refundNo">
         <strong>¥{{ row.amount.toFixed(2) }} · {{ labels[row.state] }}</strong>
         <p>{{ row.reason }}</p>
@@ -173,28 +196,33 @@ onBeforeUnmount(() => controller.abort());
         </p>
         <p v-if="row.lastIssue">{{ row.lastIssue }}</p>
         <div v-if="canReview && row.state === 'REQUESTED'">
-          <label
-            >审核意见<textarea
+          <label>
+            审核意见
+            <Field
+              aria-label="审核意见"
+              type="textarea"
               v-model.trim="notes[row.refundNo]"
               maxlength="200"
-            ></textarea></label
-          ><button
+            ></Field>
+          </label>
+          <Button
             :disabled="busy || !notes[row.refundNo]?.trim()"
             @click="review(row, true)"
           >
-            批准退款</button
-          ><button
+            批准退款
+          </Button>
+          <Button
             :disabled="busy || !notes[row.refundNo]?.trim()"
             @click="review(row, false)"
           >
             驳回申请
-          </button>
+          </Button>
         </div>
       </article>
-      <button v-if="view.nextBeforeId" :disabled="busy" @click="load(true)">
+      <Button v-if="view.nextBeforeId" :disabled="busy" @click="load(true)">
         更多退款记录
-      </button></template
-    >
+      </Button>
+    </template>
     <p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>
