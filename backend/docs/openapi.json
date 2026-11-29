@@ -34,6 +34,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -46,16 +56,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -123,6 +123,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -135,16 +145,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -201,6 +201,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -213,16 +223,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -272,6 +272,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -284,16 +294,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -351,6 +351,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -363,16 +373,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -441,6 +441,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -453,16 +463,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -503,6 +503,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -523,28 +533,8 @@
               }
             }
           },
-          "409" : {
-            "description" : "Conflict",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
           "404" : {
             "description" : "站点不存在或超出授权范围",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "需要有效的后台令牌",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -559,6 +549,16 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseAdminStation"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
                 }
               }
             }
@@ -593,6 +593,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -605,16 +615,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -666,6 +666,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -686,28 +696,8 @@
               }
             }
           },
-          "409" : {
-            "description" : "Conflict",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
           "404" : {
             "description" : "站点不存在或无发布权限",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "需要有效的后台令牌",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -722,6 +712,16 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseAdminStation"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
                 }
               }
             }
@@ -757,6 +757,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -769,16 +779,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -826,6 +826,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -838,16 +848,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -888,6 +888,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -900,16 +910,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -947,6 +947,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -959,16 +969,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1006,6 +1006,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1018,16 +1028,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1066,6 +1066,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1086,8 +1096,67 @@
               }
             }
           },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/device-events/{deviceCode}/heartbeat" : {
+      "post" : {
+        "tags" : [ "设备心跳" ],
+        "summary" : "接收设备心跳和枪位状态",
+        "description" : "X-Device-Signature 为 Base64(HMAC-SHA256(设备密钥, 设备编号 + 换行 + 原始 JSON 正文))。reportedAt 为 Unix 毫秒。guns 是本次完整枪位快照。重复或乱序上报返回 applied=false。",
+        "operationId" : "acceptHeartbeat",
+        "parameters" : [ {
+          "name" : "deviceCode",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[A-Z0-9_-]{1,64}",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Heartbeat"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
           "409" : {
             "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1101,12 +1170,15 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                  "$ref" : "#/components/schemas/ApiResponseHeartbeatReceipt"
                 }
               }
             }
           }
-        }
+        },
+        "security" : [ {
+          "deviceSignature" : [ ]
+        } ]
       }
     },
     "/api/v1/admin/stations/{stationId}/price-rules" : {
@@ -1146,6 +1218,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1158,16 +1240,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1216,6 +1288,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1228,16 +1310,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1307,6 +1379,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1319,16 +1401,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1390,6 +1462,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1402,16 +1484,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1461,6 +1533,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1481,8 +1563,70 @@
               }
             }
           },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDevice"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/devices/{deviceId}/heartbeat-key" : {
+      "post" : {
+        "tags" : [ "设备心跳" ],
+        "summary" : "签发或轮换设备心跳密钥",
+        "description" : "限本站运营商管理员，签发后旧密钥立即失效，设备需重新上报。",
+        "operationId" : "rotateHeartbeatKey",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "deviceId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
           "409" : {
             "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1496,7 +1640,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseDevice"
+                  "$ref" : "#/components/schemas/ApiResponseDeviceKey"
                 }
               }
             }
@@ -1553,6 +1697,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1565,16 +1719,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1633,6 +1777,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1645,16 +1799,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1695,6 +1839,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1707,16 +1861,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1765,6 +1909,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1777,16 +1931,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1827,6 +1971,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1839,16 +1993,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1899,6 +2043,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1911,16 +2065,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -1962,6 +2106,16 @@
           "required" : true
         },
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -1974,16 +2128,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -2044,6 +2188,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -2056,16 +2210,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -2104,6 +2248,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -2116,16 +2270,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -2162,6 +2306,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -2174,16 +2328,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -2211,6 +2355,16 @@
         "summary" : "查看我的车主账户",
         "operationId" : "currentOwner",
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -2223,16 +2377,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -2286,6 +2430,16 @@
           }
         } ],
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -2306,12 +2460,12 @@
               }
             }
           },
-          "409" : {
-            "description" : "Conflict",
+          "200" : {
+            "description" : "成功",
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                  "$ref" : "#/components/schemas/ApiResponseStationPageAdminStation"
                 }
               }
             }
@@ -2322,16 +2476,6 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "200" : {
-            "description" : "成功",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseStationPageAdminStation"
                 }
               }
             }
@@ -2348,6 +2492,16 @@
         "summary" : "查询本人平台权限和可管理的运营商",
         "operationId" : "me",
         "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
           "400" : {
             "description" : "Bad Request",
             "content" : {
@@ -2360,16 +2514,6 @@
           },
           "500" : {
             "description" : "Internal Server Error",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Conflict",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -2565,6 +2709,10 @@
           },
           "connectionStatus" : {
             "type" : "string"
+          },
+          "lastHeartbeatAt" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }
       },
@@ -2850,6 +2998,48 @@
           }
         }
       },
+      "Heartbeat" : {
+        "required" : [ "guns", "online", "reportedAt" ],
+        "type" : "object",
+        "properties" : {
+          "reportedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "online" : {
+            "type" : "boolean"
+          },
+          "guns" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string",
+              "enum" : [ "IDLE", "CHARGING", "FAULT", "UNKNOWN" ]
+            }
+          }
+        }
+      },
+      "ApiResponseHeartbeatReceipt" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/HeartbeatReceipt"
+          }
+        }
+      },
+      "HeartbeatReceipt" : {
+        "type" : "object",
+        "properties" : {
+          "applied" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "PricePublication" : {
         "type" : "object",
         "properties" : {
@@ -2882,6 +3072,28 @@
           },
           "deviceCode" : {
             "pattern" : "[A-Za-z0-9_-]{1,64}",
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseDeviceKey" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/DeviceKey"
+          }
+        }
+      },
+      "DeviceKey" : {
+        "type" : "object",
+        "properties" : {
+          "key" : {
             "type" : "string"
           }
         }
@@ -3426,6 +3638,11 @@
         "type" : "http",
         "scheme" : "bearer",
         "bearerFormat" : "JWT"
+      },
+      "deviceSignature" : {
+        "type" : "apiKey",
+        "name" : "X-Device-Signature",
+        "in" : "header"
       },
       "ownerBearer" : {
         "type" : "http",

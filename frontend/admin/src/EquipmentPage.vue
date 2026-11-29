@@ -7,6 +7,7 @@ import {
   errorText,
   type AdminStation,
   type Page,
+  type Operator,
   type ResponseBody,
 } from "../../shared/api";
 import {
@@ -23,6 +24,34 @@ const endpoint = `/admin/stations/${encodeURIComponent(props.stationId)}`;
 const cursor = ref<string | null>(null),
   busy = ref(false),
   error = ref("");
+const canIssueKey = ref(false),
+  keyDevice = ref<Device | null>(null),
+  issuedKey = ref(""),
+  keyError = ref(""),
+  issuing = ref(false),
+  refreshNumber = ref(0);
+function showKeyDialog(device: Device) {
+  issuedKey.value = "";
+  keyError.value = "";
+  keyDevice.value = device;
+}
+async function issueKey() {
+  const device = keyDevice.value;
+  if (!device || issuing.value) return;
+  issuing.value = true;
+  keyError.value = "";
+  try {
+    const { data } = await api.post<ResponseBody<{ key: string }>>(
+      `${endpoint}/devices/${device.id}/heartbeat-key`,
+    );
+    issuedKey.value = data.data.key;
+    await load();
+  } catch (e) {
+    keyError.value = errorText(e);
+  } finally {
+    issuing.value = false;
+  }
+}
 const dialog = ref(false),
   editing = ref<Device | null>(null),
   saving = ref(false),
@@ -38,10 +67,17 @@ async function load(more = false) {
   busy.value = true;
   error.value = "";
   try {
-    if (!station.value)
-      station.value = (
-        await api.get<ResponseBody<AdminStation>>(endpoint)
-      ).data.data;
+    if (!station.value) {
+      const [info, access] = await Promise.all([
+        api.get<ResponseBody<AdminStation>>(endpoint),
+        api.get<ResponseBody<{ managedOperators: Operator[] }>>("/admin/me"),
+      ]);
+      station.value = info.data.data;
+      canIssueKey.value = access.data.data.managedOperators.some(
+        (t) => t.id === info.data.data.tenantId,
+      );
+    }
+    if (!more) refreshNumber.value++;
     const { data } = await api.get<ResponseBody<Page<Device>>>(
       `${endpoint}/devices`,
       { params: { afterId: more ? cursor.value : "0" } },
@@ -159,16 +195,57 @@ onMounted(() => load());
               {{ connectionLabel(selected.connectionStatus) }}
             </p>
           </div>
-          <button @click="open(selected)">编辑设备</button>
+          <div class="actions">
+            <button @click="open(selected)">编辑设备</button
+            ><button v-if="canIssueKey" @click="showKeyDialog(selected)">
+              设备心跳密钥
+            </button>
+          </div>
         </div>
         <p v-if="selected.manufacturer || selected.model">
           {{
             [selected.manufacturer, selected.model].filter(Boolean).join(" · ")
           }}
         </p>
-        <GunPanel :key="selected.id" :device="selected" />
+        <p v-if="selected.lastHeartbeatAt">
+          最近心跳 ·
+          {{ new Date(selected.lastHeartbeatAt).toLocaleString("zh-CN") }}
+        </p>
+        <GunPanel :key="`${selected.id}/${refreshNumber}`" :device="selected" />
       </section>
     </div>
+    <el-dialog
+      :model-value="!!keyDevice"
+      title="设备心跳密钥"
+      width="480px"
+      :show-close="!issuing"
+      :close-on-click-modal="!issuing"
+      :close-on-press-escape="!issuing"
+      @close="
+        keyDevice = null;
+        issuedKey = '';
+      "
+    >
+      <p>{{ keyDevice?.deviceCode }}</p>
+      <template v-if="issuedKey"
+        ><label>新密钥（仅此次显示）<input readonly :value="issuedKey" /></label
+        ><button
+          @click="
+            keyDevice = null;
+            issuedKey = '';
+          "
+        >
+          完成
+        </button></template
+      >
+      <template v-else
+        ><p>签发后旧密钥立即失效，设备使用新密钥上报后恢复在线。</p>
+        <button class="primary" :disabled="issuing" @click="issueKey">
+          签发新密钥
+        </button></template
+      >
+      <p v-if="keyError" class="error" role="alert">{{ keyError }}</p>
+    </el-dialog>
     <el-dialog
       v-model="dialog"
       destroy-on-close

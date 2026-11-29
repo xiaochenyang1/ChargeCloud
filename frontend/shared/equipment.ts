@@ -1,6 +1,7 @@
 import type { CurrentPrice } from "./pricing";
 
 export interface Device {
+  lastHeartbeatAt: string | null;
   id: string;
   stationId: string;
   deviceCode: string;

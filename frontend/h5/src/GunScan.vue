@@ -62,7 +62,7 @@ watch(
       </dl>
       <h2>当前费率</h2>
       <PriceQuote :price="gun.currentPrice" />
-      <button @click="attempt++">刷新费率</button>
+      <button @click="attempt++">刷新状态与费率</button>
     </section>
     <section v-else-if="error">
       <p class="error" role="alert">{{ error }}</p>

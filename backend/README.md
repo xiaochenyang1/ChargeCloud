@@ -4,8 +4,8 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、扫码查枪及查价、业务迁移和 OpenAPI。 |
-| `star-charge-device` | 8081 | 独立进程及健康检查。后续负责设备会话、MQTT 和指令回执。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查枪及查价、业务迁移和 OpenAPI。 |
+| `star-charge-device` | 8081 | MQTT 心跳订阅、转发和设备模拟器。启停指令及充电会话随订单开发。 |
 
 ## 构建和启动
 
@@ -98,6 +98,10 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 匿名查询 `GET /api/v1/stations/{stationId}/current-price` 返回当前电费、服务费、时段和版本。扫码接口 `GET /api/v1/scan/guns/{token}` 的 `data.currentPrice` 使用同一套选价逻辑。公开站点尚无生效版本时，价格对象为 `null`，已配置的零元单价返回数字 `0`。[操作示例](../README.md#验证站点计费和查价)
 
+## 设备心跳协议
+
+已登记的设备由运营商管理员签发 32 字节随机密钥。MQTT 消息包含 `report` 字符串和 `signature` 字符串。设备对 UTF-8 的「设备编号、一个换行符、原始 report 字符串」用原始密钥做 HMAC-SHA256，并将签名编码为标准 Base64。网关以 `X-Device-Signature` 转发签名，以原始 report 为 JSON 请求体。`reportedAt` 使用 Unix 毫秒，`online` 为布尔，`guns` 为枪号到状态的映射，下线时传空对象。收取完整快照后，缺席的枪位标为 `UNKNOWN`。重复和乱序报告保持原状态。设备服务暂停期间积压的过期消息不能刷新在线时间。[设备模拟器操作步骤](../README.md#在本机联调设备模拟器与心跳)
+
 ## 接口验收
 
 ```sh
@@ -123,7 +127,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V6 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V8 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

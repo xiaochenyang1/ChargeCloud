@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查枪和查价。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查枪、查价、车主登录和 MQTT 设备心跳。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已完成设备建档的 V5 开发库会自动执行 V6，创建计费规则与分时时段两张表。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `7` 应各有一条记录，`success` 均为 `1`。
+3. 重启 **ServerApplication**。Flyway 会按顺序执行待应用的 SQL。已完成设备建档的 V5 库将依次执行 V6、V7、V8，创建计费及车主账户相关表，并为设备增加心跳字段。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `8` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -21,6 +21,8 @@ ORDER BY installed_rank;
 | [V4 站点资料](backend/star-charge-server/src/main/resources/db/migration/V4__station_business_details.sql) | 在 `charge_station` 增加经度、纬度、营业时间、电话和营业状态。历史站点默认营业，原发布状态保留。 |
 | [V5 设备与充电枪](backend/star-charge-server/src/main/resources/db/migration/V5__device_and_gun_registry.sql) | 新建 `charge_device` 和 `charge_gun`。设备编号全平台唯一，枪号在同一台设备下唯一，每把枪有独立的二维码标识。 |
 | [V6 站点计费版本](backend/star-charge-server/src/main/resources/db/migration/V6__station_price_versions.sql) | 新建 `charge_price_rule` 和 `charge_price_period`。站点首次发布价格前，车主端显示「本站暂无生效费率」。 |
+| [V7 车主账户](backend/star-charge-server/src/main/resources/db/migration/V7__owner_accounts.sql) | 创建 `charge_owner`、`owner_sms_challenge`、`owner_sms_quota`。 |
+| [V8 设备心跳](backend/star-charge-server/src/main/resources/db/migration/V8__device_heartbeats.sql) | 为 `charge_device` 增加通信密钥、最近上报时间、心跳接收时间和超时索引。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -97,8 +99,25 @@ VITE_H5_BASE_URL=http://192.168.1.20:5174/ npm run dev:admin --prefix frontend
 
 真实短信使用阿里云 `SendSms`，在普通运行配置设置 `SMS_ACCESS_KEY_ID`、`SMS_ACCESS_KEY_SECRET`、`SMS_SIGN_NAME`、`SMS_TEMPLATE_CODE`，模板参数名为 `code`。`OWNER_JWT_SECRET` 可配置为至少 32 字节的随机密钥的 Base64 值，使一小时车主令牌在服务重启后继续有效。
 
+## 在本机联调设备模拟器与心跳
+
+1. 重启业务服务自动执行 V8，再启动本机 MQTT 3.1.1 Broker。Mac 可用 `brew install mosquitto` 安装，在终端前台运行 `mosquitto -p 1883`，默认监听回环地址。已有 Broker 可直接使用其地址和账号。
+2. 在 IDEA 的 `DeviceApplication` 运行配置加入 `MQTT_URL=tcp://127.0.0.1:1883` 后启动。业务服务地址默认 `http://127.0.0.1:8080`，可通过 `DEVICE_SERVER_URL` 设置。若 Broker 需要登录，在设备服务和模拟器分别配置 `MQTT_USERNAME`、`MQTT_PASSWORD`。远程 Broker 支持 `ssl://`。
+3. 用运营商管理员账号进入「站点管理 → 设备与充电枪」，选择已登记设备，点击「设备心跳密钥 → 签发新密钥」。保存此次显示的值。轮换密钥会使该设备的旧密钥失效。
+4. 在仓库根目录使用 JDK 8 构建后运行下面的模拟器，将编号和枪号换为该站已登记的值。模拟器默认每 10 秒发布一次完整状态。
+
+```sh
+export MQTT_URL=tcp://127.0.0.1:1883
+export SIM_DEVICE_CODE=DEMO_A-PILE-01
+export SIM_GUNS='01=IDLE'
+read -rs 'SIM_DEVICE_KEY?输入后台签发的设备密钥：' && export SIM_DEVICE_KEY
+java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.jar simulate
+```
+
+刷新后台设备列表和 H5 扫码页，可看到「在线」「空闲」。按 Ctrl+C 停止后，默认 45 秒无新心跳转为「离线」，枪位变为「待设备上报」。要单次上报故障，把 `SIM_MODE=once SIM_GUNS=01=FAULT` 放在上述 `java` 命令前。`SIM_MODE=offline` 可主动上报下线。对接协议使用 `starcharge/devices/<设备编号>/heartbeat` 主题、QoS 1 和非保留消息，正文和签名格式见[模拟器实现](backend/star-charge-device/src/main/java/com/starcharge/device/DeviceSimulator.java)。
+
 ## 在已有 Apifox 项目更新接口
 
-打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 33 个接口、10 个中文分组，车主注册与登录在「车主账户」。本次新增的 6 个后台操作在「站点计费」，「查看站点当前费率」在「公开站点」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
+打开原项目的「项目设置 → 导入数据 → OpenAPI/Swagger」，选择更新已有接口。可导入下方的 JSON 文件，也可以在重新启动业务服务后使用 `http://localhost:8080/v3/api-docs` 同步。文档有 35 个接口、11 个中文分组。本轮新增的 5 个车主接口在「车主账户」，签发设备密钥及接收心跳在「设备心跳」。已配置 URL 自动同步的项目可以沿用现有任务。如果导入选项允许调整目录归属，使用导入文档的分组。[OpenAPI 导入文件](backend/docs/openapi.json)
 
 仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)
