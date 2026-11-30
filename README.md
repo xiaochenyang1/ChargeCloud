@@ -1,12 +1,12 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖运营商入驻与站点授权、设备建档与计费、H5 找站与扫码建单、MQTT 启停与计量、账单核算、优惠券、支付退款及钱包。会员支持购买与续费、按套餐赠分和按充电实付计分；财务支持运营商每日对账、日报、月报和 Excel 导出。完整清单及待验收项见[开发进度](backend/docs/后端开发进度.md)。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖运营商入驻与站点授权、设备建档与计费、H5 找站与扫码建单、MQTT 启停与计量、账单核算、优惠券、支付退款及钱包。会员支持购买与续费、按套餐赠积分和站点券、按充电实付计分；财务支持运营商每日对账、日报、月报和 Excel 导出。完整清单及待验收项见[开发进度](backend/docs/后端开发进度.md)。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。已有 V22 库会执行 V23，为套餐和购买单增加赠分，旧单默认 0，不追补、不改变已有充电积分。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。已有 V23 库会执行 V24，增加会员购买赠券条款及来源；旧购买单没有赠券，原有券和积分保留。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
 4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `21` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
@@ -38,6 +38,7 @@ ORDER BY installed_rank;
 | [V21 会员充电积分](backend/star-charge-server/src/main/resources/db/migration/V21__member_charging_points.sql) | 新增 `member_point_entry`，以原支付或退款单号唯一记录积分变化，并关联发分时的会员购买单。 |
 | [V22 运营商积分规则](backend/star-charge-server/src/main/resources/db/migration/V22__operator_point_rule_versions.sql) | 新增 `member_point_rule`，积分流水可引用原单规则；已有流水为空引用，永久按默认规则解释。 |
 | [V23 会员开通与续费赠分](backend/star-charge-server/src/main/resources/db/migration/V23__membership_purchase_gift_points.sql) | 套餐配置和购买单快照新增固定赠分；积分流水支持按已付款会员购买单唯一赠送。 |
+| [V24 会员开通与续费赠券](backend/star-charge-server/src/main/resources/db/migration/V24__membership_purchase_station_coupons.sql) | 套餐可配置一张站点券；购买时锁定条款，付款后按购买单唯一发券。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -197,9 +198,13 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在 H5 购买和续费会员
 
+要验证赠券，先在后台编辑套餐，勾选「付款确认后赠送一张站点券」，选本运营商已发布且营业的站点，填券名、面额或支付比例、最低消费和发券后有效天数，再保存。H5 刷新套餐可见新条款；已创建的购买单仍用下单时的条款。站点撤回或停业期间，H5 不再售卖关联套餐，但已建单的约定仍有效。
+
 1. 在 IDEA 用原本机 MySQL 配置重新构建并启动 `ServerApplication`，Flyway 自动创建 `member_purchase`。选择已上架的会员套餐，登录车主账号后点「购买或续费」。购买单保留下单时的价格、期限和权益，运营商后续改价时这笔订单仍按原价支付。
 2. 在购买单核对运营商、金额和有效天数，点「支付宝沙箱付款」。沿用充电支付的支付宝配置。付款后会返回原会员购买单，也可在「车主账户 → 我的会员 → 购买记录」打开订单核对付款结果。[支付宝沙箱配置](#在-idea-配置支付宝沙箱支付)
 3. 在「我的会员」查看生效权益和到期时间。首次开通或到期后重新购买，从本地确认成功付款时开始计时。同一运营商的续费接在原期限后面，新套餐的权益从该段开始时生效。不同运营商独立计算。在「我的钱包 → 会员实付」可核对金额并返回原购买单。
+
+会员赠券不计入积分余额。在已付款的会员购买单点「查看本单已赠的券」，可核对适用站点、门槛、有效期及是否已使用；从「我的券」可返回来源购买单，或查看抵扣的充电订单。续费从未来开始时也在本次付款确认时发券，不扣领券活动库存。
 
 ## 在 H5 查看会员积分
 

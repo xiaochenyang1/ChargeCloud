@@ -52,7 +52,8 @@ public class MembershipPlanController {
     @PostMapping
     @Operation(
             summary = "创建会员套餐草稿",
-            description = "按运营商和 requestId 去重。giftPoints 是每次购买的固定赠分（0–1000000），未填为 0。")
+            description =
+                    "按运营商和 requestId 去重。giftPoints 为固定赠分；可用 giftCoupon 配置每笔实付赠送的一张本站券，只能选择本运营商已发布且营业的站点。")
     public ApiResponse<MemberPlan> createMembershipPlan(
             @Parameter(hidden = true) Authentication actor,
             @PathVariable long tenantId,
@@ -64,7 +65,7 @@ public class MembershipPlanController {
     @Operation(
             summary = "修改会员套餐内容",
             description =
-                    "提交当前版本 expectedRevision。giftPoints 省略或空则保留，显式 0 关闭赠分。修改只影响新的购买单，版本过期返回 409。")
+                    "提交 expectedRevision。giftPoints 省略或空保留，显式 0 关闭赠分。giftCoupon 省略保留，显式 null 取消赠券。修改只影响新的购买单，版本过期返回 409。")
     public ApiResponse<MemberPlan> editMembershipPlan(
             @Parameter(hidden = true) Authentication actor,
             @PathVariable long tenantId,

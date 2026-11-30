@@ -134,6 +134,117 @@ class MembershipPlansTest {
     }
 
     @Test
+    void giftCouponsValidateStationScopeAndVersionWithoutBreakingOlderEditors() throws Exception {
+        String path = "/api/v1/admin/operators/" + a + "/membership-plans";
+        String auth = "Bearer " + tokens.issue(admin);
+        long station =
+                id(
+                        "SELECT MIN(id) FROM charge_station WHERE tenant_id="
+                                + a
+                                + " AND published=TRUE");
+        long foreign =
+                id(
+                        "SELECT MIN(id) FROM charge_station WHERE tenant_id="
+                                + b
+                                + " AND published=TRUE");
+        ObjectNode payload = json.valueToTree(terms("赠券月卡"));
+        ObjectNode coupon =
+                payload.putObject("giftCoupon")
+                        .put("name", "停车充电券")
+                        .put("stationId", foreign)
+                        .put("amount", "2.00")
+                        .put("minimumAmount", "3.00")
+                        .put("validDays", 7);
+        http.perform(
+                        post(path)
+                                .header("Authorization", auth)
+                                .contentType("application/json")
+                                .content(payload.toString()))
+                .andExpect(status().isNotFound());
+        coupon.put("stationId", station).put("payPercent", 80);
+        http.perform(
+                        post(path)
+                                .header("Authorization", auth)
+                                .contentType("application/json")
+                                .content(payload.toString()))
+                .andExpect(status().isBadRequest());
+        coupon.put("couponType", "DISCOUNT").remove("amount");
+        for (String invalid : Arrays.asList("0", "1.5", "3651")) {
+            coupon.put("validDays", invalid);
+            http.perform(
+                            post(path)
+                                    .header("Authorization", auth)
+                                    .contentType("application/json")
+                                    .content(payload.toString()))
+                    .andExpect(status().isBadRequest());
+        }
+        coupon.put("validDays", 7);
+        String created =
+                http.perform(
+                                post(path)
+                                        .header("Authorization", auth)
+                                        .contentType("application/json")
+                                        .content(payload.toString()))
+                        .andExpect(status().isOk())
+                        .andExpect(
+                                jsonPath("$.data.giftCoupon.stationId")
+                                        .value(String.valueOf(station)))
+                        .andExpect(jsonPath("$.data.giftCoupon.payPercent").value(80))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        long planId = json.readTree(created).at("/data/id").asLong();
+        http.perform(
+                        post(path)
+                                .header("Authorization", auth)
+                                .contentType("application/json")
+                                .content(payload.toString()))
+                .andExpect(status().isOk());
+        coupon.put("validDays", 8);
+        http.perform(
+                        post(path)
+                                .header("Authorization", auth)
+                                .contentType("application/json")
+                                .content(payload.toString()))
+                .andExpect(status().isConflict());
+        assertEquals(1, id("SELECT COUNT(*) FROM member_coupon_offer"));
+        plans.publish(admin, a, planId, 1, true);
+        http.perform(
+                        get("/api/v1/admin/stations")
+                                .param("tenantId", String.valueOf(b))
+                                .param("publicOnly", "true")
+                                .header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(0));
+        db.update("UPDATE charge_station SET operating_status='CLOSED' WHERE id=?", station);
+        assertEquals(
+                Boolean.FALSE,
+                plans.managed(admin, a, 0, 20).items.get(0).giftCouponStationAvailable);
+        assertTrue(plans.catalog(a, 0, 20).items.isEmpty());
+        assertTrue(plans.catalog(a, 0, 20).operators.isEmpty());
+        payload.remove("giftCoupon");
+        String edit = path + "/" + planId + "?expectedRevision=2";
+        http.perform(
+                        put(edit)
+                                .header("Authorization", auth)
+                                .contentType("application/json")
+                                .content(payload.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.revision").value(2))
+                .andExpect(jsonPath("$.data.giftCoupon.validDays").value(7));
+        payload.putNull("giftCoupon");
+        http.perform(
+                        put(edit)
+                                .header("Authorization", auth)
+                                .contentType("application/json")
+                                .content(payload.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.revision").value(3))
+                .andExpect(jsonPath("$.data.giftCoupon").isEmpty());
+        assertEquals(1, plans.catalog(a, 0, 20).items.size());
+    }
+
+    @Test
     void publishingEditingAndWithdrawingUseTheObservedVersion() {
         NewMemberPlan t = terms("银卡");
         long plan = Long.parseLong(plans.create(admin, a, t).id);

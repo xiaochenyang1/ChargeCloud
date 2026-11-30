@@ -52,6 +52,10 @@ erDiagram
     charge_owner ||--o{ charge_owner_coupon : holds
     member_purchase ||--o{ member_point_entry : qualifies
     member_plan ||--o{ member_purchase : snapshots_gift_terms
+    charge_station ||--o{ member_coupon_offer : scopes
+    member_coupon_offer o|--o{ member_plan : offers
+    member_coupon_offer o|--o{ member_purchase : freezes
+    member_purchase o|--o| charge_owner_coupon : grants_once
     member_purchase o|--o| member_point_entry : gifts_once
     operator_tenant ||--o{ member_point_rule : configures
     member_point_rule o|--o{ member_point_entry : applied_version
@@ -84,7 +88,7 @@ erDiagram
 
 一个运营商拥有多个站点。站点编号在同一运营商内唯一，站点 ID 在全平台唯一。外键保证站点归属有效，公开目录只返回已启用运营商旗下已发布且营业的站点。
 
-站点领券活动固化运营商、站点、发行量和领取期限。车主券只允许两种来源：已结束订单的人工发券，或同站点活动的自助领取。每位车主在每个活动最多领一张；券保存领取时的条款，不随活动停止而失效。两种来源共用原账单核销记录。
+站点领券活动固化运营商、站点、发行量和领取期限。车主券的来源为已结束订单的人工发券、同站点活动的自助领取，或 V24 起已付款的会员购买单。每位车主在每个活动最多领一张；券保存发放时的条款。三种来源共用原账单核销记录。
 
 V20 不新增实体或改变关联：在活动和车主券上分别保存固定面额 `amount` 或支付百分比 `pay_percent`，二者必须且只能填写一个。活动领券复制条款到车主券。账单仍只关联一张已核销的券，记录的是实际抵扣金额，不是面额或百分比。
 
@@ -93,6 +97,8 @@ V21 的 `member_point_entry` 是追加式积分明细。每条记录归属于发
 V22 的 `member_point_rule` 为每个运营商单独追加规则版本，保存每满 1 元所获积分、发布时间、生效时间和幂等请求号。对于充电实付或退款流水，`member_point_entry.rule_id` 引用原单的不可变版本，空引用表示系统默认规则（版本 0、每满 1 元得 1 分），不是“查询当前规则”；升级不改写 V21 的积分或余额。
 
 V23 在套餐和购买单上分别保存 `gift_points`：前者由运营商配置，后者是下单时的快照，旧记录均为 0。开通、续费都以购买单首次确认实付为准，赠分和生效期限在同一事务记账。积分流水第三种来源 `gift_purchase_id` 在赠分时必须等于 `purchase_id`，且单独唯一；它与充电实付、退款互斥，不使用充电规则。三种来源共用流水 ID、分页游标及运营商余额。
+
+V24 的 `member_coupon_offer` 保存不可变条款：运营商、适用站点及站名、券名、满减面额或支付比例、消费门槛、发券后有效天数。套餐可不关联条款；修改时创建新条款，不覆盖旧版本。购买单在下单时复制条款引用。实付入账时用这份快照发一张站点券，与续期、赠分同事务。唯一购买单号和复合外键约束车主、条款和站点；不占自领活动库存。旧套餐及购买单的引用为空，不补发。
 
 - [建库 SQL](sql/00_create_database.sql) 可重复执行。
 - [V1 业务迁移](star-charge-server/src/main/resources/db/migration/V1__operator_tenant_and_charge_station.sql) 创建运营商和站点表、外键、唯一约束及公开查询索引。业务服务启动时，Flyway 按版本执行迁移，并通过 `flyway_schema_history` 校验历史记录。后续版本在同一目录继续编号。
@@ -206,6 +212,10 @@ V20 不增加路由。两种发券方式均支持以下条款，活动、领券�
 Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求号的唯一约束避免重复创建套餐，用版本号校验并发修改。[V17 迁移](star-charge-server/src/main/resources/db/migration/V17__operator_membership_plans.sql) · [后台和 H5 操作步骤](../README.md#配置和查看会员套餐)
 
 ## 会员购买、开通与续费
+
+**套餐赠券（V24）：**创建或编辑套餐可传 `giftCoupon`，例如 `{"stationId":"1","name":"月卡八折券","couponType":"DISCOUNT","payPercent":80,"minimumAmount":"3.00","validDays":7}`。固定面额用 `couponType: "FIXED"` 和 `amount`，不要同时传 `payPercent`。新建不传则不赠券；编辑省略保留原值，显式 `null` 取消。新配置必须选本运营商已发布且营业的站点，选站可用 `GET /api/v1/admin/stations?tenantId=1&publicOnly=true` 分页读取。`giftCouponStationAvailable=false` 表示已配的站点不可售，公开目录及新购暂时排除该套餐；恢复营业后即可再次购买。
+
+每张购买单快照返回 `giftCoupon`，付款前不发券；验签入账和发券、续期、赠分同事务提交。重复通知或主动查单不会多发；更新套餐或撤回站点不取消原单约定。`GET /api/v1/owners/coupons` 返回 `sourceKind`（`MANUAL` / `CAMPAIGN` / `MEMBERSHIP`）和可空 `membershipPurchaseNo`；传可选查询参数 `membershipPurchaseNo` 只返回该单发给本人的券。积分与赠券可同时配置，赠券不产生会员收款，不占领券活动库存。充电时仍按原规则最多核销一张。[V24 迁移](star-charge-server/src/main/resources/db/migration/V24__membership_purchase_station_coupons.sql) · [后台与 H5 操作](../README.md#在-h5-购买和续费会员)
 
 以下接口以 `/api/v1/owners/membership-purchases` 为前缀，使用车主 Bearer 令牌。车主只能读写本人购买单。
 

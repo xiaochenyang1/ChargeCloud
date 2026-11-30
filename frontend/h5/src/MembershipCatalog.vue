@@ -12,7 +12,7 @@ import {
 } from "../../shared/api";
 import axios from "axios";
 import { ownerHeaders, ownerTokenKey, requestId } from "./orders";
-import type { MemberPlan } from "../../shared/membership";
+import { giftCouponLabel, type MemberPlan } from "../../shared/membership";
 const route = useRoute(),
   router = useRouter();
 const tenant = computed(() =>
@@ -147,6 +147,9 @@ const operatorOptions = computed(() => {
       </p>
       <h3>套餐权益</h3>
       <p class="benefits">{{ p.benefits }}</p>
+      <p v-if="p.giftCoupon">
+        开通或续费，付款后赠一张：{{ giftCouponLabel(p.giftCoupon) }}
+      </p>
       <p>
         {{
           p.giftPoints

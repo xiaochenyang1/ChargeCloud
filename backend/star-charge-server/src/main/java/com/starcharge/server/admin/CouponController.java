@@ -32,12 +32,17 @@ public class CouponController {
 
     @GetMapping("/owners/coupons")
     @SecurityRequirement(name = "ownerBearer")
-    @Operation(summary = "查询我的充电优惠券", description = "包含适用站点、门槛、有效期及核销订单，按发券先后倒序分页。")
+    @Operation(
+            summary = "查询我的充电优惠券",
+            description = "按发券倒序返回站点、来源及核销订单。可用 membershipPurchaseNo 只看本人指定会员购买单的赠券。")
     public ApiResponse<ChargingCoupons.Page> ownerCoupons(
             @Parameter(hidden = true) Authentication actor,
             @RequestParam(required = false) @Min(1) Long beforeId,
+            @RequestParam(required = false) @Pattern(regexp = "M[0-9a-f]{32}")
+                    String membershipPurchaseNo,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ApiResponse.success(coupons.list((Long) actor.getPrincipal(), beforeId, size));
+        return ApiResponse.success(
+                coupons.list((Long) actor.getPrincipal(), beforeId, size, membershipPurchaseNo));
     }
 
     @PostMapping("/admin/stations/{stationId}/billing/{orderNo}/coupons")
@@ -66,9 +71,7 @@ public class CouponController {
         }
     }
 
-    public static class CouponTerms {
-        @NotNull public UUID requestId;
-
+    public static class CouponBenefitTerms {
         @NotBlank
         @Size(max = 64)
         public String name;
@@ -105,6 +108,10 @@ public class CouponController {
                             ? amount.compareTo(storedAmount) == 0
                             : payPercent.intValueExact() == storedPercent);
         }
+    }
+
+    public static class CouponTerms extends CouponBenefitTerms {
+        @NotNull public UUID requestId;
     }
 
     public static class Issue extends CouponTerms {

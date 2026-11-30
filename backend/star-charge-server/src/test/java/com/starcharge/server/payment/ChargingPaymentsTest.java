@@ -9,6 +9,9 @@ import com.alipay.api.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.starcharge.server.admin.AdminProblem;
+import com.starcharge.server.admin.ChargingCoupons;
+import com.starcharge.server.admin.MembershipCouponOffers.GiftCouponTerms;
+import com.starcharge.server.admin.MembershipPlans;
 import com.starcharge.server.admin.PointRules;
 import com.starcharge.server.admin.PointRules.PublishPointRule;
 import com.starcharge.server.owner.OwnerPoints;
@@ -66,6 +69,8 @@ class ChargingPaymentsTest {
     @Autowired MockMvc http;
     @Autowired ChargingPayments payments;
     @Autowired MembershipPurchases memberships;
+    @Autowired MembershipPlans plans;
+    @Autowired ChargingCoupons coupons;
     @Autowired MembershipPayments memberPayments;
     @Autowired com.starcharge.server.owner.OwnerWallet wallet;
     @Autowired PaymentLedger ledger;
@@ -555,6 +560,40 @@ class ChargingPaymentsTest {
         return request;
     }
 
+    private MembershipPurchases.PurchaseRequest couponPlan(int gift) {
+        long actor =
+                db.queryForObject(
+                        "SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        long tenant =
+                db.queryForObject(
+                        "SELECT tenant_id FROM charge_order WHERE order_no=?", Long.class, order);
+        GiftCouponTerms coupon = new GiftCouponTerms();
+        coupon.stationId =
+                db.queryForObject(
+                        "SELECT station_id FROM charge_order WHERE order_no=?",
+                        BigDecimal.class,
+                        order);
+        coupon.name = "会员赠券";
+        coupon.amount = new BigDecimal("2.00");
+        coupon.minimumAmount = new BigDecimal("3.00");
+        coupon.validDays = BigDecimal.valueOf(7);
+        MembershipPlans.NewMemberPlan terms = new MembershipPlans.NewMemberPlan();
+        terms.name = "赠券月卡";
+        terms.price = new BigDecimal("19.90");
+        terms.benefits = "赠券权益";
+        terms.durationDays = BigDecimal.valueOf(30);
+        terms.giftPoints = BigDecimal.valueOf(gift);
+        terms.requestId = UUID.randomUUID().toString();
+        terms.setGiftCoupon(coupon);
+        MembershipPlans.MemberPlan saved = plans.create(actor, tenant, terms);
+        MembershipPurchases.PurchaseRequest request = new MembershipPurchases.PurchaseRequest();
+        request.planId = Long.valueOf(saved.id);
+        request.expectedRevision =
+                plans.publish(actor, tenant, request.planId, saved.revision, true).revision;
+        request.requestId = UUID.randomUUID().toString();
+        return request;
+    }
+
     private void releaseRule(int expected, int rate, Long start) {
         long admin =
                 db.queryForObject(
@@ -963,8 +1002,77 @@ class ChargingPaymentsTest {
     }
 
     @Test
+    void membershipCouponUsesFrozenTermsAndRollsBackWithPayment(
+            @Autowired PlatformTransactionManager manager) {
+        MembershipPurchases.PurchaseRequest request = couponPlan(12);
+        String number = memberships.create(owner, request).purchaseNo;
+        db.update(
+                "UPDATE member_plan SET gift_coupon_id=NULL,revision=revision+1 WHERE id=?",
+                request.planId);
+        memberships.prepare(owner, number);
+        AlipaySandbox.Trade trade = memberTrade(number, tradeNo);
+        new TransactionTemplate(manager)
+                .executeWithoutResult(
+                        transaction -> {
+                            memberships.apply(trade);
+                            assertEquals(1, coupons.list(owner, null, 10, number).items.size());
+                            transaction.setRollbackOnly();
+                        });
+        assertEquals("PENDING", memberships.detail(owner, number).state);
+        assertTrue(coupons.list(owner, null, 10, number).items.isEmpty());
+        assertTrue(points.list(owner, null, null, 10).items.isEmpty());
+        MembershipPurchases.MemberPurchase paid = memberships.apply(trade);
+        memberships.apply(trade);
+        ChargingCoupons.Coupon issued = coupons.list(owner, null, 10, number).items.get(0);
+        assertEquals("MEMBERSHIP", issued.sourceKind);
+        assertEquals(number, issued.membershipPurchaseNo);
+        assertEquals("2.00", issued.amount.toPlainString());
+        assertEquals(paid.paidAt.longValue(), issued.issuedAt);
+        assertEquals(7 * 86400000L, issued.expiresAt - issued.issuedAt);
+        assertTrue(coupons.list(owner + 1000000, null, 10, number).items.isEmpty());
+        long foreignStation =
+                db.queryForObject(
+                        "SELECT MIN(s.id) FROM charge_station s JOIN operator_tenant t ON t.id=s.tenant_id WHERE t.tenant_code='DEMO_B'",
+                        Long.class);
+        DataAccessException wrongStation =
+                assertThrows(
+                        DataAccessException.class,
+                        () ->
+                                db.update(
+                                        "UPDATE charge_owner_coupon SET station_id=? WHERE coupon_no=?",
+                                        foreignStation,
+                                        issued.couponNo));
+        assertTrue(
+                wrongStation
+                        .getMostSpecificCause()
+                        .getMessage()
+                        .toLowerCase(Locale.ROOT)
+                        .contains("fk_coupon_offer_station"));
+        DataAccessException mixed =
+                assertThrows(
+                        DataAccessException.class,
+                        () ->
+                                db.update(
+                                        "UPDATE charge_owner_coupon SET source_order=? WHERE coupon_no=?",
+                                        order,
+                                        issued.couponNo));
+        assertTrue(
+                mixed.getMostSpecificCause()
+                        .getMessage()
+                        .toLowerCase(Locale.ROOT)
+                        .contains("ck_owner_coupon_source_v24"));
+        assertThrows(
+                DuplicateKeyException.class,
+                () ->
+                        db.update(
+                                "INSERT INTO charge_owner_coupon(coupon_no,owner_id,station_id,membership_purchase_no,gift_coupon_id,name,amount,minimum_amount,issued_ms,expires_ms) SELECT ?,owner_id,station_id,membership_purchase_no,gift_coupon_id,name,amount,minimum_amount,issued_ms,expires_ms FROM charge_owner_coupon WHERE coupon_no=?",
+                                UUID.randomUUID().toString(),
+                                issued.couponNo));
+    }
+
+    @Test
     void membershipQueryAndSignedNotificationsGrantOnlyOnePaidTerm() throws Exception {
-        String number = memberships.create(owner, giftPlan("DEMO_A", 23)).purchaseNo;
+        String number = memberships.create(owner, couponPlan(23)).purchaseNo;
         MembershipPayments.MembershipCheckout checkout = memberPayments.checkout(owner, number);
         assertTrue(
                 URLDecoder.decode(checkout.checkoutUrl, "UTF-8").contains("?membership=" + number));
@@ -987,6 +1095,7 @@ class ChargingPaymentsTest {
         assertEquals(p.endsAt, memberships.detail(owner, number).endsAt);
         assertEquals(java.time.Duration.ofDays(30).toMillis(), p.endsAt - p.startsAt);
         assertNull(memberPayments.checkout(owner, number).checkoutUrl);
+        assertEquals(1, coupons.list(owner, null, 10, number).items.size());
         assertEquals("23", points.list(owner, null, null, 10).accounts.get(0).balance);
         assertEquals(1, points.list(owner, null, null, 10).items.size());
         assertEquals(
@@ -1091,7 +1200,7 @@ class ChargingPaymentsTest {
 
     @Test
     void membershipRejectsWrongAmountAndCannotPayAConfirmedClosedOrder() throws Exception {
-        String number = memberships.create(owner, giftPlan("DEMO_A", 80)).purchaseNo;
+        String number = memberships.create(owner, couponPlan(80)).purchaseNo;
         memberships.prepare(owner, number);
         assertThrows(
                 AdminProblem.class,
@@ -1105,6 +1214,7 @@ class ChargingPaymentsTest {
         memberships.apply(new AlipaySandbox.Trade(number, tradeNo, "TRADE_CLOSED", "19.90"));
         assertThrows(AdminProblem.class, () -> memberships.apply(memberTrade(number, tradeNo)));
         assertTrue(memberships.history(owner, null, 10).memberships.isEmpty());
+        assertTrue(coupons.list(owner, null, 10, number).items.isEmpty());
         assertTrue(points.list(owner, null, null, 10).items.isEmpty());
     }
 }

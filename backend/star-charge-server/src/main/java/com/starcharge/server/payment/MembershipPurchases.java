@@ -2,6 +2,8 @@ package com.starcharge.server.payment;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.starcharge.server.admin.AdminProblem;
+import com.starcharge.server.admin.MembershipCouponOffers;
+import com.starcharge.server.admin.MembershipCouponOffers.GiftCoupon;
 import com.starcharge.server.admin.OperatorService;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -23,17 +25,25 @@ import javax.validation.constraints.*;
 public class MembershipPurchases {
     private static final Logger log = LoggerFactory.getLogger(MembershipPurchases.class);
     private static final String SELECT =
-            "SELECT p.*,t.name AS operator_name FROM member_purchase p JOIN operator_tenant t ON"
-                + " t.id=p.tenant_id ";
+            "SELECT p.*,t.name AS operator_name"
+                    + MembershipCouponOffers.COLUMNS
+                    + " FROM member_purchase p JOIN operator_tenant t ON t.id=p.tenant_id"
+                    + MembershipCouponOffers.JOIN;
     private static final long WINDOW = Duration.ofMinutes(15).toMillis();
     private final JdbcTemplate db;
     private final Clock clock;
     private final AlipaySandbox channel;
 
     private final OperatorService operators;
+    private final MembershipCouponOffers offers;
 
     MembershipPurchases(
-            JdbcTemplate db, Clock clock, AlipaySandbox channel, OperatorService operators) {
+            JdbcTemplate db,
+            Clock clock,
+            AlipaySandbox channel,
+            OperatorService operators,
+            MembershipCouponOffers offers) {
+        this.offers = offers;
         this.operators = operators;
         this.db = db;
         this.clock = clock;
@@ -69,6 +79,9 @@ public class MembershipPurchases {
         @Schema(description = "购买时锁定的固定赠分；开通、续费均在该单首次实付入账时发放")
         public final int giftPoints;
 
+        @Schema(nullable = true, description = "购买时锁定的赠券条款；仅首次确认实付时发券")
+        public final GiftCoupon giftCoupon;
+
         public final long createdAt;
         @Schema(nullable = true)
         public final Long paidAt, startsAt, endsAt;
@@ -91,6 +104,7 @@ public class MembershipPurchases {
             benefits = rs.getString("benefits");
             durationDays = rs.getInt("duration_days");
             giftPoints = rs.getInt("gift_points");
+            giftCoupon = MembershipCouponOffers.read(rs);
             price = rs.getBigDecimal("price");
             state = rs.getString("state");
             createdAt = rs.getLong("created_ms");
@@ -215,11 +229,12 @@ public class MembershipPurchases {
         int saved =
                 db.update(
                         "INSERT INTO"
-                                + " member_purchase(purchase_no,owner_id,request_id,created_ms,tenant_id,plan_id,plan_revision,plan_name,price,duration_days,benefits,gift_points)"
+                                + " member_purchase(purchase_no,owner_id,request_id,created_ms,tenant_id,plan_id,plan_revision,plan_name,price,duration_days,benefits,gift_points,gift_coupon_id)"
                                 + " SELECT"
-                                + " ?,?,?,?,p.tenant_id,p.id,p.revision,p.name,p.price,p.duration_days,p.benefits,p.gift_points"
+                                + " ?,?,?,?,p.tenant_id,p.id,p.revision,p.name,p.price,p.duration_days,p.benefits,p.gift_points,p.gift_coupon_id"
                                 + " FROM member_plan p JOIN operator_tenant t ON t.id=p.tenant_id WHERE"
-                                + " p.id=? AND p.revision=? AND p.published=TRUE AND t.enabled=TRUE",
+                                + " p.id=? AND p.revision=? AND p.published=TRUE AND t.enabled=TRUE AND "
+                                + MembershipCouponOffers.SELLABLE,
                         number,
                         owner,
                         key,
@@ -331,7 +346,14 @@ public class MembershipPurchases {
                         p.giftPoints,
                         now);
             }
-            log.info("会员购买单已入账并发放权益 {}，期间 {} 至 {}，赠送 {} 分", p.purchaseNo, start, end, p.giftPoints);
+            if (p.giftCoupon != null) offers.issue(p.purchaseNo, owner, p.giftCoupon, now);
+            log.info(
+                    "会员购买单已入账并发放权益 {}，期间 {} 至 {}，赠送 {} 分、{} 张站点券",
+                    p.purchaseNo,
+                    start,
+                    end,
+                    p.giftPoints,
+                    p.giftCoupon == null ? 0 : 1);
         }
         return detail(owner, p.purchaseNo);
     }

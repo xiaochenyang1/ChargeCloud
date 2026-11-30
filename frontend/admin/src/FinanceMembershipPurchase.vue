@@ -2,7 +2,7 @@
 import { ElButton } from "element-plus";
 import { onBeforeUnmount, ref } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
-import type { MemberPurchase } from "../../shared/membership";
+import { giftCouponLabel, type MemberPurchase } from "../../shared/membership";
 const props = defineProps<{ tenantId: string; purchaseNo: string }>();
 const purchase = ref<MemberPurchase | null>(null),
   error = ref(""),
@@ -53,6 +53,11 @@ onBeforeUnmount(() => controller.abort());
     <p v-if="purchase.tradeNo">支付宝交易号 {{ purchase.tradeNo }}</p>
     <p>购买时的权益：{{ purchase.benefits }}</p>
     <p>购买时约定的赠分：{{ purchase.giftPoints }} 分</p>
+    <p>
+      购买时约定的赠券：{{
+        purchase.giftCoupon ? giftCouponLabel(purchase.giftCoupon) : "无"
+      }}
+    </p>
   </section>
 </template>
 <style scoped>

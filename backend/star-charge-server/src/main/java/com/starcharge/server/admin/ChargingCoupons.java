@@ -31,6 +31,13 @@ public class ChargingCoupons {
 
     public static class Coupon {
         public final String id, couponNo, stationName, name, state, usedOrder;
+
+        @Schema(allowableValues = {"MANUAL", "CAMPAIGN", "MEMBERSHIP"})
+        public final String sourceKind;
+
+        @Schema(nullable = true, description = "会员赠券的来源购买单号；其他来源为空")
+        public final String membershipPurchaseNo;
+
         public final long issuedAt, expiresAt;
         public final Long usedAt;
         public final CouponType couponType;
@@ -58,6 +65,11 @@ public class ChargingCoupons {
             usedOrder = rs.getString("used_order");
             usedAt = rs.getObject("used_ms", Long.class);
             sourceOrder = rs.getString("source_order");
+            membershipPurchaseNo = rs.getString("membership_purchase_no");
+            sourceKind =
+                    membershipPurchaseNo != null
+                            ? "MEMBERSHIP"
+                            : sourceOrder != null ? "MANUAL" : "CAMPAIGN";
             state = usedOrder != null ? "USED" : (expiresAt <= now ? "EXPIRED" : "AVAILABLE");
         }
     }
@@ -77,15 +89,21 @@ public class ChargingCoupons {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    public Page list(long owner, Long before, int size) {
+    public Page list(long owner, Long before, int size, String purchaseNo) {
         long now = clock.millis();
+        List<Object> params = new ArrayList<>();
+        params.add(owner);
+        params.add(before == null ? Long.MAX_VALUE : before);
+        if (purchaseNo != null) params.add(purchaseNo);
+        params.add(size + 1);
         List<Coupon> rows =
                 db.query(
-                        VIEW + "WHERE c.owner_id=? AND c.id<? ORDER BY c.id DESC LIMIT ?",
+                        VIEW
+                                + "WHERE c.owner_id=? AND c.id<?"
+                                + (purchaseNo == null ? "" : " AND c.membership_purchase_no=?")
+                                + " ORDER BY c.id DESC LIMIT ?",
                         (rs, i) -> new Coupon(rs, now),
-                        owner,
-                        before == null ? Long.MAX_VALUE : before,
-                        size + 1);
+                        params.toArray());
         Page page = new Page();
         page.items = rows.size() > size ? rows.subList(0, size) : rows;
         page.nextBeforeId = rows.size() > size ? rows.get(size - 1).id : null;

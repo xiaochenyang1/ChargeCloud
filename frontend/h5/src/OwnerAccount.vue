@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { membershipNumber } from "../../shared/membership";
 import {
   Button as VanButton,
   CellGroup as VanCellGroup,
@@ -59,7 +60,12 @@ const membership = computed(() => {
           paymentReturn: route.query.paymentReturn === "1" ? "1" : undefined,
           ...(route.query.from === "points"
             ? { from: "points", tenantId: route.query.tenantId }
-            : {}),
+            : route.query.from === "coupons"
+              ? {
+                  from: "coupons",
+                  filtered: route.query.filtered === "1" ? "1" : undefined,
+                }
+              : {}),
         },
       }).fullPath
     : "/memberships";
@@ -83,7 +89,13 @@ const returnPage = computed(() => {
       label: "返回我的积分",
     };
   if (route.query.coupons === "1")
-    return { path: "/coupons", label: "返回优惠券" };
+    return {
+      path: router.resolve({
+        path: "/coupons",
+        query: { purchaseNo: membershipNumber(route.query.purchaseNo) },
+      }).fullPath,
+      label: "返回优惠券",
+    };
   if (route.query.coupons === "claim")
     return { path: "/coupons?tab=claim", label: "返回领券中心" };
   if (membership.value)

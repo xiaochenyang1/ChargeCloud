@@ -4,7 +4,10 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
-import type { MemberPurchase as Purchase } from "../../shared/membership";
+import {
+  giftCouponLabel,
+  type MemberPurchase as Purchase,
+} from "../../shared/membership";
 import { ownerHeaders, ownerTokenKey } from "./orders";
 const props = defineProps<{ purchaseNo?: string }>();
 const route = useRoute(),
@@ -61,7 +64,12 @@ function login() {
       paymentReturn: route.query.paymentReturn === "1" ? "1" : undefined,
       ...(route.query.from === "points"
         ? { from: "points", tenantId: route.query.tenantId }
-        : {}),
+        : route.query.from === "coupons"
+          ? {
+              from: "coupons",
+              filtered: route.query.filtered === "1" ? "1" : undefined,
+            }
+          : {}),
     },
   });
 }
@@ -167,6 +175,16 @@ onBeforeUnmount(() => request?.abort());
       :to="{ path: '/points', query: { tenantId: route.query.tenantId } }"
       >返回我的积分</router-link
     >
+    <router-link
+      v-else-if="route.query.from === 'coupons'"
+      :to="{
+        path: '/coupons',
+        query: {
+          purchaseNo: route.query.filtered === '1' ? purchaseNo : undefined,
+        },
+      }"
+      >返回我的券</router-link
+    >
     <router-link v-else :to="purchaseNo ? '/memberships' : '/account'">
       {{ purchaseNo ? "返回我的会员" : "返回车主账户" }}
     </router-link>
@@ -184,6 +202,24 @@ onBeforeUnmount(() => request?.abort());
         <p>{{ labels[selected.state] }}</p>
         <h3>购买时的权益</h3>
         <p class="terms">{{ selected.benefits }}</p>
+        <template v-if="selected.giftCoupon">
+          <p>购买时约定的赠券：{{ giftCouponLabel(selected.giftCoupon) }}</p>
+          <router-link
+            v-if="selected.state === 'PAID'"
+            :to="{
+              path: '/coupons',
+              query: { purchaseNo: selected.purchaseNo },
+            }"
+            >查看本单已赠的券</router-link
+          >
+          <p v-else>
+            {{
+              selected.state === "CLOSED"
+                ? "交易已关闭，未发券。"
+                : "付款确认后发券，当前尚未发放。"
+            }}
+          </p>
+        </template>
         <p v-if="!selected.giftPoints">本单不赠送积分。</p>
         <p v-else-if="selected.state === 'PAID'">
           本单已赠送 {{ selected.giftPoints }} 分。

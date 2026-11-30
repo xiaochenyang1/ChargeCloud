@@ -4,7 +4,14 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { api, errorText, type Page, type ResponseBody } from "../../shared/api";
 import axios from "axios";
 import { requestId } from "../../shared/requestId";
-import type { MemberPlan } from "../../shared/membership";
+import {
+  giftCouponLabel,
+  giftDraft,
+  type GiftCouponDraft,
+  type MemberPlan,
+} from "../../shared/membership";
+import { couponRequest } from "../../shared/couponCampaigns";
+import MembershipCouponFields from "./MembershipCouponFields.vue";
 const props = defineProps<{ tenantId: string }>();
 const base = computed(
   () => `/admin/operators/${props.tenantId}/membership-plans`,
@@ -23,12 +30,17 @@ const editor = ref<{
   price: string;
   durationDays: string;
   giftPoints: string;
+  giftCoupon: GiftCouponDraft | null;
   benefits: string;
 } | null>(null);
 let read: AbortController | undefined, write: AbortController | undefined;
 function showError(e: unknown) {
   error.value = errorText(e);
-  if (axios.isAxiosError(e) && e.response?.status === 404) {
+  if (
+    axios.isAxiosError(e) &&
+    e.response?.status === 404 &&
+    e.response.data?.code !== "COUPON_STATION_UNAVAILABLE"
+  ) {
     ready.value = false;
     plans.value = [];
     cursor.value = null;
@@ -81,6 +93,7 @@ function open(plan: MemberPlan | null) {
     price: plan?.price ?? "",
     durationDays: plan ? String(plan.durationDays) : "",
     giftPoints: String(plan?.giftPoints ?? 0),
+    giftCoupon: plan?.giftCoupon ? giftDraft(plan.giftCoupon) : null,
     benefits: plan?.benefits ?? "",
   };
 }
@@ -121,6 +134,13 @@ async function change(publication?: MemberPlan) {
         price: form.price.trim(),
         durationDays: Number(form.durationDays),
         giftPoints: Number(form.giftPoints),
+        giftCoupon: form.giftCoupon
+          ? {
+              ...couponRequest(form.giftCoupon),
+              name: form.giftCoupon.name.trim(),
+              validDays: Number(form.giftCoupon.validDays),
+            }
+          : null,
         benefits: form.benefits.trim(),
       };
       const response = form.plan
@@ -237,6 +257,12 @@ function refresh() {
       <p class="muted">
         填 0 表示不赠送。每张购买单按下单时的分值，在付款确认后发放一次。
       </p>
+      <MembershipCouponFields
+        v-model="editor.giftCoupon"
+        :tenant-id="tenantId"
+        :original="editor.plan?.giftCoupon"
+        :disabled="saving"
+      />
       <p v-if="editor.plan?.published">
         保存后，车主会看到更新后的价格、期限和权益。
       </p>
@@ -264,6 +290,12 @@ function refresh() {
             {{ p.published ? "已上架" : "未上架" }}
           </p>
           <p class="benefits">{{ p.benefits }}</p>
+          <p v-if="p.giftCoupon">
+            每次付款赠一张：{{ giftCouponLabel(p.giftCoupon) }}
+          </p>
+          <p v-if="p.published && p.giftCouponStationAvailable === false">
+            暂停销售：赠券站点已撤回或停业。更换赠券站点、取消赠券或恢复站点营业后，车主才可新购。
+          </p>
           <p>
             {{
               p.giftPoints ? `开通或续费赠送 ${p.giftPoints} 分` : "不赠送积分"

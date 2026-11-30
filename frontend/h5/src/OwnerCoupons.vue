@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import { ownerHeaders, ownerTokenKey } from "./orders";
+import { membershipNumber } from "../../shared/membership";
 import {
   couponLabel,
   couponThreshold,
@@ -23,11 +24,16 @@ interface Coupon extends CouponBenefit {
   expiresAt: number;
   state: "AVAILABLE" | "EXPIRED" | "USED";
   usedOrder: string | null;
+  sourceKind: "MANUAL" | "CAMPAIGN" | "MEMBERSHIP";
+  membershipPurchaseNo: string | null;
 }
 const labels = { AVAILABLE: "可使用", EXPIRED: "已过期", USED: "已使用" };
 const route = useRoute(),
   router = useRouter();
 const tab = computed(() => (route.query.tab === "claim" ? "claim" : "mine"));
+const purchaseFilter = computed(() =>
+  tab.value === "mine" ? membershipNumber(route.query.purchaseNo) : undefined,
+);
 const rows = ref<Coupon[]>([]),
   offers = ref<CouponCampaign[]>([]),
   cursor = ref<string | null>(null),
@@ -57,7 +63,12 @@ async function load(more = false) {
   try {
     const config = {
       headers: ownerHeaders(),
-      params: { beforeId: more ? cursor.value : undefined },
+      params: {
+        beforeId: more ? cursor.value : undefined,
+        ...(purchaseFilter.value
+          ? { membershipPurchaseNo: purchaseFilter.value }
+          : {}),
+      },
       signal,
     };
     if (tab.value === "claim") {
@@ -116,7 +127,7 @@ function selectTab(name: string | number) {
   });
 }
 watch(
-  tab,
+  [tab, purchaseFilter],
   () => {
     rows.value = [];
     offers.value = [];
@@ -140,7 +151,10 @@ onBeforeUnmount(() => {
       icon="coupon-o"
       :to="{
         path: '/account',
-        query: { coupons: tab === 'claim' ? 'claim' : '1' },
+        query: {
+          coupons: tab === 'claim' ? 'claim' : '1',
+          purchaseNo: purchaseFilter,
+        },
       }"
     >
       登录车主账户查看或领取优惠券
@@ -155,6 +169,11 @@ onBeforeUnmount(() => {
         <van-tab name="mine" title="我的券" :disabled="!!claiming" />
         <van-tab name="claim" title="领券中心" :disabled="!!claiming" />
       </van-tabs>
+      <p v-if="purchaseFilter">
+        仅看本笔会员购买赠券。<router-link to="/coupons"
+          >查看全部优惠券</router-link
+        >
+      </p>
       <van-button @click="load()" :disabled="busy || !!claiming"
         >刷新优惠券</van-button
       >
@@ -209,6 +228,22 @@ onBeforeUnmount(() => {
           }}
         </p>
         <p>{{ time(c.issuedAt) }} 至 {{ time(c.expiresAt) }}</p>
+        <p v-if="c.sourceKind === 'MEMBERSHIP'">
+          会员购买赠券 ·
+          <router-link
+            :to="{
+              path: `/memberships/${c.membershipPurchaseNo}`,
+              query: {
+                from: 'coupons',
+                filtered: purchaseFilter ? '1' : undefined,
+              },
+            }"
+            >查看来源会员购买单</router-link
+          >
+        </p>
+        <p v-else-if="c.sourceKind === 'CAMPAIGN' || c.sourceKind === 'MANUAL'">
+          {{ c.sourceKind === "CAMPAIGN" ? "领券活动" : "站点人工发放" }}
+        </p>
         <router-link v-if="c.usedOrder" :to="`/orders/${c.usedOrder}`">
           查看抵扣订单
         </router-link>

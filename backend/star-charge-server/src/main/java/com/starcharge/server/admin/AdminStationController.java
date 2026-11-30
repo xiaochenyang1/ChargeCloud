@@ -39,12 +39,18 @@ public class AdminStationController {
     }
 
     @GetMapping
-    @Operation(operationId = "listAdminStations", summary = "查询我的站点",
-            description = "运营商管理员可查看授权运营商的站点，站长可查看分配给自己的站点。包含草稿。")
-    public ApiResponse<StationPage<AdminStation>> list(@Parameter(hidden = true) Authentication user,
+    @Operation(
+            operationId = "listAdminStations",
+            summary = "查询我的站点",
+            description = "默认包含草稿。可按 tenantId 限定运营商、publicOnly 仅选已发布且营业的站点；两项筛选均不扩大原有授权。")
+    public ApiResponse<StationPage<AdminStation>> list(
+            @Parameter(hidden = true) Authentication user,
             @RequestParam(name = "afterId", defaultValue = "0") @Min(0) long afterId,
-            @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ApiResponse.success(stations.list((Long) user.getPrincipal(), afterId, size));
+            @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size,
+            @RequestParam(required = false) @Min(1) Long tenantId,
+            @RequestParam(defaultValue = "false") boolean publicOnly) {
+        return ApiResponse.success(
+                stations.list((Long) user.getPrincipal(), afterId, size, tenantId, publicOnly));
     }
 
     @GetMapping("/{id}")

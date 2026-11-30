@@ -2,6 +2,7 @@ package com.starcharge.server.admin;
 
 import com.starcharge.server.station.StationPage;
 import java.util.List;
+import java.util.ArrayList;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -33,9 +34,25 @@ public class AdminStationService {
         this.db = db;
     }
 
-    public StationPage<AdminStation> list(long adminId, long afterId, int size) {
-        List<AdminStation> rows = db.query(SELECT + "WHERE s.id > ? AND " + CAN_READ + " ORDER BY s.id LIMIT ?",
-                STATION, afterId, adminId, size + 1);
+    public StationPage<AdminStation> list(
+            long adminId, long afterId, int size, Long tenantId, boolean publicOnly) {
+        List<Object> params = new ArrayList<>();
+        params.add(afterId);
+        params.add(adminId);
+        if (tenantId != null) params.add(tenantId);
+        params.add(size + 1);
+        List<AdminStation> rows =
+                db.query(
+                        SELECT
+                                + "WHERE s.id > ? AND "
+                                + CAN_READ
+                                + (tenantId == null ? "" : " AND s.tenant_id=?")
+                                + (publicOnly
+                                        ? " AND s.published=TRUE AND s.operating_status='OPEN'"
+                                        : "")
+                                + " ORDER BY s.id LIMIT ?",
+                        STATION,
+                        params.toArray());
         return StationPage.from(rows, size);
     }
 

@@ -559,7 +559,7 @@
       "put" : {
         "tags" : [ "运营商会员套餐" ],
         "summary" : "修改会员套餐内容",
-        "description" : "提交当前版本 expectedRevision。giftPoints 省略或空则保留，显式 0 关闭赠分。修改只影响新的购买单，版本过期返回 409。",
+        "description" : "提交 expectedRevision。giftPoints 省略或空保留，显式 0 关闭赠分。giftCoupon 省略保留，显式 null 取消赠券。修改只影响新的购买单，版本过期返回 409。",
         "operationId" : "editMembershipPlan",
         "parameters" : [ {
           "name" : "tenantId",
@@ -875,7 +875,7 @@
       "post" : {
         "tags" : [ "运营商会员套餐" ],
         "summary" : "创建会员套餐草稿",
-        "description" : "按运营商和 requestId 去重。giftPoints 是每次购买的固定赠分（0–1000000），未填为 0。",
+        "description" : "按运营商和 requestId 去重。giftPoints 为固定赠分；可用 giftCoupon 配置每笔实付赠送的一张本站券，只能选择本运营商已发布且营业的站点。",
         "operationId" : "createMembershipPlan",
         "parameters" : [ {
           "name" : "tenantId",
@@ -5146,7 +5146,7 @@
       "get" : {
         "tags" : [ "站点充电优惠券" ],
         "summary" : "查询我的充电优惠券",
-        "description" : "包含适用站点、门槛、有效期及核销订单，按发券先后倒序分页。",
+        "description" : "按发券倒序返回站点、来源及核销订单。可用 membershipPurchaseNo 只看本人指定会员购买单的赠券。",
         "operationId" : "ownerCoupons",
         "parameters" : [ {
           "name" : "beforeId",
@@ -5156,6 +5156,14 @@
             "minimum" : 1,
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "membershipPurchaseNo",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "pattern" : "M[0-9a-f]{32}",
+            "type" : "string"
           }
         }, {
           "name" : "size",
@@ -5220,7 +5228,7 @@
       "get" : {
         "tags" : [ "后台站点" ],
         "summary" : "查询我的站点",
-        "description" : "运营商管理员可查看授权运营商的站点，站长可查看分配给自己的站点。包含草稿。",
+        "description" : "默认包含草稿。可按 tenantId 限定运营商、publicOnly 仅选已发布且营业的站点；两项筛选均不扩大原有授权。",
         "operationId" : "listAdminStations",
         "parameters" : [ {
           "name" : "afterId",
@@ -5242,6 +5250,23 @@
             "type" : "integer",
             "format" : "int32",
             "default" : 20
+          }
+        }, {
+          "name" : "tenantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "publicOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
           }
         } ],
         "responses" : {
@@ -6746,6 +6771,14 @@
             "type" : "integer",
             "description" : "每次开通或续费成功的固定赠分；0 为不赠送",
             "format" : "int32"
+          },
+          "giftCoupon" : {
+            "$ref" : "#/components/schemas/GiftCoupon"
+          },
+          "giftCouponStationAvailable" : {
+            "type" : "boolean",
+            "description" : "该赠券站点是否仍可销售套餐；未配置赠券时为空",
+            "nullable" : true
           }
         }
       },
@@ -6799,6 +6832,9 @@
             "description" : "每张已付款购买单的固定赠分。省略或空：创建为 0，编辑保留原值。",
             "format" : "int32",
             "nullable" : true
+          },
+          "giftCoupon" : {
+            "$ref" : "#/components/schemas/GiftCouponTerms"
           }
         }
       },
@@ -6863,6 +6899,9 @@
             "description" : "每张已付款购买单的固定赠分。省略或空：创建为 0，编辑保留原值。",
             "format" : "int32",
             "nullable" : true
+          },
+          "giftCoupon" : {
+            "$ref" : "#/components/schemas/GiftCouponTerms"
           }
         }
       },
@@ -8494,6 +8533,15 @@
           },
           "minimumAmount" : {
             "type" : "number"
+          },
+          "sourceKind" : {
+            "type" : "string",
+            "enum" : [ "MANUAL", "CAMPAIGN", "MEMBERSHIP" ]
+          },
+          "membershipPurchaseNo" : {
+            "type" : "string",
+            "description" : "会员赠券的来源购买单号；其他来源为空",
+            "nullable" : true
           }
         }
       },
@@ -9555,6 +9603,9 @@
             "type" : "integer",
             "description" : "购买时锁定的固定赠分；开通、续费均在该单首次实付入账时发放",
             "format" : "int32"
+          },
+          "giftCoupon" : {
+            "$ref" : "#/components/schemas/GiftCoupon"
           }
         }
       },
@@ -9755,6 +9806,93 @@
             "nullable" : true
           }
         }
+      },
+      "GiftCouponTerms" : {
+        "required" : [ "minimumAmount", "name", "stationId", "validDays" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "couponType" : {
+            "type" : "string",
+            "description" : "不传时为固定面额券；DISCOUNT 为按支付比例打折",
+            "enum" : [ "FIXED", "DISCOUNT" ],
+            "default" : "FIXED"
+          },
+          "amount" : {
+            "minimum" : 0.01,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "description" : "固定券面额（元），与 payPercent 二选一",
+            "nullable" : true
+          },
+          "payPercent" : {
+            "maximum" : 99,
+            "minimum" : 1,
+            "type" : "integer",
+            "description" : "折扣券的支付百分比，80 表示八折",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "minimumAmount" : {
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number"
+          },
+          "stationId" : {
+            "type" : "string",
+            "description" : "本运营商已发布且营业的站点 ID",
+            "example" : "1"
+          },
+          "validDays" : {
+            "maximum" : 3650,
+            "minimum" : 1,
+            "type" : "integer",
+            "description" : "自购买单首次确认实付起计算",
+            "format" : "int32"
+          }
+        },
+        "description" : "每次付款赠一张站点券；省略则保留，显式 null 取消赠券。",
+        "nullable" : true
+      },
+      "GiftCoupon" : {
+        "type" : "object",
+        "properties" : {
+          "stationId" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "couponType" : {
+            "type" : "string",
+            "enum" : [ "FIXED", "DISCOUNT" ]
+          },
+          "payPercent" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "amount" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "minimumAmount" : {
+            "type" : "string"
+          },
+          "validDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "description" : "本版本每次付款赠送的站点券，未配置时为空",
+        "nullable" : true
       }
     },
     "securitySchemes" : {
