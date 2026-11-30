@@ -58,6 +58,8 @@ erDiagram
     member_purchase o|--o| charge_owner_coupon : grants_once
     member_purchase o|--o| member_point_entry : gifts_once
     operator_tenant ||--o{ member_point_rule : configures
+    operator_tenant ||--o{ member_level_version : publishes
+    member_level_version ||--o{ member_level_definition : contains
     member_point_rule o|--o{ member_point_entry : applied_version
     payment_record o|--o| member_point_entry : earns
     refund_record o|--o| member_point_entry : reverses
@@ -87,6 +89,8 @@ erDiagram
 ```
 
 一个运营商拥有多个站点。站点编号在同一运营商内唯一，站点 ID 在全平台唯一。外键保证站点归属有效，公开目录只返回已启用运营商旗下已发布且营业的站点。
+
+V25 把会员等级说明独立于套餐、积分和购买单。`member_level_version` 以运营商和版本号为主键，保存请求号、发布时间和等级数；`member_level_definition` 按同一运营商、版本和顺序保存名称、成长值门槛和说明。整组条款与操作审计一起提交。最新版本为空表示撤回，不回退到旧说明；没有发布过的运营商没有默认等级，也不产生车主成长值。
 
 站点领券活动固化运营商、站点、发行量和领取期限。车主券的来源为已结束订单的人工发券、同站点活动的自助领取，或 V24 起已付款的会员购买单。每位车主在每个活动最多领一张；券保存发放时的条款。三种来源共用原账单核销记录。
 
@@ -211,6 +215,31 @@ V20 不增加路由。两种发券方式均支持以下条款，活动、领券�
 
 Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求号的唯一约束避免重复创建套餐，用版本号校验并发修改。[V17 迁移](star-charge-server/src/main/resources/db/migration/V17__operator_membership_plans.sql) · [后台和 H5 操作步骤](../README.md#配置和查看会员套餐)
 
+## 运营商会员等级说明
+
+| 方法与路径 | 权限及行为 |
+| --- | --- |
+| `GET /api/v1/admin/operators/{tenantId}/membership-levels` | 仅本运营商管理员；返回 `tenantId`、`operatorName`、`revision`、`publishedAt`（Unix 毫秒）及 `levels`。从未发布时版本为 0、时间为空、列表为空。 |
+| `PUT /api/v1/admin/operators/{tenantId}/membership-levels` | 携带后台令牌、UUID 请求号、刚读取的版本和**完整**的等级列表；成功立即发布，返回已保存的版本。传 `levels: []` 发布撤回版本。 |
+| `GET /api/v1/membership-levels` | 无需登录；可传 `tenantId` 只看一家。`afterId` 默认 0，`size` 默认 10、范围 1–20，按运营商 ID 升序分页。`items` 内每家包含完整等级列表，`nextAfterId` 为下一页游标或 `null`。未发布、已撤回或停用的运营商不会出现在目录中。 |
+
+首次发布的请求体示例：
+
+```json
+{
+  "requestId": "61807d7c-772c-45c8-9a42-f31324b823f9",
+  "expectedRevision": 0,
+  "levels": [
+    { "name": "基础", "minGrowth": 0, "description": "会员起点" },
+    { "name": "银卡", "minGrowth": 100, "description": "银卡门槛为 100 成长值" }
+  ]
+}
+```
+
+单次最多 20 级；按数组顺序返回从 1 开始的 `rank`。名称（1–32 字符）和说明（1–200 字符）去除首尾空白；同版名称不区分大小写、不重复。门槛是 0–1,000,000,000 的整数，首级为 0，后续严格递增。条款不合规返回 400，不保留半个版本。同一运营商用原请求号、原基线和相同条款重试会返回原发布结果，即使后来已撤回。复用请求号改内容返回 409 `LEVEL_REQUEST_REUSED`，使用过期基线发布新版本返回 409 `LEVEL_REVISION_CHANGED`。跨运营商或仅有站长授权返回 404。
+
+等级说明与付费套餐和积分独立。发布条款只增加版本与审计，不产生车主成长值、个人等级或权益。[V25 迁移](star-charge-server/src/main/resources/db/migration/V25__operator_membership_levels.sql) · [前后端操作步骤](../README.md#发布和查看会员等级说明)
+
 ## 会员购买、开通与续费
 
 **套餐赠券（V24）：**创建或编辑套餐可传 `giftCoupon`，例如 `{"stationId":"1","name":"月卡八折券","couponType":"DISCOUNT","payPercent":80,"minimumAmount":"3.00","validDays":7}`。固定面额用 `couponType: "FIXED"` 和 `amount`，不要同时传 `payPercent`。新建不传则不赠券；编辑省略保留原值，显式 `null` 取消。新配置必须选本运营商已发布且营业的站点，选站可用 `GET /api/v1/admin/stations?tenantId=1&publicOnly=true` 分页读取。`giftCouponStationAvailable=false` 表示已配的站点不可售，公开目录及新购暂时排除该套餐；恢复营业后即可再次购买。
@@ -317,7 +346,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V21 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V25 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

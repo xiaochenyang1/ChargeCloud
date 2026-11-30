@@ -122,7 +122,16 @@ const operatorOptions = computed(() => {
       <h1>会员套餐</h1>
       <van-button :disabled="busy" @click="load()">刷新</van-button>
     </header>
-    <router-link to="/memberships">我的会员与购买记录</router-link>
+    <nav class="member-links" aria-label="会员服务">
+      <router-link to="/memberships">我的会员与购买记录</router-link>
+      <router-link
+        :to="{
+          path: '/membership-levels',
+          query: { tenantId: tenant || undefined },
+        }"
+        >会员等级说明</router-link
+      >
+    </nav>
     <div class="operator-filter">
       <span>运营商</span>
       <MobilePicker
@@ -176,6 +185,11 @@ const operatorOptions = computed(() => {
 .operator,
 .price strong {
   color: var(--brand);
+}
+.member-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 header {
   display: flex;

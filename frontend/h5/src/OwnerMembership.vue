@@ -267,6 +267,10 @@ onBeforeUnmount(() => request?.abort());
       <article v-for="m in memberships" :key="m.tenantId">
         <p>{{ m.operatorName }}</p>
         <h3>{{ m.planName }}</h3>
+        <router-link
+          :to="{ path: '/membership-levels', query: { tenantId: m.tenantId } }"
+          >本运营商等级说明</router-link
+        >
         <p class="terms">{{ m.benefits }}</p>
         <p>本段权益至 {{ time(m.benefitEndsAt) }}</p>
         <p>会员到期 {{ time(m.memberUntil) }}</p>

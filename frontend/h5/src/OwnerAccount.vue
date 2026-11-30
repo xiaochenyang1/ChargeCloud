@@ -106,6 +106,7 @@ const services = [
   { to: "/orders", label: "我的充电订单", icon: "orders-o" },
   { to: "/wallet", label: "我的钱包", icon: "balance-o" },
   { to: "/memberships", label: "我的会员", icon: "vip-card-o" },
+  { to: "/membership-levels", label: "会员等级说明", icon: "medal-o" },
   { to: "/points", label: "我的会员积分", icon: "points" },
   { to: "/coupons", label: "我的充电优惠券", icon: "coupon-o" },
 ];

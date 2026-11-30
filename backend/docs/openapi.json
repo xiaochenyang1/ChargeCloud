@@ -6404,6 +6404,261 @@
           "adminBearer" : [ ]
         } ]
       }
+    },
+    "/api/v1/admin/operators/{tenantId}/membership-levels" : {
+      "get" : {
+        "tags" : [ "运营商会员等级" ],
+        "summary" : "读取运营商当前会员等级说明",
+        "description" : "仅限本运营商管理员。未配置时 revision=0，levels 为空。",
+        "operationId" : "getManagedMembershipLevels",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "操作成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLevelGuide"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "put" : {
+        "tags" : [ "运营商会员等级" ],
+        "summary" : "发布或撤回运营商会员等级说明",
+        "description" : "按数组顺序发布整组等级，首级门槛为零，后续严格递增；空数组撤回。相同请求号、基线和条款重试返回原版本。",
+        "operationId" : "publishMembershipLevels",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PublishLevels"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "description" : "参数或等级条款无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "版本过期或请求号已用于其他发布",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "操作成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLevelGuide"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/membership-levels" : {
+      "get" : {
+        "tags" : [ "车主会员等级说明" ],
+        "summary" : "浏览运营商已发布的会员等级说明",
+        "description" : "无需登录。按运营商 ID 升序分页，每家返回完整的最新公开版本。可按 tenantId 筛选，未发布、已撤回或已停用时为空；不返回个人等级或成长值。",
+        "operationId" : "listPublicMembershipLevels",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "afterId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int64",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 20,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 10
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLevelGuidePage"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -9893,6 +10148,144 @@
         },
         "description" : "本版本每次付款赠送的站点券，未配置时为空",
         "nullable" : true
+      },
+      "LevelInput" : {
+        "required" : [ "description", "minGrowth", "name" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "maxLength" : 32,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "minGrowth" : {
+            "maximum" : 1000000000,
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "description" : {
+            "maxLength" : 200,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "description" : "从低到高的完整列表；空数组撤回公开说明"
+      },
+      "PublishLevels" : {
+        "required" : [ "expectedRevision", "levels", "requestId" ],
+        "type" : "object",
+        "properties" : {
+          "requestId" : {
+            "pattern" : "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+            "type" : "string"
+          },
+          "expectedRevision" : {
+            "maximum" : 2147483646,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "当前已发布版本，首次为 0",
+            "format" : "int32"
+          },
+          "levels" : {
+            "maxItems" : 20,
+            "minItems" : 0,
+            "type" : "array",
+            "description" : "从低到高的完整列表；空数组撤回公开说明",
+            "items" : {
+              "$ref" : "#/components/schemas/LevelInput"
+            }
+          }
+        }
+      },
+      "ApiResponseLevelGuide" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/LevelGuide"
+          }
+        }
+      },
+      "LevelDefinition" : {
+        "type" : "object",
+        "properties" : {
+          "rank" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "minGrowth" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          }
+        }
+      },
+      "LevelGuide" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "publishedAt" : {
+            "type" : "integer",
+            "description" : "发布时间（Unix 毫秒），尚未发布为空",
+            "format" : "int64",
+            "nullable" : true
+          },
+          "levels" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LevelDefinition"
+            }
+          }
+        }
+      },
+      "ApiResponseLevelGuidePage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/LevelGuidePage"
+          }
+        }
+      },
+      "LevelGuidePage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LevelGuide"
+            }
+          },
+          "nextAfterId" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
       }
     },
     "securitySchemes" : {

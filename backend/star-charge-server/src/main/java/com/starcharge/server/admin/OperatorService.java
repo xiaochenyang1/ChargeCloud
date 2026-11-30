@@ -55,10 +55,20 @@ public class OperatorService {
         return new Operator(String.valueOf(tenant), request.tenantCode, name);
     }
 
-    void requireOperator(long actor, long tenant) {
-        if (db.queryForList("SELECT t.id" + MANAGED + " AND t.id=? FOR UPDATE", Long.class, actor, tenant).isEmpty()) {
-            throw AdminProblem.notFound();
-        }
+    String requireOperator(long actor, long tenant) {
+        return managedName(actor, tenant, true);
+    }
+
+    String managedName(long actor, long tenant, boolean lock) {
+        return db
+                .queryForList(
+                        "SELECT t.name" + MANAGED + " AND t.id=?" + (lock ? " FOR UPDATE" : ""),
+                        String.class,
+                        actor,
+                        tenant)
+                .stream()
+                .findFirst()
+                .orElseThrow(AdminProblem::notFound);
     }
 
     private long createAccount(String username, String password) {

@@ -9,7 +9,7 @@
     "dev:admin": "npm run dev -w admin",
     "dev:h5": "npm run dev -w h5",
     "build": "npm run build --workspaces",
-    "test": "npm run test -w admin && vitest run --config h5/vite.config.ts --environment jsdom test/couponCampaigns.test.ts test/ownerPoints.test.ts test/pointRules.test.ts test/membershipGifts.test.ts"
+    "test": "npm run test -w admin && vitest run --config h5/vite.config.ts --environment jsdom test/couponCampaigns.test.ts test/ownerPoints.test.ts test/pointRules.test.ts test/membershipGifts.test.ts test/membershipLevels.test.ts"
   },
   "devDependencies": {
     "@vue/test-utils": "2.4.6",

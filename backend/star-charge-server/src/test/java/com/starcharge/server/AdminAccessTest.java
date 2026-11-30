@@ -195,6 +195,20 @@ class AdminAccessTest {
                         .toString()
                         .contains("membershipPurchaseNo"));
         JsonNode ruleRoutes = paths.get("/api/v1/admin/operators/{tenantId}/point-rules");
+        JsonNode levelRoutes = paths.get("/api/v1/admin/operators/{tenantId}/membership-levels");
+        assertTrue(levelRoutes.at("/get/security/0").has("adminBearer"));
+        assertTrue(levelRoutes.at("/put/security/0").has("adminBearer"));
+        assertTrue(levelRoutes.at("/put/responses").has("409"));
+        assertFalse(paths.get("/api/v1/membership-levels").get("get").has("security"));
+        assertEquals(
+                20,
+                spec.at("/components/schemas/PublishLevels/properties/levels/maxItems").asInt());
+        assertEquals(
+                "integer",
+                spec.at("/components/schemas/LevelInput/properties/minGrowth/type").asText());
+        assertEquals(
+                "#/components/schemas/LevelDefinition",
+                spec.at("/components/schemas/LevelGuide/properties/levels/items/$ref").asText());
         assertTrue(ruleRoutes.at("/get/security/0").has("adminBearer"));
         assertTrue(ruleRoutes.at("/post/responses").has("409"));
         assertEquals(100, spec.at("/components/schemas/PublishPointRule/properties/pointsPerYuan/maximum").asInt());

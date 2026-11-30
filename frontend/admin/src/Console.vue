@@ -149,6 +149,12 @@ onMounted(init);
             </router-link>
             <router-link
               class="action"
+              :to="`/operators/${operator.id}/membership-levels`"
+            >
+              会员等级
+            </router-link>
+            <router-link
+              class="action"
               :to="`/operators/${operator.id}/point-rules`"
             >
               会员积分规则
