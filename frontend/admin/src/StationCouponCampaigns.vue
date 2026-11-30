@@ -10,17 +10,24 @@ import axios from "axios";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import {
+  couponLabel,
+  couponRequest,
+  restoreCouponDraft,
   couponThreshold,
+  type CouponType,
   type CouponCampaign,
   type CouponPage,
 } from "../../shared/couponCampaigns";
 import { requestId } from "../../shared/requestId";
+import CouponBenefitFields from "./CouponBenefitFields.vue";
 
 const props = defineProps<{ stationId: string }>();
 const base = `/admin/stations/${props.stationId}/coupon-campaigns`;
 const draftKey = `starcharge:campaign:${props.stationId}`;
 const blank = () => ({
   name: "",
+  couponType: "FIXED" as CouponType,
+  payPercent: "80",
   amount: "",
   minimumAmount: "0",
   quantity: "",
@@ -28,14 +35,7 @@ const blank = () => ({
   validDays: "30",
   requestId: requestId(),
 });
-function restore() {
-  try {
-    const draft = JSON.parse(sessionStorage.getItem(draftKey) || "null");
-    if (draft?.requestId) return draft as ReturnType<typeof blank>;
-  } catch {}
-  return blank();
-}
-const form = ref(restore()),
+const form = ref(restoreCouponDraft(draftKey, blank())),
   rows = ref<CouponCampaign[]>([]),
   cursor = ref<string | null>(null);
 const busy = ref(false),
@@ -70,12 +70,13 @@ async function run(action: () => Promise<void>) {
 }
 function publish() {
   return run(async () => {
-    sessionStorage.setItem(draftKey, JSON.stringify(form.value));
+    const body = couponRequest(form.value);
+    sessionStorage.setItem(draftKey, JSON.stringify(body));
     pending.value = true;
     try {
       const { data } = await api.post<ResponseBody<CouponCampaign>>(
         base,
-        form.value,
+        body,
         { signal },
       );
       notice.value = `已发布「${data.data.name}」。`;
@@ -126,15 +127,12 @@ onBeforeUnmount(() => controller.abort());
         ><el-input v-model.trim="form.name" required maxlength="64"
       /></el-form-item>
       <div class="grid">
-        <el-form-item label="面额（元）"
-          ><el-input
-            v-model="form.amount"
-            type="number"
-            required
-            min="0.01"
-            max="99999999.99"
-            step="0.01"
-        /></el-form-item>
+        <CouponBenefitFields
+          v-model:coupon-type="form.couponType"
+          v-model:amount="form.amount"
+          v-model:pay-percent="form.payPercent"
+          :disabled="busy || pending"
+        />
         <el-form-item label="最低消费（元）"
           ><el-input
             v-model="form.minimumAmount"
@@ -195,8 +193,9 @@ onBeforeUnmount(() => controller.abort());
     <div>
       <strong>{{ campaign.name }} · {{ state(campaign) }}</strong>
       <p>
-        ¥{{ campaign.amount }} · {{ couponThreshold(campaign.minimumAmount) }} ·
-        领取后 {{ campaign.validDays }} 天有效
+        {{ couponLabel(campaign) }} ·
+        {{ couponThreshold(campaign.minimumAmount) }} · 领取后
+        {{ campaign.validDays }} 天有效
       </p>
       <p>
         剩余 {{ campaign.remaining }} / {{ campaign.quantity }} 张 ·

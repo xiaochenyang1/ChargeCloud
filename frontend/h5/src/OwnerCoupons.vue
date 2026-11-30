@@ -7,15 +7,17 @@ import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import { ownerHeaders, ownerTokenKey } from "./orders";
 import {
+  couponLabel,
   couponThreshold,
+  type CouponBenefit,
   type CouponCampaign,
   type CouponPage,
 } from "../../shared/couponCampaigns";
-interface Coupon {
+interface Coupon extends CouponBenefit {
   couponNo: string;
   name: string;
   stationName: string;
-  amount: number;
+  amount: number | null;
   minimumAmount: number;
   issuedAt: number;
   expiresAt: number;
@@ -170,7 +172,7 @@ onBeforeUnmount(() => {
       <article v-for="campaign in offers" :key="campaign.id">
         <header>
           <h2>{{ campaign.name }}</h2>
-          <strong class="amount">¥{{ campaign.amount }}</strong>
+          <strong class="amount">{{ couponLabel(campaign) }}</strong>
         </header>
         <p>{{ campaign.operatorName }} · 仅限{{ campaign.stationName }}</p>
         <p>
@@ -197,7 +199,7 @@ onBeforeUnmount(() => {
           <h2>{{ c.name }}</h2>
           <strong>{{ labels[c.state] }}</strong>
         </header>
-        <p class="amount">¥{{ c.amount.toFixed(2) }}</p>
+        <p class="amount">{{ couponLabel(c) }}</p>
         <p>
           {{ c.stationName }} ·
           {{

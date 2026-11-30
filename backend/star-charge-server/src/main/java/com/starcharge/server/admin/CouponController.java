@@ -1,8 +1,11 @@
 package com.starcharge.server.admin;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.starcharge.server.common.ApiResponse;
 
 import io.swagger.v3.oas.annotations.*;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -49,6 +52,20 @@ public class CouponController {
                 coupons.issue((Long) actor.getPrincipal(), stationId, orderNo, body));
     }
 
+    public enum CouponType {
+        FIXED,
+        DISCOUNT;
+
+        @JsonCreator
+        public static CouponType fromWire(String value) {
+            return valueOf(value);
+        }
+
+        static CouponType forPercent(Integer percent) {
+            return percent == null ? FIXED : DISCOUNT;
+        }
+    }
+
     public static class CouponTerms {
         @NotNull public UUID requestId;
 
@@ -56,15 +73,38 @@ public class CouponController {
         @Size(max = 64)
         public String name;
 
-        @NotNull
+        @Schema(defaultValue = "FIXED", description = "不传时为固定面额券；DISCOUNT 为按支付比例打折")
+        public CouponType couponType = CouponType.FIXED;
+
+        @Schema(nullable = true, description = "固定券面额（元），与 payPercent 二选一")
         @DecimalMin("0.01")
         @Digits(integer = 8, fraction = 2)
         public BigDecimal amount;
+
+        @Min(1)
+        @Max(99)
+        @Digits(integer = 2, fraction = 0)
+        @Schema(type = "integer", nullable = true, description = "折扣券的支付百分比，80 表示八折")
+        public BigDecimal payPercent;
 
         @NotNull
         @DecimalMin("0")
         @Digits(integer = 8, fraction = 2)
         public BigDecimal minimumAmount;
+
+        @JsonIgnore
+        @AssertTrue(message = "固定券只能填写面额，折扣券只能填写支付比例")
+        public boolean isBenefitValid() {
+            return (couponType == CouponType.FIXED && amount != null && payPercent == null)
+                    || (couponType == CouponType.DISCOUNT && amount == null && payPercent != null);
+        }
+
+        boolean matchesBenefit(BigDecimal storedAmount, Integer storedPercent) {
+            return couponType == CouponType.forPercent(storedPercent)
+                    && (storedPercent == null
+                            ? amount.compareTo(storedAmount) == 0
+                            : payPercent.intValueExact() == storedPercent);
+        }
     }
 
     public static class Issue extends CouponTerms {

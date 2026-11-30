@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import OwnerCoupons from "../h5/src/OwnerCoupons.vue";
 import StationCouponCampaigns from "../admin/src/StationCouponCampaigns.vue";
+import IssueCoupon from "../admin/src/IssueCoupon.vue";
 import { ownerTokenKey } from "../h5/src/orders";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -34,7 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => view?.unmount());
 
-async function openCatalog() {
+async function openCatalog(path = "/coupons?tab=claim") {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -42,7 +43,7 @@ async function openCatalog() {
       { path: "/account", component: { template: "<main />" } },
     ],
   });
-  await router.push("/coupons?tab=claim");
+  await router.push(path);
   view = mount(OwnerCoupons, { global: { plugins: [router] } });
   await flushPromises();
 }
@@ -98,7 +99,7 @@ it("restores the operator's submitted terms and request ID after an unconfirmed 
     mount(StationCouponCampaigns, { props: { stationId: "1" } });
   view = open();
   await flushPromises();
-  const fields = view.findAll("input");
+  const fields = view.findAll("input:not([type=radio])");
   for (const [index, value] of [
     offer.name,
     "1.00",
@@ -114,6 +115,8 @@ it("restores the operator's submitted terms and request ID after an unconfirmed 
     sessionStorage.getItem("starcharge:campaign:1")!,
   );
   expect(submitted.requestId).toBeTruthy();
+  expect(submitted.couponType).toBe("FIXED");
+  expect(submitted).not.toHaveProperty("payPercent");
   view.unmount();
   view = open();
   await flushPromises();
@@ -124,3 +127,101 @@ it("restores the operator's submitted terms and request ID after an unconfirmed 
   expect(view.get('[role="status"]').text()).toContain("已发布");
   expect(sessionStorage.getItem("starcharge:campaign:1")).toBeNull();
 });
+
+it.each(["/coupons?tab=claim", "/coupons"])(
+  "renders the pay rate, not a fictitious face value, in %s",
+  async (path) => {
+    sessionStorage.setItem(ownerTokenKey, "owner");
+    api.get.mockResolvedValue(
+      page([
+        {
+          ...offer,
+          couponType: "DISCOUNT",
+          payPercent: 85,
+          amount: null,
+          couponNo: "held",
+          issuedAt: 1,
+          expiresAt: Date.now() + 86400000,
+          state: "AVAILABLE",
+          minimumAmount: path.includes("claim") ? "5.00" : 5,
+        },
+      ]),
+    );
+    await openCatalog(path);
+    expect(view.get("article .amount").text()).toBe("8.5 折");
+    expect(view.get("article").text()).toContain("满 5.00 元可用");
+  },
+);
+
+function openOperatorForm(mode: string) {
+  return mode === "campaign"
+    ? mount(StationCouponCampaigns, { props: { stationId: "1" } })
+    : mount(IssueCoupon, {
+        props: { stationId: "1", orderNo: "source-order" },
+      });
+}
+
+it.each(["campaign", "manual"])(
+  "sends only the selected benefit after switching the %s form to percentage",
+  async (mode) => {
+    api.get.mockResolvedValue(page([]));
+    api.post
+      .mockRejectedValueOnce(new Error("connection lost"))
+      .mockResolvedValue({
+        data: { data: { ...offer, couponNo: "issued" } },
+      });
+    view = openOperatorForm(mode);
+    await flushPromises();
+    await view.get('input[step="0.01"][min="0.01"]').setValue("3.00");
+    await view.get('input[type="radio"][value="DISCOUNT"]').setValue();
+    await view.get('input[max="99"]').setValue("85");
+    await view.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.post.mock.calls[0][1]).toMatchObject({
+      couponType: "DISCOUNT",
+      payPercent: 85,
+    });
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty("amount");
+    view.unmount();
+    view = openOperatorForm(mode);
+    await flushPromises();
+    expect(view.get<HTMLInputElement>('input[max="99"]').element.value).toBe(
+      "85",
+    );
+    await view.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.post.mock.calls[1][1]).toEqual(api.post.mock.calls[0][1]);
+  },
+);
+
+it.each(["campaign", "manual"])(
+  "retries a V19 %s draft with the original request ID and fixed amount",
+  async (mode) => {
+    const key =
+      mode === "campaign"
+        ? "starcharge:campaign:1"
+        : "starcharge:coupon:1:source-order";
+    const draft = {
+      requestId: "0d06c148-b136-426d-a410-757e235987c9",
+      name: "旧版满减",
+      amount: "1.00",
+      minimumAmount: "5.00",
+      validDays: 30,
+      ...(mode === "campaign" ? { quantity: "2", claimDays: "7" } : {}),
+    };
+    sessionStorage.setItem(key, JSON.stringify(draft));
+    api.get.mockResolvedValue(page([]));
+    api.post.mockResolvedValue({
+      data: { data: { ...offer, couponNo: "issued" } },
+    });
+    view = openOperatorForm(mode);
+    await flushPromises();
+    await view.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.post.mock.calls[0][1]).toEqual({
+      ...draft,
+      couponType: "FIXED",
+    });
+    expect(sessionStorage.getItem(key)).toBeNull();
+  },
+);

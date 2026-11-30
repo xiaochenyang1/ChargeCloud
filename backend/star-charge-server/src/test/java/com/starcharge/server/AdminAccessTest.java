@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Date;
 import javax.sql.DataSource;
@@ -172,6 +173,14 @@ class AdminAccessTest {
         assertFalse(claim.has("requestBody"));
         assertTrue(claim.path("responses").has("401") && claim.path("responses").has("404") && claim.path("responses").has("409"));
         assertTrue(paths.get("/api/v1/admin/stations/{stationId}/coupon-campaigns").at("/post/security/0").has("adminBearer"));
+        for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
+            JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
+            assertEquals("FIXED", benefit.at("/couponType/default").asText());
+            assertEquals("integer", benefit.at("/payPercent/type").asText());
+            assertEquals(1, benefit.at("/payPercent/minimum").asInt());
+            assertEquals(99, benefit.at("/payPercent/maximum").asInt());
+            assertTrue(benefit.at("/amount/nullable").asBoolean());
+        }
         String finance = "/api/v1/admin/operators/{tenantId}/reconciliation/{day}";
         assertEquals("binary", paths.get(finance + "/statement").at("/post/requestBody/content/multipart~1form-data/schema/properties/file/format").asText());
         assertEquals("string", spec.at("/components/schemas/Totals/properties/net/type").asText());

@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.*;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.*;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -724,6 +725,206 @@ class ChargingOrdersTest {
                 1,
                 db.queryForObject(
                         "SELECT COUNT(*) FROM charge_owner_coupon WHERE used_order IS NOT NULL",
+                        Integer.class));
+    }
+
+    private String endedCouponOrder(double meter) throws Exception {
+        JsonNode command = runningOrder();
+        long end = Math.max(System.currentTimeMillis(), reported + 1);
+        heartbeat("IDLE", receipt(command, "ENDED").put("eventAt", end).put("meterKwh", meter));
+        return command.get("orderNo").asText();
+    }
+
+    private ObjectNode couponTerms(String name) {
+        return json.createObjectNode()
+                .put("requestId", UUID.randomUUID().toString())
+                .put("name", name)
+                .put("minimumAmount", "0.00")
+                .put("validDays", 7);
+    }
+
+    private ResultActions issueCoupon(String admin, String source, ObjectNode terms)
+            throws Exception {
+        return http.perform(
+                post("/api/v1/admin/stations/" + site + "/billing/" + source + "/coupons")
+                        .header("Authorization", admin)
+                        .contentType("application/json")
+                        .content(terms.toString()));
+    }
+
+    private String couponAdmin(AdminTokens admins) {
+        return "Bearer "
+                + admins.issue(
+                        db.queryForObject(
+                                "SELECT id FROM sys_admin WHERE username='demo_admin_a'",
+                                Long.class));
+    }
+
+    private JsonNode couponBill(String order) throws Exception {
+        return data(http.perform(get(ORDERS + "/" + order + "/bill").header("Authorization", owner))
+                        .andExpect(status().isOk()))
+                .get("bill");
+    }
+
+    @Test
+    @Sql({
+        "classpath:fixtures/demo.sql",
+        "classpath:fixtures/demo_equipment.sql",
+        "classpath:fixtures/demo_admin.sql"
+    })
+    void manualCouponsCompareActualSavingsAndKeepTheLosingCoupon(@Autowired AdminTokens admins)
+            throws Exception {
+        String source = endedCouponOrder(101);
+        String admin = couponAdmin(admins);
+        ObjectNode fixed = couponTerms("满二十减三").put("minimumAmount", 20).put("amount", 3);
+        assertEquals(
+                "FIXED",
+                data(issueCoupon(admin, source, fixed).andExpect(status().isOk()))
+                        .get("couponType")
+                        .asText());
+        ObjectNode percent =
+                couponTerms("八折")
+                        .put("minimumAmount", 20)
+                        .put("couponType", "DISCOUNT")
+                        .put("payPercent", 80);
+        JsonNode issued = data(issueCoupon(admin, source, percent).andExpect(status().isOk()));
+        assertEquals(80, issued.get("payPercent").asInt());
+        assertTrue(issued.get("amount").isNull());
+        assertEquals(issued, data(issueCoupon(admin, source, percent).andExpect(status().isOk())));
+        issueCoupon(admin, source, percent.deepCopy().put("payPercent", 79))
+                .andExpect(status().isConflict());
+        issueCoupon(
+                        admin,
+                        source,
+                        fixed.deepCopy().put("requestId", percent.get("requestId").asText()))
+                .andExpect(status().isConflict());
+        issueCoupon(admin, source, percent.deepCopy().put("payPercent", 80.5))
+                .andExpect(status().isBadRequest());
+        String first = endedCouponOrder(121.053);
+        bills.settle(first);
+        JsonNode discounted = couponBill(first);
+        assertEquals("八折", discounted.get("couponName").asText());
+        assertEquals(4.00, discounted.get("discountAmount").asDouble());
+        assertEquals(16.00, discounted.get("payable").asDouble());
+        issueCoupon(
+                        admin,
+                        source,
+                        couponTerms("九折").put("couponType", "DISCOUNT").put("payPercent", 90))
+                .andExpect(status().isOk());
+        String second = endedCouponOrder(121.053);
+        bills.settle(second);
+        JsonNode fixedBill = couponBill(second);
+        assertEquals("满二十减三", fixedBill.get("couponName").asText());
+        assertEquals(17.00, fixedBill.get("payable").asDouble());
+        bills.settle(first);
+        assertEquals(discounted, couponBill(first));
+        assertEquals(
+                first,
+                data(issueCoupon(admin, source, percent).andExpect(status().isOk()))
+                        .get("usedOrder")
+                        .asText());
+    }
+
+    @Test
+    @Sql({
+        "classpath:fixtures/demo.sql",
+        "classpath:fixtures/demo_equipment.sql",
+        "classpath:fixtures/demo_admin.sql"
+    })
+    void tiedSavingsPreferEarliestExpiryThenLowestIdAcrossTypes(@Autowired AdminTokens admins)
+            throws Exception {
+        String source = endedCouponOrder(101);
+        String admin = couponAdmin(admins);
+        ObjectNode percent =
+                couponTerms("较晚到期").put("couponType", "DISCOUNT").put("payPercent", 80);
+        issueCoupon(admin, source, percent).andExpect(status().isOk());
+        JsonNode fixed =
+                data(
+                        issueCoupon(
+                                        admin,
+                                        source,
+                                        couponTerms("较早发放").put("amount", 4).put("validDays", 1))
+                                .andExpect(status().isOk()));
+        JsonNode tied =
+                data(
+                        issueCoupon(
+                                        admin,
+                                        source,
+                                        couponTerms("同刻到期")
+                                                .put("couponType", "DISCOUNT")
+                                                .put("payPercent", 80))
+                                .andExpect(status().isOk()));
+        db.update(
+                "UPDATE charge_owner_coupon SET expires_ms=? WHERE coupon_no=?",
+                fixed.get("expiresAt").asLong(),
+                tied.get("couponNo").asText());
+        issueCoupon(
+                        admin,
+                        source,
+                        couponTerms("未满门槛")
+                                .put("minimumAmount", "20.01")
+                                .put("couponType", "DISCOUNT")
+                                .put("payPercent", 1))
+                .andExpect(status().isOk());
+        for (String expected : Arrays.asList("较早发放", "同刻到期", "较晚到期")) {
+            String order = endedCouponOrder(121.053);
+            bills.settle(order);
+            assertEquals(expected, couponBill(order).get("couponName").asText());
+        }
+    }
+
+    @Test
+    @Sql({
+        "classpath:fixtures/demo.sql",
+        "classpath:fixtures/demo_equipment.sql",
+        "classpath:fixtures/demo_admin.sql"
+    })
+    void concurrentSmallBillsRoundPayableAndLeaveZeroSavingCouponUnused(
+            @Autowired AdminTokens admins) throws Exception {
+        String source = endedCouponOrder(101);
+        String admin = couponAdmin(admins);
+        issueCoupon(
+                        admin,
+                        source,
+                        couponTerms("五折").put("couponType", "DISCOUNT").put("payPercent", 50))
+                .andExpect(status().isOk());
+        issueCoupon(
+                        admin,
+                        source,
+                        couponTerms("九九折").put("couponType", "DISCOUNT").put("payPercent", 99))
+                .andExpect(status().isOk());
+        List<String> orders = Arrays.asList(endedCouponOrder(100.053), endedCouponOrder(100.053));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Void>> results = new ArrayList<>();
+            for (String order : orders)
+                results.add(
+                        pool.submit(
+                                () -> {
+                                    start.await();
+                                    bills.settle(order);
+                                    return null;
+                                }));
+            start.countDown();
+            for (Future<Void> result : results) result.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        Set<Double> payables = new HashSet<>();
+        for (String order : orders) {
+            bills.settle(order);
+            JsonNode bill = couponBill(order);
+            payables.add(bill.get("payable").asDouble());
+            assertEquals(
+                    bill.get("couponName").isNull() ? 0.00 : 0.02,
+                    bill.get("discountAmount").asDouble());
+        }
+        assertEquals(new HashSet<>(Arrays.asList(0.03, 0.05)), payables);
+        assertEquals(
+                1,
+                db.queryForObject(
+                        "SELECT COUNT(*) FROM charge_owner_coupon WHERE pay_percent=99 AND used_order IS NULL",
                         Integer.class));
     }
 }

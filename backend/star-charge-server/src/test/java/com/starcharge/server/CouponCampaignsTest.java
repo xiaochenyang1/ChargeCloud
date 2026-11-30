@@ -255,6 +255,50 @@ class CouponCampaignsTest {
     }
 
     @Test
+    void percentageCampaignValidatesTermsSnapshotsTheRateAndCannotChangeOnRetry() throws Exception {
+        ObjectNode percent = terms().put("couponType", "DISCOUNT").put("payPercent", 85);
+        publish(site, operator, percent).andExpect(status().isBadRequest());
+        percent.remove("amount");
+        for (String invalid : Arrays.asList("0", "100", "85.5"))
+            publish(site, operator, percent.deepCopy().put("payPercent", invalid))
+                    .andExpect(status().isBadRequest());
+        publish(site, operator, percent.deepCopy().putNull("payPercent"))
+                .andExpect(status().isBadRequest());
+        publish(site, operator, percent.deepCopy().put("couponType", "FIXED"))
+                .andExpect(status().isBadRequest());
+        publish(site, operator, percent.deepCopy().put("couponType", 1))
+                .andExpect(status().isBadRequest());
+        publish(site, otherOperator, percent).andExpect(status().isNotFound());
+        JsonNode campaign = ok(publish(site, operator, percent));
+        assertEquals("DISCOUNT", campaign.get("couponType").asText());
+        assertTrue(campaign.get("amount").isNull());
+        assertEquals(85, list("").at("/items/0/payPercent").asInt());
+        assertEquals(campaign, ok(publish(site, operator, percent)));
+        publish(site, operator, percent.deepCopy().put("payPercent", 80))
+                .andExpect(status().isConflict());
+        publish(site, operator, terms().put("requestId", percent.get("requestId").asText()))
+                .andExpect(status().isConflict());
+        long id = campaign.get("id").asLong();
+        JsonNode held = ok(claim(id, owner));
+        assertEquals("DISCOUNT", held.get("couponType").asText());
+        assertEquals(85, held.get("payPercent").asInt());
+        assertTrue(held.get("amount").isNull());
+        assertEquals(held, ok(claim(id, owner)));
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () -> db.update("UPDATE charge_owner_coupon SET amount=5 WHERE campaign_id=?", id));
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () ->
+                        db.update(
+                                "UPDATE charge_coupon_campaign SET pay_percent=NULL WHERE id=?",
+                                id));
+        db.update("UPDATE charge_coupon_campaign SET pay_percent=70 WHERE id=?", id);
+        assertEquals(held, ok(claim(id, owner)));
+        assertEquals(70, ok(claim(id, otherOwner)).get("payPercent").asInt());
+    }
+
+    @Test
     void concurrentRetriesAndTwoOwnersRacingForTheLastCouponCannotOverissue() throws Exception {
         long campaign = ok(publish(site, operator, terms())).get("id").asLong();
         assertThrows(

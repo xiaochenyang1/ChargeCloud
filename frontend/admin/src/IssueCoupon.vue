@@ -11,33 +11,31 @@ import axios from "axios";
 import { ref } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import { requestId } from "../../shared/requestId";
+import {
+  couponRequest,
+  restoreCouponDraft,
+  type BenefitDraft,
+} from "../../shared/couponCampaigns";
+import CouponBenefitFields from "./CouponBenefitFields.vue";
 const props = defineProps<{ stationId: string; orderNo: string }>();
 const key = `starcharge:coupon:${props.stationId}:${props.orderNo}`;
-interface Draft {
+interface Draft extends BenefitDraft {
   name: string;
-  amount: string;
   minimumAmount: string;
   validDays: number;
   requestId: string;
 }
 const empty = (): Draft => ({
   name: "",
+  couponType: "FIXED",
+  payPercent: "80",
   amount: "",
   minimumAmount: "0",
   validDays: 30,
   requestId: requestId(),
 });
-function restore() {
-  try {
-    const item = JSON.parse(
-      sessionStorage.getItem(key) || "null",
-    ) as Draft | null;
-    if (item?.requestId) return item;
-  } catch {}
-  return empty();
-}
 const expanded = ref<string[]>([]);
-const form = ref(restore()),
+const form = ref(restoreCouponDraft(key, empty())),
   pending = ref(!!sessionStorage.getItem(key)),
   working = ref(false),
   error = ref(""),
@@ -47,11 +45,12 @@ async function submit() {
   working.value = true;
   error.value = "";
   try {
-    sessionStorage.setItem(key, JSON.stringify(form.value));
+    const body = couponRequest(form.value);
+    sessionStorage.setItem(key, JSON.stringify(body));
     pending.value = true;
     const { data } = await api.post<ResponseBody<{ couponNo: string }>>(
       `/admin/stations/${props.stationId}/billing/${props.orderNo}/coupons`,
-      form.value,
+      body,
     );
     sessionStorage.removeItem(key);
     pending.value = false;
@@ -87,17 +86,12 @@ function reset() {
             maxlength="64"
           />
         </el-form-item>
-        <el-form-item label-position="top" label="面额（元）">
-          <el-input
-            v-model="form.amount"
-            type="number"
-            :disabled="working || pending"
-            required
-            min="0.01"
-            max="99999999.99"
-            step="0.01"
-          />
-        </el-form-item>
+        <CouponBenefitFields
+          v-model:coupon-type="form.couponType"
+          v-model:amount="form.amount"
+          v-model:pay-percent="form.payPercent"
+          :disabled="working || pending"
+        />
         <el-form-item label-position="top" label="最低消费（元）">
           <el-input
             v-model="form.minimumAmount"

@@ -79,6 +79,8 @@ erDiagram
 
 站点领券活动固化运营商、站点、发行量和领取期限。车主券只允许两种来源：已结束订单的人工发券，或同站点活动的自助领取。每位车主在每个活动最多领一张；券保存领取时的条款，不随活动停止而失效。两种来源共用原账单核销记录。
 
+V20 不新增实体或改变关联：在活动和车主券上分别保存固定面额 `amount` 或支付百分比 `pay_percent`，二者必须且只能填写一个。活动领券复制条款到车主券。账单仍只关联一张已核销的券，记录的是实际抵扣金额，不是面额或百分比。
+
 - [建库 SQL](sql/00_create_database.sql) 可重复执行。
 - [V1 业务迁移](star-charge-server/src/main/resources/db/migration/V1__operator_tenant_and_charge_station.sql) 创建运营商和站点表、外键、唯一约束及公开查询索引。业务服务启动时，Flyway 按版本执行迁移，并通过 `flyway_schema_history` 校验历史记录。后续版本在同一目录继续编号。
 - [开发示例数据](sql/demo.sql) 包含两家运营商、两个公开站和一个未发布站。需要本地样例时，在服务首次启动完成后手动导入专用开发库。重复执行会保留已有记录。
@@ -145,7 +147,18 @@ V19 新增站点领券活动，沿用同一张车主券表和结算算法。后�
 
 H5 使用车主令牌调用 `GET /api/v1/owners/coupon-campaigns` 浏览可领取活动，两端列表均支持 `beforeId`、`size`。`POST /api/v1/owners/coupon-campaigns/{campaignId}/claim` 无请求体，首次成功扣减一份库存并返回车主券；重试返回本人原券。领取期从发布起算，使用期从领取起算，截止时刻不包含在有效期内。新领取遇到领完、截止或已停止返回 409，非公开营业站点返回 404。无需示例活动或额外初始化脚本，可通过后台发布自己的活动。[V19 迁移](star-charge-server/src/main/resources/db/migration/V19__station_coupon_campaigns.sql) · [前端操作](../README.md#发放和使用站点充电券)
 
-运营商管理员向 `POST /api/v1/admin/stations/{stationId}/billing/{orderNo}/coupons` 提交 `requestId`、`name`、`amount`、`minimumAmount`、`validDays`。订单确定站点和领取人，重复相同请求返回原券。车主使用 `GET /api/v1/owners/coupons` 查看本人券，`usedOrder` 指向实际抵扣订单。按停充时刻检查有效期，券核销和唯一账单在同一事务提交。抵扣上限为本次账单金额，已生成的账单沿用原费用。[V13 迁移](star-charge-server/src/main/resources/db/migration/V13__station_charging_coupons.sql)
+运营商管理员也可调用 `POST /api/v1/admin/stations/{stationId}/billing/{orderNo}/coupons` 人工发券：提交 `requestId`、`name`、`minimumAmount`、`validDays` 和优惠条款。已结束订单确定站点和领取人；相同请求返回原券。车主使用 `GET /api/v1/owners/coupons` 查看本人券，`usedOrder` 指向实际抵扣订单。[V13 迁移](star-charge-server/src/main/resources/db/migration/V13__station_charging_coupons.sql)
+
+V20 不增加路由。两种发券方式均支持以下条款，活动、领券和已有券的响应均返回 `couponType`、`amount`、`payPercent`：
+
+| 类型 | 请求中的优惠字段 | 示例 |
+| --- | --- | --- |
+| `FIXED`（不传类型时的默认值） | 只传正面额 `amount` | `"amount":"3.00"`，最多减 3 元 |
+| `DISCOUNT` | 只传整数 `payPercent`，范围 1–99 | `"couponType":"DISCOUNT","payPercent":80`，支付 80%，即八折 |
+
+不适用的优惠字段在响应中为 `null`。请求同时给两种优惠、缺少所选优惠或比例越界均返回 400；复用同一请求号但改变类型或数值返回 409。领取时复制条款，不在结算时读取活动的当前优惠。旧请求及历史满减券无需补数据。[V20 迁移](star-charge-server/src/main/resources/db/migration/V20__station_percentage_coupons.sql) · [OpenAPI](docs/openapi.json)
+
+结算先按原费率得到电费与服务费合计，再从本站、本人、达到门槛且在停充时刻有效的未用券中择优。满减不超过合计；折扣按 `应付 = 合计 × payPercent ÷ 100` 四舍五入到分，`抵扣 = 合计 − 应付`。实际抵扣大者优先，再比到期时间、车主券 ID（均升序），抵扣为零不耗券。核销一张券和生成唯一账单在同一事务提交。账单、钱包和后续支付继续使用已记录金额，不重算历史订单。
 
 ## 充电账单支付宝沙箱支付
 
@@ -256,7 +269,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V19 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V20 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

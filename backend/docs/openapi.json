@@ -6097,7 +6097,7 @@
   "components" : {
     "schemas" : {
       "PublishCouponCampaign" : {
-        "required" : [ "amount", "claimDays", "minimumAmount", "name", "quantity", "requestId", "validDays" ],
+        "required" : [ "claimDays", "minimumAmount", "name", "quantity", "requestId", "validDays" ],
         "type" : "object",
         "properties" : {
           "requestId" : {
@@ -6109,10 +6109,26 @@
             "minLength" : 0,
             "type" : "string"
           },
+          "couponType" : {
+            "type" : "string",
+            "description" : "不传时为固定面额券；DISCOUNT 为按支付比例打折",
+            "enum" : [ "FIXED", "DISCOUNT" ],
+            "default" : "FIXED"
+          },
           "amount" : {
             "minimum" : 0.01,
             "exclusiveMinimum" : false,
-            "type" : "number"
+            "type" : "number",
+            "description" : "固定券面额（元），与 payPercent 二选一",
+            "nullable" : true
+          },
+          "payPercent" : {
+            "maximum" : 99,
+            "minimum" : 1,
+            "type" : "integer",
+            "description" : "折扣券的支付百分比，80 表示八折",
+            "format" : "int32",
+            "nullable" : true
           },
           "minimumAmount" : {
             "minimum" : 0,
@@ -6176,11 +6192,21 @@
           },
           "amount" : {
             "type" : "string",
+            "nullable" : true,
             "example" : "1.0"
           },
           "minimumAmount" : {
             "type" : "string",
-            "example" : "1.0"
+            "example" : "5.0"
+          },
+          "couponType" : {
+            "type" : "string",
+            "enum" : [ "FIXED", "DISCOUNT" ]
+          },
+          "payPercent" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
           },
           "validDays" : {
             "type" : "integer",
@@ -7939,7 +7965,7 @@
         }
       },
       "Issue" : {
-        "required" : [ "amount", "minimumAmount", "name", "requestId", "validDays" ],
+        "required" : [ "minimumAmount", "name", "requestId", "validDays" ],
         "type" : "object",
         "properties" : {
           "requestId" : {
@@ -7951,10 +7977,26 @@
             "minLength" : 0,
             "type" : "string"
           },
+          "couponType" : {
+            "type" : "string",
+            "description" : "不传时为固定面额券；DISCOUNT 为按支付比例打折",
+            "enum" : [ "FIXED", "DISCOUNT" ],
+            "default" : "FIXED"
+          },
           "amount" : {
             "minimum" : 0.01,
             "exclusiveMinimum" : false,
-            "type" : "number"
+            "type" : "number",
+            "description" : "固定券面额（元），与 payPercent 二选一",
+            "nullable" : true
+          },
+          "payPercent" : {
+            "maximum" : 99,
+            "minimum" : 1,
+            "type" : "integer",
+            "description" : "折扣券的支付百分比，80 表示八折",
+            "format" : "int32",
+            "nullable" : true
           },
           "minimumAmount" : {
             "minimum" : 0,
@@ -8016,8 +8058,18 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "couponType" : {
+            "type" : "string",
+            "enum" : [ "FIXED", "DISCOUNT" ]
+          },
+          "payPercent" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
+          },
           "amount" : {
-            "type" : "number"
+            "type" : "number",
+            "nullable" : true
           },
           "minimumAmount" : {
             "type" : "number"

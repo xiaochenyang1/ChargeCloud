@@ -2,6 +2,7 @@ package com.starcharge.server.admin;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.starcharge.server.admin.CouponCampaignController.PublishCouponCampaign;
+import com.starcharge.server.admin.CouponController.CouponType;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -45,9 +46,20 @@ public class CouponCampaigns {
 
     public static class Campaign {
         public final String id, stationId, stationName, operatorName, name;
+
         @JsonFormat(shape = JsonFormat.Shape.STRING)
-        @Schema(type = "string", example = "1.00")
-        public final BigDecimal amount, minimumAmount;
+        @Schema(type = "string", example = "1.00", nullable = true)
+        public final BigDecimal amount;
+
+        @JsonFormat(shape = JsonFormat.Shape.STRING)
+        @Schema(type = "string", example = "5.00")
+        public final BigDecimal minimumAmount;
+
+        public final CouponType couponType;
+
+        @Schema(nullable = true)
+        public final Integer payPercent;
+
         public final int validDays, quantity, remaining;
         public final long publishedAt, claimUntil;
         public final boolean closed;
@@ -61,6 +73,8 @@ public class CouponCampaigns {
             operatorName = row.getString("operator_name");
             name = row.getString("name");
             amount = row.getBigDecimal("amount");
+            payPercent = row.getObject("pay_percent", Integer.class);
+            couponType = CouponType.forPercent(payPercent);
             minimumAmount = row.getBigDecimal("minimum_amount");
             validDays = row.getInt("valid_days");
             quantity = row.getInt("quantity");
@@ -74,7 +88,7 @@ public class CouponCampaigns {
 
         boolean matches(PublishCouponCampaign body) {
             return name.equals(body.name.trim())
-                    && amount.compareTo(body.amount) == 0
+                    && body.matchesBenefit(amount, payPercent)
                     && minimumAmount.compareTo(body.minimumAmount) == 0
                     && quantity == body.quantity.intValueExact()
                     && validDays == body.validDays.intValueExact()
@@ -144,14 +158,15 @@ public class CouponCampaigns {
         int quantity = body.quantity.intValueExact();
         db.update(
                 "INSERT INTO"
-                    + " charge_coupon_campaign(tenant_id,station_id,published_by,request_id,name,amount,minimum_amount,valid_days,quantity,remaining,published_ms,claim_until_ms)"
-                    + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        + " charge_coupon_campaign(tenant_id,station_id,published_by,request_id,name,amount,pay_percent,minimum_amount,valid_days,quantity,remaining,published_ms,claim_until_ms)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 site.tenantId,
                 station,
                 actor,
                 request,
                 body.name.trim(),
                 body.amount,
+                body.payPercent,
                 body.minimumAmount,
                 body.validDays.intValueExact(),
                 quantity,
@@ -210,14 +225,15 @@ public class CouponCampaigns {
         db.update("UPDATE charge_coupon_campaign SET remaining=remaining-1 WHERE id=?", campaignId);
         db.update(
                 "INSERT INTO"
-                    + " charge_owner_coupon(coupon_no,station_id,owner_id,campaign_id,name,amount,minimum_amount,issued_ms,expires_ms)"
-                    + " VALUES(?,?,?,?,?,?,?,?,?)",
+                        + " charge_owner_coupon(coupon_no,station_id,owner_id,campaign_id,name,amount,pay_percent,minimum_amount,issued_ms,expires_ms)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?)",
                 UUID.randomUUID().toString(),
                 campaign.stationId,
                 owner,
                 campaignId,
                 campaign.name,
                 campaign.amount,
+                campaign.payPercent,
                 campaign.minimumAmount,
                 now,
                 now + campaign.validDays * DAY_MS);

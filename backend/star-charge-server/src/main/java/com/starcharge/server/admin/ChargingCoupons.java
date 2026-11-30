@@ -1,11 +1,14 @@
 package com.starcharge.server.admin;
 
+import com.starcharge.server.admin.CouponController.CouponType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.*;
 import java.time.Clock;
 import java.util.*;
@@ -30,7 +33,15 @@ public class ChargingCoupons {
         public final String id, couponNo, stationName, name, state, usedOrder;
         public final long issuedAt, expiresAt;
         public final Long usedAt;
-        public final BigDecimal amount, minimumAmount;
+        public final CouponType couponType;
+
+        @Schema(nullable = true)
+        public final Integer payPercent;
+
+        @Schema(nullable = true)
+        public final BigDecimal amount;
+
+        public final BigDecimal minimumAmount;
         private final String sourceOrder;
 
         Coupon(ResultSet rs, long now) throws SQLException {
@@ -39,6 +50,8 @@ public class ChargingCoupons {
             stationName = rs.getString("station_name");
             name = rs.getString("name");
             amount = rs.getBigDecimal("amount");
+            payPercent = rs.getObject("pay_percent", Integer.class);
+            couponType = CouponType.forPercent(payPercent);
             minimumAmount = rs.getBigDecimal("minimum_amount");
             issuedAt = rs.getLong("issued_ms");
             expiresAt = rs.getLong("expires_ms");
@@ -103,7 +116,7 @@ public class ChargingCoupons {
             Coupon c = prior.get(0);
             if (!order.equals(c.sourceOrder)
                     || !body.name.trim().equals(c.name)
-                    || c.amount.compareTo(body.amount) != 0
+                    || !body.matchesBenefit(c.amount, c.payPercent)
                     || c.minimumAmount.compareTo(body.minimumAmount) != 0
                     || c.expiresAt - c.issuedAt != duration)
                 throw new AdminProblem(
@@ -113,8 +126,8 @@ public class ChargingCoupons {
         String number = UUID.randomUUID().toString();
         db.update(
                 "INSERT INTO"
-                    + " charge_owner_coupon(coupon_no,station_id,owner_id,source_order,issued_by,request_id,name,amount,minimum_amount,issued_ms,expires_ms)"
-                    + " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        + " charge_owner_coupon(coupon_no,station_id,owner_id,source_order,issued_by,request_id,name,amount,pay_percent,minimum_amount,issued_ms,expires_ms)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 number,
                 station,
                 owners.get(0),
@@ -123,6 +136,7 @@ public class ChargingCoupons {
                 body.requestId.toString(),
                 body.name.trim(),
                 body.amount,
+                body.payPercent,
                 body.minimumAmount,
                 now,
                 now + duration);
@@ -133,29 +147,49 @@ public class ChargingCoupons {
     // Called after the order row has been locked, in the transaction that inserts its unique bill.
     BigDecimal redeem(String order, BigDecimal gross, long now) {
         if (gross.signum() == 0) return BigDecimal.ZERO;
-        List<Discount> candidates =
+        Discount best =
                 db.query(
-                        "SELECT c.id,c.amount FROM charge_owner_coupon c JOIN charge_order o ON"
-                            + " o.owner_id=c.owner_id AND o.station_id=c.station_id WHERE"
-                            + " o.order_no=? AND c.issued_ms<=o.ended_ms AND"
-                            + " o.ended_ms<c.expires_ms AND c.minimum_amount<=? AND c.used_order IS"
-                            + " NULL ORDER BY LEAST(c.amount,?) DESC,c.expires_ms,c.id LIMIT 1 FOR"
-                            + " UPDATE",
-                        (rs, i) -> new Discount(rs.getLong("id"), rs.getBigDecimal("amount")),
+                        "SELECT c.id,c.amount,c.pay_percent FROM charge_owner_coupon c JOIN charge_order o ON"
+                                + " o.owner_id=c.owner_id AND o.station_id=c.station_id WHERE"
+                                + " o.order_no=? AND c.issued_ms<=o.ended_ms AND"
+                                + " o.ended_ms<c.expires_ms AND c.minimum_amount<=? AND c.used_order IS"
+                                + " NULL ORDER BY c.expires_ms,c.id FOR UPDATE",
+                        rows -> {
+                            Discount winner = null;
+                            while (rows.next()) {
+                                BigDecimal saving =
+                                        savings(
+                                                gross,
+                                                rows.getBigDecimal("amount"),
+                                                rows.getObject("pay_percent", Integer.class));
+                                if (saving.signum() > 0
+                                        && (winner == null || saving.compareTo(winner.amount) > 0))
+                                    winner = new Discount(rows.getLong("id"), saving);
+                            }
+                            return winner;
+                        },
                         order,
-                        gross,
                         gross);
-        if (candidates.isEmpty()) return BigDecimal.ZERO;
+        if (best == null) return BigDecimal.ZERO;
         int updated =
                 db.update(
                         "UPDATE charge_owner_coupon SET used_order=?,used_ms=? WHERE id=? AND"
-                            + " used_order IS NULL",
+                                + " used_order IS NULL",
                         order,
                         now,
-                        candidates.get(0).id);
+                        best.id);
         if (updated != 1)
             throw new org.springframework.dao.ConcurrencyFailureException("优惠券核销状态已改变");
-        return gross.min(candidates.get(0).amount);
+        return best.amount;
+    }
+
+    static BigDecimal savings(BigDecimal gross, BigDecimal faceValue, Integer payPercent) {
+        if (payPercent == null) return gross.min(faceValue);
+        BigDecimal payable =
+                gross.multiply(BigDecimal.valueOf(payPercent))
+                        .movePointLeft(2)
+                        .setScale(2, RoundingMode.HALF_UP);
+        return gross.subtract(payable);
     }
 
     private static class Discount {
