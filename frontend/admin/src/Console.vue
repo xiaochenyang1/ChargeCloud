@@ -149,6 +149,12 @@ onMounted(init);
             </router-link>
             <router-link
               class="action"
+              :to="`/operators/${operator.id}/point-rules`"
+            >
+              会员积分规则
+            </router-link>
+            <router-link
+              class="action"
               :to="`/operators/${operator.id}/finance`"
             >
               每日资金对账

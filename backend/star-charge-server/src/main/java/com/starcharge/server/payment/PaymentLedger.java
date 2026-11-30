@@ -174,21 +174,27 @@ class PaymentLedger {
         if (!p.pending() || (!paid && !closed)) return p;
         if (paid) {
             if (!"PENDING_PAYMENT".equals(orderState)) throw AlipaySandbox.invalid();
-            db.queryForObject(
-                    "SELECT id FROM charge_owner WHERE id=(SELECT owner_id FROM charge_order WHERE order_no=?) FOR UPDATE",
-                    Long.class,
-                    p.orderNo);
+            long owner =
+                    db.queryForObject(
+                            "SELECT id FROM charge_owner WHERE id=(SELECT owner_id FROM charge_order WHERE order_no=?) FOR UPDATE",
+                            Long.class,
+                            p.orderNo);
+            boolean hasMembership =
+                    p.amount.compareTo(BigDecimal.ONE) >= 0
+                            && points.lockMemberRules(owner, p.tenantId, clock.millis());
+            long recordedAt = clock.millis();
             db.update(
                     "INSERT INTO"
-                        + " payment_record(payment_no,tenant_id,order_no,trade_no,amount,recorded_ms,channel_ms)"
-                        + " VALUES(?,?,?,?,?,?,?)",
+                            + " payment_record(payment_no,tenant_id,order_no,trade_no,amount,recorded_ms,channel_ms)"
+                            + " VALUES(?,?,?,?,?,?,?)",
                     p.paymentNo,
                     p.tenantId,
                     p.orderNo,
                     trade.tradeNo,
                     p.amount,
-                    clock.millis(), trade.channelMs);
-            points.earn(p.paymentNo);
+                    recordedAt,
+                    trade.channelMs);
+            if (hasMembership) points.earn(p.paymentNo, p.tenantId, recordedAt);
             db.update("UPDATE charge_order SET state='COMPLETED' WHERE order_no=?", p.orderNo);
         }
         db.update(

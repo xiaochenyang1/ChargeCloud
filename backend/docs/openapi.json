@@ -13,7 +13,7 @@
       "get" : {
         "tags" : [ "车主会员积分" ],
         "summary" : "查询我的会员充电积分",
-        "description" : "accounts 返回本人各运营商的积分余额，不跨运营商合并。items 按积分流水 ID 倒序，可按 tenantId 筛选，beforeId 续页。EARN 为充电实付发分，REFUND 为退款冲回。余额和积分变化均为整数字符串；amount 是该次实付或退款金额。",
+        "description" : "accounts 返回本人各运营商的积分余额，不跨运营商合并。items 按积分流水 ID 倒序，可按 tenantId 筛选，beforeId 续页。EARN 为充电实付发分，REFUND 为退款冲回。余额和积分变化均为整数字符串；amount 是该次实付或退款金额。ruleVersion 和 pointsPerYuan 为原发分版本及每满一元分值，默认版本为 0。",
         "operationId" : "ownerChargingPoints",
         "parameters" : [ {
           "name" : "tenantId",
@@ -5914,6 +5914,200 @@
         } ]
       }
     },
+    "/api/v1/admin/operators/{tenantId}/point-rules" : {
+      "get" : {
+        "tags" : [ "运营商积分规则" ],
+        "summary" : "查看当前积分规则及发布历史",
+        "description" : "仅限本运营商管理员。current 为服务端 asOf 时刻的有效规则，默认版本 0 每满一元得一分；发布历史按版本倒序分页。",
+        "operationId" : "listPointRules",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "beforeVersion",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "参数或生效时间无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "操作成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePointRulePage"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "运营商积分规则" ],
+        "summary" : "发布运营商积分规则版本",
+        "description" : "提交最新发布版本及请求号；立即或将来生效，只影响新入账的会员充电实付。相同请求重试返回原版本，退款始终沿用原发分规则。",
+        "operationId" : "publishPointRule",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PublishPointRule"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "版本过期、请求号冲突或预约时间重复",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "参数或生效时间无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "操作成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePointRuleVersion"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/owners/membership-purchases/{purchaseNo}/payment" : {
       "post" : {
         "tags" : [ "会员购买与续费" ],
@@ -6251,6 +6445,16 @@
           "recordedAt" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "ruleVersion" : {
+            "type" : "integer",
+            "description" : "原发分规则版本，0 表示系统默认",
+            "format" : "int32"
+          },
+          "pointsPerYuan" : {
+            "type" : "integer",
+            "description" : "原单每满一元的积分",
+            "format" : "int32"
           }
         }
       },
@@ -9393,6 +9597,118 @@
           },
           "nextBeforeId" : {
             "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "PublishPointRule" : {
+        "required" : [ "expectedVersion", "pointsPerYuan", "requestId" ],
+        "type" : "object",
+        "properties" : {
+          "requestId" : {
+            "pattern" : "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+            "type" : "string"
+          },
+          "expectedVersion" : {
+            "maximum" : 2147483646,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "当前最新发布版本，未配置为 0",
+            "format" : "int32"
+          },
+          "pointsPerYuan" : {
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "每满一元的积分，0 为暂停发分",
+            "format" : "int32"
+          },
+          "effectiveAt" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "description" : "未来的 Unix 毫秒时间；省略或空为立即生效",
+            "format" : "int64",
+            "nullable" : true
+          }
+        }
+      },
+      "ApiResponsePointRuleVersion" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PointRuleVersion"
+          }
+        }
+      },
+      "PointRuleVersion" : {
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pointsPerYuan" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "publishedAt" : {
+            "type" : "integer",
+            "format" : "int64",
+            "nullable" : true
+          },
+          "effectiveAt" : {
+            "type" : "integer",
+            "format" : "int64",
+            "nullable" : true
+          }
+        }
+      },
+      "ApiResponsePointRulePage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PointRulePage"
+          }
+        }
+      },
+      "PointRulePage" : {
+        "type" : "object",
+        "properties" : {
+          "operatorName" : {
+            "type" : "string"
+          },
+          "asOf" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "latestVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "current" : {
+            "$ref" : "#/components/schemas/PointRuleVersion"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PointRuleVersion"
+            }
+          },
+          "nextBeforeVersion" : {
+            "type" : "integer",
+            "format" : "int32",
             "nullable" : true
           }
         }

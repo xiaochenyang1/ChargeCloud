@@ -1,12 +1,12 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、站点满减券与折扣券的人工发放和自助领取、支付宝沙箱支付、原路退款、车主钱包交易明细、运营商会员套餐管理、H5 会员购买与续费、会员充电积分与明细、运营商每日资金对账，以及财务日报、月报和 Excel 导出。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、站点满减券与折扣券的人工发放和自助领取、支付宝沙箱支付、原路退款、车主钱包交易明细、运营商会员套餐管理、H5 会员购买与续费、会员充电积分与明细、运营商积分规则版本、运营商每日资金对账，以及财务日报、月报和 Excel 导出。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。已有 V20 库会执行 V21，新增会员积分流水，不重算旧账、不追补历史积分。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。已有 V21 库会执行 V22，新增运营商积分规则版本，原积分及其退款仍按每满一元一分计算。较早的库会先补齐中间迁移，无需重建或重算。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
 4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `21` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
@@ -36,6 +36,7 @@ ORDER BY installed_rank;
 | [V19 站点自助领券](backend/star-charge-server/src/main/resources/db/migration/V19__station_coupon_campaigns.sql) | 创建 `charge_coupon_campaign`，扩展 `charge_owner_coupon` 区分人工发放和自助领取，约束每人每活动限领一张。 |
 | [V20 站点折扣券](backend/star-charge-server/src/main/resources/db/migration/V20__station_percentage_coupons.sql) | 活动与车主券各保存一种优惠：固定面额，或 1–99 的整数支付百分比；原有券均保留固定面额。 |
 | [V21 会员充电积分](backend/star-charge-server/src/main/resources/db/migration/V21__member_charging_points.sql) | 新增 `member_point_entry`，以原支付或退款单号唯一记录积分变化，并关联发分时的会员购买单。 |
+| [V22 运营商积分规则](backend/star-charge-server/src/main/resources/db/migration/V22__operator_point_rule_versions.sql) | 新增 `member_point_rule`，积分流水可引用原单规则；已有流水为空引用，永久按默认规则解释。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -203,7 +204,11 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 打开 H5「车主账户 → 我的会员积分」，也可从「我的会员」进入。余额按运营商分开显示。选择一家运营商可筛选流水，点击「查看来源订单」可核对原账单。
 
-充电实付首次入账时，若车主在该运营商的会员有效，单笔实付每满 1 元得 1 分。优惠券抵扣、购买会员本身和不足 1 元的尾数均不计分。例如实付 5.46 元得 5 分，退款 0.20 元后仍有 5 分，再退 0.30 元则剩 4 分；退清剩余 4.96 元后，该单所获积分归零。只有退款成功入账才扣分。会员到期仍可查历史积分，升级前已入账的订单不补发。[接口与规则](backend/README.md#会员充电积分)
+每笔明细显示原单规则版本及每满一元的分值。没有配置时每满 1 元得 1 分；若入账时的规则为每满一元得 3 分，实付 5.46 元得 15 分，退 0.20 元仍有 15 分，再退 0.30 元剩 12 分，退清后归零。退款成功才扣分，即使运营商已改规则、暂停发分或会员到期，也不改变原单分值。优惠抵扣、会员购买和不足一元的尾数不计入充电积分。[接口与规则](backend/README.md#会员充电积分)
+
+## 在后台发布会员积分规则
+
+运营商管理员登录，在「站点管理 → 本运营商 → 会员积分规则」查看当前规则和发布历史。点「发布新版本」，填写每满 1 元的分值（0–100 的整数，0 表示暂停），选择立即生效或指定北京时间；确认后不能修改或撤回。可以在一条预约规则生效前再发布立即规则，预约仍会按原定时间生效。多人同时发布时，若提示规则已更新，请先刷新并核对再发布。站长和其他运营商不能代为配置。
 
 ## 在 H5 查看我的钱包
 

@@ -19,7 +19,7 @@ public class OwnerPoints {
                     + " LEFT JOIN refund_record r ON r.refund_no=e.refund_no"
                     + " JOIN payment_record p ON p.payment_no=COALESCE(e.payment_no,r.payment_no) AND p.tenant_id=m.tenant_id"
                     + " JOIN charge_order o ON o.order_no=p.order_no AND o.owner_id=m.owner_id"
-                    + " JOIN operator_tenant t ON t.id=m.tenant_id WHERE m.owner_id=?";
+                    + " JOIN operator_tenant t ON t.id=m.tenant_id";
 
     OwnerPoints(JdbcTemplate db) {
         this.db = db;
@@ -50,6 +50,12 @@ public class OwnerPoints {
 
         public final long recordedAt;
 
+        @Schema(description = "原发分规则版本，0 表示系统默认")
+        public final int ruleVersion;
+
+        @Schema(description = "原单每满一元的积分")
+        public final int pointsPerYuan;
+
         PointEntry(ResultSet row) throws SQLException {
             id = row.getString("id");
             tenantId = row.getString("tenant_id");
@@ -60,6 +66,8 @@ public class OwnerPoints {
             sourceNo = row.getString("source_no");
             amount = row.getBigDecimal("amount").toPlainString();
             delta = row.getBigDecimal("points_delta").toPlainString();
+            ruleVersion = row.getInt("rule_version");
+            pointsPerYuan = row.getInt("rate");
             recordedAt = row.getLong("recorded_ms");
         }
     }
@@ -85,7 +93,7 @@ public class OwnerPoints {
                 db.query(
                         "SELECT t.id AS tenant_id,t.name AS operator_name,SUM(e.points_delta) AS balance"
                                 + OWNED
-                                + " GROUP BY t.id,t.name ORDER BY t.id",
+                                + " WHERE m.owner_id=? GROUP BY t.id,t.name ORDER BY t.id",
                         (row, index) -> new PointAccount(row),
                         owner);
         List<Object> params = new ArrayList<>();
@@ -104,8 +112,9 @@ public class OwnerPoints {
                 db.query(
                         "SELECT e.id,m.tenant_id,t.name AS operator_name,o.order_no,o.station_name,"
                                 + " e.refund_no,COALESCE(e.payment_no,e.refund_no) AS source_no,COALESCE(r.amount,p.amount) AS amount,"
-                                + " e.points_delta,e.recorded_ms"
+                                + " e.points_delta,e.recorded_ms,COALESCE(v.version_no,0) AS rule_version,COALESCE(v.points_per_yuan,1) AS rate"
                                 + OWNED
+                                + " LEFT JOIN member_point_rule v ON v.id=e.rule_id WHERE m.owner_id=?"
                                 + scope
                                 + " ORDER BY e.id DESC LIMIT ?",
                         (row, index) -> new PointEntry(row),

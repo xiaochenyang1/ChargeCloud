@@ -51,6 +51,8 @@ erDiagram
     charge_coupon_campaign o|--o{ charge_owner_coupon : claimed_from
     charge_owner ||--o{ charge_owner_coupon : holds
     member_purchase ||--o{ member_point_entry : qualifies
+    operator_tenant ||--o{ member_point_rule : configures
+    member_point_rule o|--o{ member_point_entry : applied_version
     payment_record o|--o| member_point_entry : earns
     refund_record o|--o| member_point_entry : reverses
     charge_station ||--o{ charge_device : hosts
@@ -85,6 +87,8 @@ erDiagram
 V20 不新增实体或改变关联：在活动和车主券上分别保存固定面额 `amount` 或支付百分比 `pay_percent`，二者必须且只能填写一个。活动领券复制条款到车主券。账单仍只关联一张已核销的券，记录的是实际抵扣金额，不是面额或百分比。
 
 V21 的 `member_point_entry` 是追加式积分明细。每条记录归属于发分时生效的会员购买单，来源只能是一笔成功的充电实付（正积分）或一笔已入账退款（负积分）。两种业务单号分别唯一，支付、退款、车主和运营商沿原流水关联。余额按车主和运营商分别汇总明细，不保存第二份可被覆盖的余额。升级不追补历史实付，也不因会员到期抹去原有积分。
+
+V22 的 `member_point_rule` 为每个运营商单独追加规则版本，保存每满 1 元所获积分、发布时间、生效时间和幂等请求号。`member_point_entry.rule_id` 引用发分时采用的不可变版本，退款复制原发分引用。空引用始终表示系统默认规则（版本 0、每满 1 元得 1 分），不是“查询当前规则”；升级不改写 V21 的积分或余额。
 
 - [建库 SQL](sql/00_create_database.sql) 可重复执行。
 - [V1 业务迁移](star-charge-server/src/main/resources/db/migration/V1__operator_tenant_and_charge_station.sql) 创建运营商和站点表、外键、唯一约束及公开查询索引。业务服务启动时，Flyway 按版本执行迁移，并通过 `flyway_schema_history` 校验历史记录。后续版本在同一目录继续编号。
@@ -219,7 +223,17 @@ Flyway V18 在现有业务库创建 `member_purchase` 一张表，包含购买�
 
 明细 `kind=EARN` 对应充电支付单，`kind=REFUND` 对应成功退款单。`sourceNo` 是该笔单号，`orderNo` 指向原充电订单，`amount` 是本次实付或退款金额，`recordedAt` 是本地入账毫秒时间。积分余额 `balance` 和变动 `delta` 以整数字符串返回，金额以两位小数字符串返回。
 
-首次验证充电实付入账时，以本地入账时间判断该车主在本运营商是否有已付款且 `starts_ms ≤ 入账时间 < ends_ms` 的会员权益。每单发 `floor(实付元数)` 分，不累计尾数，不对会员购买、券面额或旧支付重放发分。退款按原支付串行结算：`积分变动 = floor(退款后净实付) − floor(退款前净实付)`。积分变化为零不写明细；退款不要求会员仍有效。支付及其积分、退款及其冲回分别在同一事务提交，无单独的发分或扣分接口。[V21 迁移](star-charge-server/src/main/resources/db/migration/V21__member_charging_points.sql) · [H5 使用步骤](../README.md#在-h5-查看会员积分)
+首次验证充电实付入账时，以本地入账时间判断该车主在本运营商是否有已付款且 `starts_ms ≤ 入账时间 < ends_ms` 的会员权益。每单发 `floor(实付元数) × 原单每元分值` 分，先取整再乘；不累计尾数，不对会员购买、优惠抵扣或旧支付重放发分。退款按原支付串行结算：`积分变动 = (floor(退款后净实付) − floor(退款前净实付)) × 原单每元分值`。积分变化为零不写明细；退款不要求会员仍有效。支付及其积分、退款及其冲回分别在同一事务提交。[V21 积分流水](star-charge-server/src/main/resources/db/migration/V21__member_charging_points.sql) · [H5 使用步骤](../README.md#在-h5-查看会员积分)
+
+明细新增 `ruleVersion`（原单版本，0 为系统默认）、`pointsPerYuan`（每满一元所获积分）。V21 已入账的积分及今后按默认规则获得的积分均为版本 0、分值 1；停发期间没有发分的支付也不会因规则恢复或支付通知重放而补记。
+
+### 运营商积分规则版本
+
+仅本运营商管理员可访问 `GET`、`POST /api/v1/admin/operators/{tenantId}/point-rules`。查询返回服务器时间 `asOf`、此时生效的 `current`、最新发布号 `latestVersion`、按版本倒序的历史 `items`。`size` 为 1–100（默认 20），续页将 `nextBeforeVersion` 传回 `beforeVersion`。默认规则不占发布历史。
+
+发布示例：`{"requestId":"0d936a21-c872-4d87-8293-9fef30b75cbf","expectedVersion":0,"pointsPerYuan":3}`。分值为 0–100 的整数；省略 `effectiveAt` 或传 `null` 表示立即生效，预约须传未来的 Unix 毫秒数。首次发布的基线为 0，以后使用最新**发布**号而非当前**生效**号。相同请求重试始终返回首次结果；不同内容复用请求号、基线过期或重复预约同一时刻返回 409，回填过去时间或参数无效返回 400。未登录 401，非本运营商管理员 404。
+
+发布时间与会员实付入账按运营商锁协调；按本地首次入账毫秒（不是渠道付款时间或创建订单时间）选取当时已发布且 `effectiveAt ≤ recordedAt` 的最近生效版本，同毫秒取较高版本。版本不可修改、删除或追溯生效；以后预约的版本不会被提前发布的立即规则覆盖。规则和操作审计在同一事务写入。[V22 迁移](star-charge-server/src/main/resources/db/migration/V22__operator_point_rule_versions.sql) · [后台使用步骤](../README.md#在后台发布会员积分规则)
 
 ## 车主钱包交易明细
 

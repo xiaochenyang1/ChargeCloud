@@ -32,7 +32,7 @@ public class OwnerPointsController {
     @Operation(
             summary = "查询我的会员充电积分",
             description =
-                    "accounts 返回本人各运营商的积分余额，不跨运营商合并。items 按积分流水 ID 倒序，可按 tenantId 筛选，beforeId 续页。EARN 为充电实付发分，REFUND 为退款冲回。余额和积分变化均为整数字符串；amount 是该次实付或退款金额。")
+                    "accounts 返回本人各运营商的积分余额，不跨运营商合并。items 按积分流水 ID 倒序，可按 tenantId 筛选，beforeId 续页。EARN 为充电实付发分，REFUND 为退款冲回。余额和积分变化均为整数字符串；amount 是该次实付或退款金额。ruleVersion 和 pointsPerYuan 为原发分版本及每满一元分值，默认版本为 0。")
     public ApiResponse<OwnerPoints.PointPage> ownerChargingPoints(
             @Parameter(hidden = true) Authentication actor,
             @RequestParam(required = false) @Min(1) Long tenantId,

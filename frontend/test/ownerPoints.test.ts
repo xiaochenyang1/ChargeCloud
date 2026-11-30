@@ -22,8 +22,10 @@ const entry = {
   kind: "REFUND",
   sourceNo: "refund-1",
   amount: "0.30",
-  delta: "-1",
+  delta: "-3",
   recordedAt: 1,
+  ruleVersion: 4,
+  pointsPerYuan: 3,
 };
 const page = (items: unknown[], nextBeforeId: string | null = null) => ({
   data: { data: { accounts, items, nextBeforeId } },
@@ -62,24 +64,25 @@ it("keeps the chosen operator on the login link without requesting private data"
 
 it("pages signed entries, preserves large balances and links to the source order", async () => {
   sessionStorage.setItem(ownerTokenKey, "owner");
-  api.get
-    .mockResolvedValueOnce(page([entry], "2"))
-    .mockResolvedValueOnce(
-      page([
-        {
-          ...entry,
-          id: "1",
-          kind: "EARN",
-          sourceNo: "pay-1",
-          delta: "5",
-          amount: "5.46",
-        },
-      ]),
-    );
+  api.get.mockResolvedValueOnce(page([entry], "2")).mockResolvedValueOnce(
+    page([
+      {
+        ...entry,
+        id: "1",
+        kind: "EARN",
+        sourceNo: "pay-1",
+        delta: "5",
+        amount: "5.46",
+        ruleVersion: 0,
+        pointsPerYuan: 1,
+      },
+    ]),
+  );
   await open();
   expect(view.get("section").text()).toContain("9007199254740993 分");
   expect(view.get("section").text()).not.toContain("运营商乙");
-  expect(view.get("article").text()).toContain("-1 分");
+  expect(view.get("article").text()).toContain("-3 分");
+  expect(view.get("article").text()).toContain("版本 4 · 每满 1 元得 3 分");
   expect(view.get("article a").attributes("href")).toContain(
     "/orders/order-1?from=points&tenantId=1",
   );
@@ -93,6 +96,9 @@ it("pages signed entries, preserves large balances and links to the source order
     beforeId: "2",
   });
   expect(view.findAll("article")[1].text()).toContain("+5 分");
+  expect(view.findAll("article")[1].text()).toContain(
+    "系统默认 · 每满 1 元得 1 分",
+  );
   expect(view.text()).not.toContain("更多积分明细");
 });
 

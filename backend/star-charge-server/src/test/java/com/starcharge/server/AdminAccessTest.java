@@ -172,6 +172,11 @@ class AdminAccessTest {
         assertTrue(points.path("responses").has("401"));
         assertEquals("string", spec.at("/components/schemas/PointAccount/properties/balance/type").asText());
         assertEquals("string", spec.at("/components/schemas/PointEntry/properties/delta/type").asText());
+        assertEquals("integer", spec.at("/components/schemas/PointEntry/properties/ruleVersion/type").asText());
+        JsonNode ruleRoutes = paths.get("/api/v1/admin/operators/{tenantId}/point-rules");
+        assertTrue(ruleRoutes.at("/get/security/0").has("adminBearer"));
+        assertTrue(ruleRoutes.at("/post/responses").has("409"));
+        assertEquals(100, spec.at("/components/schemas/PublishPointRule/properties/pointsPerYuan/maximum").asInt());
         assertTrue(paths.has("/api/v1/admin/operators"));
         JsonNode claim = paths.get("/api/v1/owners/coupon-campaigns/{campaignId}/claim").get("post");
         assertTrue(claim.at("/security/0").has("ownerBearer"));

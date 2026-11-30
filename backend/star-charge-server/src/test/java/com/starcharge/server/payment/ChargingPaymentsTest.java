@@ -9,6 +9,8 @@ import com.alipay.api.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.starcharge.server.admin.AdminProblem;
+import com.starcharge.server.admin.PointRules;
+import com.starcharge.server.admin.PointRules.PublishPointRule;
 import com.starcharge.server.owner.OwnerPoints;
 import com.starcharge.server.security.OwnerTokens;
 import com.sun.net.httpserver.HttpServer;
@@ -20,9 +22,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.*;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.context.jdbc.SqlConfig;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -36,9 +40,9 @@ import java.util.function.Function;
 
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:h2:mem:payments;MODE=MySQL;DB_CLOSE_DELAY=-1",
-            "spring.datasource.username=sa",
-            "spring.datasource.password=",
+            "spring.datasource.url=${POINTS_IT_DB_URL:jdbc:h2:mem:payments;MODE=MySQL;DB_CLOSE_DELAY=-1}",
+            "spring.datasource.username=${POINTS_IT_DB_USER:sa}",
+            "spring.datasource.password=${POINTS_IT_DB_PASSWORD:}",
             "billing.worker.enabled=false",
             "payment.reconciliation-cron=-",
             "refund.reconciliation-cron=-",
@@ -48,6 +52,7 @@ import java.util.function.Function;
             "ALIPAY_H5_URL=https://h5.example.test/"
         })
 @AutoConfigureMockMvc
+@SqlConfig(transactionMode = SqlConfig.TransactionMode.ISOLATED)
 @Sql({
     "classpath:fixtures/demo.sql",
     "classpath:fixtures/demo_equipment.sql",
@@ -63,6 +68,7 @@ class ChargingPaymentsTest {
     @Autowired com.starcharge.server.owner.OwnerWallet wallet;
     @Autowired PaymentLedger ledger;
     @Autowired OwnerPoints points;
+    @Autowired PointRules pointRules;
     @Autowired RefundLedger refunds;
     @Autowired RefundWorker refundWorker;
     @Autowired JdbcTemplate db;
@@ -539,6 +545,126 @@ class ChargingPaymentsTest {
         memberships.prepare(owner, purchase);
         memberships.apply(memberTrade(purchase, tradeNo + suffix));
         return purchase;
+    }
+
+    private void releaseRule(int expected, int rate, Long start) {
+        long admin =
+                db.queryForObject(
+                        "SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        long tenant =
+                db.queryForObject(
+                        "SELECT tenant_id FROM charge_order WHERE order_no=?", Long.class, order);
+        PublishPointRule request = new PublishPointRule();
+        request.requestId = UUID.randomUUID().toString();
+        request.pointsPerYuan = BigDecimal.valueOf(rate);
+        request.expectedVersion = BigDecimal.valueOf(expected);
+        request.effectiveAt = start == null ? null : BigDecimal.valueOf(start);
+        pointRules.publish(admin, tenant, request);
+    }
+
+    @Test
+    @Transactional
+    void pointRuleRefundsRetainOriginalMultiplierAfterPause() {
+        activateForPoints("DEMO_A", "1");
+        releaseRule(0, 3, null);
+        String paid = payBill();
+        releaseRule(1, 0, null);
+        ledger.apply(notification(paid, "5.46"));
+        assertEquals("15", points.list(owner, null, null, 10).accounts.get(0).balance);
+        refunds.settle(pointRefund("0.20"), null);
+        assertEquals(1, points.list(owner, null, null, 10).items.size());
+        RefundLedger.Work crossing = pointRefund("0.30");
+        refunds.settle(crossing, null);
+        refunds.settle(crossing, null);
+        refunds.settle(pointRefund("4.96"), null);
+        OwnerPoints.PointPage full = points.list(owner, null, null, 10);
+        assertEquals("0", full.accounts.get(0).balance);
+        assertEquals(3, full.items.size());
+        assertEquals("-12", full.items.get(0).delta);
+        assertEquals("-3", full.items.get(1).delta);
+        assertTrue(
+                full.items.stream()
+                        .allMatch(entry -> entry.ruleVersion == 1 && entry.pointsPerYuan == 3));
+    }
+
+    @Test
+    @Transactional
+    void pointRuleDefaultRefundIgnoresFutureAndNewerVersions() {
+        activateForPoints("DEMO_A", "1");
+        releaseRule(0, 7, System.currentTimeMillis() + 60_000);
+        payBill();
+        releaseRule(1, 100, null);
+        refunds.settle(pointRefund("5.46"), null);
+        OwnerPoints.PointPage full = points.list(owner, null, null, 10);
+        assertEquals("0", full.accounts.get(0).balance);
+        assertEquals("-5", full.items.get(0).delta);
+        assertTrue(
+                full.items.stream()
+                        .allMatch(entry -> entry.ruleVersion == 0 && entry.pointsPerYuan == 1));
+    }
+
+    @Test
+    @Transactional
+    void pointRulePauseNeverBackfillsEvenAfterResuming() {
+        activateForPoints("DEMO_A", "1");
+        releaseRule(0, 0, null);
+        String paid = payBill();
+        releaseRule(1, 5, null);
+        ledger.apply(notification(paid, "5.46"));
+        refunds.settle(pointRefund("5.46"), null);
+        assertTrue(points.list(owner, null, null, 10).items.isEmpty());
+        assertEquals(1, records());
+    }
+
+    @Test
+    void pointRulePaymentWaitsBeforeRecordingItsTimeAndIgnoresAnAbortedPublication(
+            @Autowired PlatformTransactionManager manager) throws Exception {
+        activateForPoints("DEMO_A", "1");
+        String number = payments.checkout(owner, order).paymentNo;
+        AlipaySandbox.Trade trade = notification(number, "5.46");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch published = new CountDownLatch(1),
+                release = new CountDownLatch(1),
+                started = new CountDownLatch(1);
+        try {
+            Future<?> writer =
+                    pool.submit(
+                            () ->
+                                    new TransactionTemplate(manager)
+                                            .executeWithoutResult(
+                                                    status -> {
+                                                        releaseRule(0, 9, null);
+                                                        published.countDown();
+                                                        try {
+                                                            assertTrue(
+                                                                    release.await(
+                                                                            10, TimeUnit.SECONDS));
+                                                        } catch (InterruptedException interrupted) {
+                                                            throw new AssertionError(interrupted);
+                                                        }
+                                                        status.setRollbackOnly();
+                                                    }));
+            assertTrue(published.await(10, TimeUnit.SECONDS));
+            Future<?> payment =
+                    pool.submit(
+                            () -> {
+                                started.countDown();
+                                ledger.apply(trade);
+                            });
+            assertTrue(started.await(10, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> payment.get(200, TimeUnit.MILLISECONDS));
+            long releasedAt = System.currentTimeMillis();
+            release.countDown();
+            writer.get(10, TimeUnit.SECONDS);
+            payment.get(10, TimeUnit.SECONDS);
+            OwnerPoints.PointEntry entry = points.list(owner, null, null, 1).items.get(0);
+            assertTrue(entry.recordedAt >= releasedAt);
+            assertEquals(0, entry.ruleVersion);
+            assertEquals("5", entry.delta);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
     }
 
     private RefundLedger.Work pointRefund(String amount) {

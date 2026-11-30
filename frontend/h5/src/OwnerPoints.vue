@@ -24,6 +24,8 @@ interface PointEntry {
   amount: string;
   delta: string;
   recordedAt: number;
+  ruleVersion: number;
+  pointsPerYuan: number;
 }
 interface PointPage {
   accounts: PointAccount[];
@@ -108,8 +110,7 @@ onBeforeUnmount(() => request?.abort());
     <router-link to="/account">返回车主账户</router-link>
     <h1>我的会员积分</h1>
     <p>
-      会员在所属运营商充电，单笔实付每满 1 元得 1
-      分。退款后按该单剩余实付重新计算，积分不跨运营商合并。
+      会员充电按所属运营商在实付入账时生效的规则得分，不足一元的尾数不计。退款沿用原单规则，积分不跨运营商合并。
     </p>
     <GuestLoginLink
       v-if="!signedIn"
@@ -151,6 +152,12 @@ onBeforeUnmount(() => request?.abort());
           >
         </header>
         <p>{{ entry.operatorName }} · {{ entry.stationName }}</p>
+        <p>
+          原单规则：{{
+            entry.ruleVersion ? `版本 ${entry.ruleVersion}` : "系统默认"
+          }}
+          · 每满 1 元得 {{ entry.pointsPerYuan }} 分
+        </p>
         <p>
           {{ entry.kind === "EARN" ? "实付" : "退款" }} ¥{{ entry.amount }} ·
           {{ time.format(entry.recordedAt) }}
