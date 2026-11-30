@@ -20,6 +20,9 @@ import {
 import StationManagers from "./StationManagers.vue";
 import Onboarding from "./Onboarding.vue";
 const StationForm = defineAsyncComponent(() => import("./StationForm.vue"));
+const StationCouponCampaigns = defineAsyncComponent(
+  () => import("./StationCouponCampaigns.vue"),
+);
 const error = ref(""),
   busy = ref(false);
 const tab = ref("stations");
@@ -39,6 +42,7 @@ async function init() {
 }
 const editor = ref(false),
   managerDialog = ref(false),
+  couponDialog = ref(false),
   selected = ref<AdminStation | null>(null);
 const notice = ref("");
 function edit(station: AdminStation | null) {
@@ -48,6 +52,10 @@ function edit(station: AdminStation | null) {
 function manage(station: AdminStation) {
   selected.value = station;
   managerDialog.value = true;
+}
+function manageCoupons(station: AdminStation) {
+  selected.value = station;
+  couponDialog.value = true;
 }
 function canEdit(station: AdminStation) {
   return access.value?.managedOperators.some((t) => t.id === station.tenantId);
@@ -208,6 +216,9 @@ onMounted(init);
                   >
                     站点财务报表
                   </el-dropdown-item>
+                  <el-dropdown-item v-if="canEdit(s)" @click="manageCoupons(s)">
+                    站点领券活动
+                  </el-dropdown-item>
                   <el-dropdown-item
                     v-if="canEdit(s)"
                     divided
@@ -243,6 +254,18 @@ onMounted(init);
         :station="selected"
         :operators="access.managedOperators"
         @saved="saved"
+      />
+    </el-dialog>
+    <el-dialog
+      v-model="couponDialog"
+      destroy-on-close
+      :title="'站点领券活动 · ' + (selected?.name || '')"
+      width="min(620px, 95vw)"
+    >
+      <StationCouponCampaigns
+        v-if="couponDialog && selected"
+        :key="selected.id"
+        :station-id="selected.id"
       />
     </el-dialog>
     <el-dialog

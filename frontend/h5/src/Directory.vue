@@ -78,6 +78,9 @@ onMounted(() => load());
     </header>
     <div class="list-heading">
       <h2>站点列表</h2>
+      <router-link class="coupon-link" to="/coupons?tab=claim"
+        ><van-icon name="coupon-o" /> 领券中心</router-link
+      >
       <van-button
         plain
         round
@@ -221,6 +224,12 @@ onMounted(() => load());
 .list-heading h2 {
   margin: 0;
   font-size: 19px;
+}
+.coupon-link {
+  margin-left: auto;
+  color: var(--brand);
+  font-size: 14px;
+  padding-block: 12px;
 }
 .list-heading .van-button {
   border-color: transparent;

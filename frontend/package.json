@@ -8,9 +8,13 @@
   "scripts": {
     "dev:admin": "npm run dev -w admin",
     "dev:h5": "npm run dev -w h5",
-    "build": "npm run build --workspaces"
+    "build": "npm run build --workspaces",
+    "test": "npm run test -w admin && vitest run --config h5/vite.config.ts --environment jsdom test/couponCampaigns.test.ts"
   },
   "devDependencies": {
+    "@vue/test-utils": "2.4.6",
+    "jsdom": "26.1.0",
+    "vitest": "3.2.7",
     "vite": "6.4.1",
     "@vitejs/plugin-vue": "5.2.4",
     "typescript": "5.9.3",

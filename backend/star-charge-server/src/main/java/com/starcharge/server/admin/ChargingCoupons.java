@@ -54,6 +54,16 @@ public class ChargingCoupons {
         public String nextBeforeId;
     }
 
+    Coupon claimed(long owner, long campaign, long now) {
+        List<Coupon> rows =
+                db.query(
+                        VIEW + "WHERE c.owner_id=? AND c.campaign_id=?",
+                        (row, index) -> new Coupon(row, now),
+                        owner,
+                        campaign);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
     public Page list(long owner, Long before, int size) {
         long now = clock.millis();
         List<Coupon> rows =

@@ -167,6 +167,11 @@ class AdminAccessTest {
         assertEquals("bearer", spec.at("/components/securitySchemes/adminBearer/scheme").asText());
         JsonNode paths = spec.get("paths");
         assertTrue(paths.has("/api/v1/admin/operators"));
+        JsonNode claim = paths.get("/api/v1/owners/coupon-campaigns/{campaignId}/claim").get("post");
+        assertTrue(claim.at("/security/0").has("ownerBearer"));
+        assertFalse(claim.has("requestBody"));
+        assertTrue(claim.path("responses").has("401") && claim.path("responses").has("404") && claim.path("responses").has("409"));
+        assertTrue(paths.get("/api/v1/admin/stations/{stationId}/coupon-campaigns").at("/post/security/0").has("adminBearer"));
         String finance = "/api/v1/admin/operators/{tenantId}/reconciliation/{day}";
         assertEquals("binary", paths.get(finance + "/statement").at("/post/requestBody/content/multipart~1form-data/schema/properties/file/format").asText());
         assertEquals("string", spec.at("/components/schemas/Totals/properties/net/type").asText());

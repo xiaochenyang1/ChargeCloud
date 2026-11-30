@@ -68,6 +68,8 @@ const returnPage = computed(() => {
     return { path: wallet.value, label: "返回我的钱包" };
   if (route.query.coupons === "1")
     return { path: "/coupons", label: "返回优惠券" };
+  if (route.query.coupons === "claim")
+    return { path: "/coupons?tab=claim", label: "返回领券中心" };
   if (membership.value)
     return { path: membership.value, label: "返回会员页面" };
   return null;

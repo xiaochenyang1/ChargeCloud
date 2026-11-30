@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.starcharge.server.admin.DeviceHeartbeats;
+import com.starcharge.server.security.AdminTokens;
 import com.starcharge.server.security.OwnerTokens;
 
 import org.junit.jupiter.api.*;
@@ -49,6 +50,7 @@ class ChargingOrdersTest {
         for (String table :
                 Arrays.asList(
                         "charge_owner_coupon",
+                        "charge_coupon_campaign",
                         "charge_bill_evidence",
                         "charge_bill_meter_query",
                         "charge_order_detail",
@@ -603,6 +605,75 @@ class ChargingOrdersTest {
         bills.settle(n);
         assertEquals("AWAITING_REVIEW", detail(n).get("state").asText());
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM charge_bill", Integer.class));
+    }
+
+    @Test
+    @Sql({
+        "classpath:fixtures/demo.sql",
+        "classpath:fixtures/demo_equipment.sql",
+        "classpath:fixtures/demo_admin.sql"
+    })
+    void selfClaimedCouponSettlesOnceAndRemainsTraceableAfterClosure(@Autowired AdminTokens admins)
+            throws Exception {
+        String admin =
+                "Bearer "
+                        + admins.issue(
+                                db.queryForObject(
+                                        "SELECT id FROM sys_admin WHERE username='demo_admin_a'",
+                                        Long.class));
+        String base = "/api/v1/admin/stations/" + site + "/coupon-campaigns";
+        ObjectNode terms =
+                json.createObjectNode()
+                        .put("requestId", UUID.randomUUID().toString())
+                        .put("name", "车主自领券")
+                        .put("amount", "1.00")
+                        .put("minimumAmount", "1.50")
+                        .put("quantity", 1)
+                        .put("claimDays", 7)
+                        .put("validDays", 1);
+        String campaign =
+                data(http.perform(
+                                        post(base)
+                                                .header("Authorization", admin)
+                                                .contentType("application/json")
+                                                .content(terms.toString()))
+                                .andExpect(status().isOk()))
+                        .get("id")
+                        .asText();
+        String claimPath = "/api/v1/owners/coupon-campaigns/" + campaign + "/claim";
+        String coupon =
+                data(http.perform(post(claimPath).header("Authorization", owner))
+                                .andExpect(status().isOk()))
+                        .get("couponNo")
+                        .asText();
+        http.perform(post(base + "/" + campaign + "/close").header("Authorization", admin))
+                .andExpect(status().isOk());
+        String usedOrder = null;
+        for (int session = 0; session < 3; session++) {
+            JsonNode command = runningOrder();
+            String order = command.get("orderNo").asText();
+            heartbeat("IDLE", receipt(command, "ENDED").put("meterKwh", session == 0 ? 101 : 102));
+            bills.settle(order);
+            bills.settle(order);
+            JsonNode bill =
+                    data(http.perform(
+                                            get(ORDERS + "/" + order + "/bill")
+                                                    .header("Authorization", owner))
+                                    .andExpect(status().isOk()))
+                            .get("bill");
+            assertEquals(session == 1 ? 1.00 : 0.00, bill.get("discountAmount").asDouble());
+            if (session == 1) {
+                assertEquals(0.90, bill.get("payable").asDouble());
+                usedOrder = order;
+            }
+        }
+        JsonNode held =
+                data(
+                        http.perform(post(claimPath).header("Authorization", owner))
+                                .andExpect(status().isOk()));
+        assertEquals(coupon, held.get("couponNo").asText());
+        assertEquals(usedOrder, held.get("usedOrder").asText());
+        assertEquals("USED", held.get("state").asText());
     }
 
     @Test

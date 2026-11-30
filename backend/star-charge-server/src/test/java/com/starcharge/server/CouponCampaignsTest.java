@@ -1,0 +1,312 @@
+package com.starcharge.server;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.starcharge.server.admin.AdminProblem;
+import com.starcharge.server.admin.CouponCampaigns;
+import com.starcharge.server.security.AdminTokens;
+import com.starcharge.server.security.OwnerTokens;
+
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.web.servlet.*;
+
+import java.util.*;
+import java.util.concurrent.*;
+
+import javax.sql.DataSource;
+
+@SpringBootTest(
+        properties = {
+            "spring.datasource.url=jdbc:h2:mem:couponCampaigns;MODE=MySQL;DB_CLOSE_DELAY=-1",
+            "spring.datasource.username=sa",
+            "spring.datasource.password=",
+            "billing.worker.enabled=false"
+        })
+@AutoConfigureMockMvc
+class CouponCampaignsTest {
+    private static final String CATALOG = "/api/v1/owners/coupon-campaigns";
+    @Autowired MockMvc http;
+    @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate db;
+    @Autowired AdminTokens admins;
+    @Autowired OwnerTokens owners;
+    @Autowired CouponCampaigns campaigns;
+    long site, otherSite, ownerId;
+    String operator, otherOperator, manager, owner, otherOwner;
+
+    @BeforeAll
+    static void seed(@Autowired DataSource source) {
+        new ResourceDatabasePopulator(
+                        new ClassPathResource("fixtures/demo.sql"),
+                        new ClassPathResource("fixtures/demo_admin.sql"))
+                .execute(source);
+        JdbcTemplate seed = new JdbcTemplate(source);
+        seed.update(
+                "INSERT INTO sys_admin(username,password_hash) VALUES"
+                    + " ('coupon_manager','fixture')");
+        seed.update(
+                "INSERT INTO sys_admin_tenant SELECT a.id,t.id FROM sys_admin a,operator_tenant t"
+                    + " WHERE a.username='coupon_manager' AND t.tenant_code='DEMO_A'");
+        seed.update(
+                "INSERT INTO sys_admin_role SELECT g.admin_id,g.tenant_id,r.id FROM"
+                    + " sys_admin_tenant g JOIN sys_admin a ON a.id=g.admin_id,sys_role r WHERE"
+                    + " a.username='coupon_manager' AND r.role_code='STATION_MANAGER'");
+        seed.update(
+                "INSERT INTO sys_admin_station SELECT g.admin_id,g.tenant_id,s.id FROM"
+                    + " sys_admin_tenant g JOIN sys_admin a ON a.id=g.admin_id JOIN charge_station"
+                    + " s ON s.tenant_id=g.tenant_id WHERE a.username='coupon_manager'");
+        seed.update(
+                "INSERT INTO charge_owner(phone,password_hash) VALUES"
+                    + " ('13912000001','fixture'),('13912000002','fixture'),('13912000003','fixture')");
+    }
+
+    private long number(String sql, Object... args) {
+        return db.queryForObject(sql, Long.class, args);
+    }
+
+    private String admin(String username) {
+        return "Bearer "
+                + admins.issue(number("SELECT id FROM sys_admin WHERE username=?", username));
+    }
+
+    private String managed(long station) {
+        return "/api/v1/admin/stations/" + station + "/coupon-campaigns";
+    }
+
+    private ObjectNode terms() {
+        return json.createObjectNode()
+                .put("requestId", UUID.randomUUID().toString())
+                .put("name", "满五减一")
+                .put("amount", "1.00")
+                .put("minimumAmount", "5.00")
+                .put("claimDays", 7)
+                .put("validDays", 30)
+                .put("quantity", 2);
+    }
+
+    @BeforeEach
+    void reset() {
+        db.update("DELETE FROM charge_owner_coupon");
+        db.update("DELETE FROM charge_coupon_campaign");
+        db.update("DELETE FROM sys_operation_log");
+        db.update(
+                "UPDATE charge_station SET published=(station_code='S01'),"
+                    + " operating_status='OPEN'");
+        db.update("UPDATE operator_tenant SET enabled=TRUE");
+        site = number("SELECT id FROM charge_station WHERE name='滨江示例站'");
+        otherSite = number("SELECT id FROM charge_station WHERE name='城北示例站'");
+        ownerId = number("SELECT id FROM charge_owner WHERE phone='13912000001'");
+        owner = "Bearer " + owners.issue(ownerId);
+        otherOwner =
+                "Bearer "
+                        + owners.issue(
+                                number("SELECT id FROM charge_owner WHERE phone='13912000002'"));
+        operator = admin("demo_admin_a");
+        otherOperator = admin("demo_admin_b");
+        manager = admin("coupon_manager");
+    }
+
+    private ResultActions publish(long station, String auth, ObjectNode body) throws Exception {
+        return http.perform(
+                post(managed(station))
+                        .header("Authorization", auth)
+                        .contentType("application/json")
+                        .content(body.toString()));
+    }
+
+    private JsonNode ok(ResultActions request) throws Exception {
+        return json.readTree(
+                        request.andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsByteArray())
+                .get("data");
+    }
+
+    private ResultActions claim(long campaign, String auth) throws Exception {
+        return http.perform(
+                post(CATALOG + "/" + campaign + "/claim").header("Authorization", auth));
+    }
+
+    private JsonNode list(String query) throws Exception {
+        return ok(http.perform(get(CATALOG + query).header("Authorization", owner)));
+    }
+
+    @Test
+    void publicationAndClosureAreScopedValidatedAndSafeToRetry() throws Exception {
+        ObjectNode body = terms();
+        http.perform(get(CATALOG)).andExpect(status().isUnauthorized());
+        http.perform(get(CATALOG).header("Authorization", operator))
+                .andExpect(status().isUnauthorized());
+        publish(site, owner, body).andExpect(status().isUnauthorized());
+        for (String forbidden : Arrays.asList(otherOperator, manager)) {
+            http.perform(get(managed(site)).header("Authorization", forbidden))
+                    .andExpect(status().isNotFound());
+            publish(site, forbidden, body).andExpect(status().isNotFound());
+        }
+        publish(site, operator, body.deepCopy().put("quantity", "1.5"))
+                .andExpect(status().isBadRequest());
+        publish(site, operator, body.deepCopy().put("claimDays", 0))
+                .andExpect(status().isBadRequest());
+        publish(site, operator, body.deepCopy().put("amount", "0.001"))
+                .andExpect(status().isBadRequest());
+        JsonNode created = ok(publish(site, operator, body));
+        long campaign = created.get("id").asLong();
+        assertEquals(created, ok(publish(site, operator, body)));
+        publish(site, operator, body.put("quantity", 5)).andExpect(status().isConflict());
+        String close = "/" + campaign + "/close";
+        http.perform(post(managed(otherSite) + close).header("Authorization", otherOperator))
+                .andExpect(status().isNotFound());
+        http.perform(post(managed(site) + close).header("Authorization", manager))
+                .andExpect(status().isNotFound());
+        for (int attempt = 0; attempt < 2; attempt++)
+            assertTrue(
+                    ok(http.perform(post(managed(site) + close).header("Authorization", operator)))
+                            .get("closed")
+                            .asBoolean());
+        assertEquals(
+                1,
+                number(
+                        "SELECT COUNT(*) FROM sys_operation_log WHERE"
+                            + " operation='COUPON_CAMPAIGN_PUBLISH'"));
+        assertEquals(
+                1,
+                number(
+                        "SELECT COUNT(*) FROM sys_operation_log WHERE"
+                            + " operation='COUPON_CAMPAIGN_CLOSE'"));
+        assertTrue(list("").get("items").isEmpty());
+        claim(campaign, owner).andExpect(status().isConflict());
+    }
+
+    @Test
+    void catalogPagesAndClaimRechecksStationTenantAndDeadline() throws Exception {
+        long first = ok(publish(site, operator, terms())).get("id").asLong();
+        long second = ok(publish(otherSite, otherOperator, terms())).get("id").asLong();
+        long draft = number("SELECT id FROM charge_station WHERE station_code='DRAFT'");
+        long hidden = ok(publish(draft, operator, terms())).get("id").asLong();
+        claim(hidden, owner).andExpect(status().isNotFound());
+        JsonNode page = list("?size=1");
+        assertEquals(second, page.at("/items/0/id").asLong());
+        page = list("?size=1&beforeId=" + page.get("nextBeforeId").asText());
+        assertEquals(first, page.at("/items/0/id").asLong());
+        assertTrue(page.get("nextBeforeId").isNull());
+        db.update("UPDATE operator_tenant SET enabled=FALSE WHERE tenant_code='DEMO_B'");
+        claim(second, owner).andExpect(status().isNotFound());
+        db.update("UPDATE charge_station SET operating_status='CLOSED' WHERE id=?", site);
+        assertTrue(list("").get("items").isEmpty());
+        claim(first, owner).andExpect(status().isNotFound());
+        db.update("UPDATE charge_station SET operating_status='OPEN' WHERE id=?", site);
+        db.update(
+                "UPDATE charge_coupon_campaign SET published_ms=1,claim_until_ms=? WHERE id=?",
+                System.currentTimeMillis(),
+                first);
+        assertTrue(list("").get("items").isEmpty());
+        claim(first, owner).andExpect(status().isConflict());
+        assertEquals(0, number("SELECT COUNT(*) FROM charge_owner_coupon"));
+    }
+
+    @Test
+    void claimedCouponBelongsToCallerAndOutlivesTheOffer() throws Exception {
+        long campaign = ok(publish(site, operator, terms())).get("id").asLong();
+        claim(campaign, operator).andExpect(status().isUnauthorized());
+        JsonNode held = ok(claim(campaign, owner));
+        assertEquals(
+                30 * 86400000L, held.get("expiresAt").asLong() - held.get("issuedAt").asLong());
+        assertEquals(5, held.get("minimumAmount").decimalValue().intValueExact());
+        assertTrue(list("").get("items").isEmpty());
+        assertEquals(
+                1,
+                ok(http.perform(get(CATALOG).header("Authorization", otherOwner)))
+                        .get("items")
+                        .size());
+        ok(
+                http.perform(
+                        post(managed(site) + "/" + campaign + "/close")
+                                .header("Authorization", operator)));
+        claim(campaign, otherOwner).andExpect(status().isConflict());
+        assertEquals(held, ok(claim(campaign, owner)));
+        assertEquals(
+                held,
+                ok(http.perform(get("/api/v1/owners/coupons").header("Authorization", owner)))
+                        .at("/items/0"));
+        assertTrue(
+                ok(http.perform(get("/api/v1/owners/coupons").header("Authorization", otherOwner)))
+                        .get("items")
+                        .isEmpty());
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () ->
+                        db.update(
+                                "UPDATE charge_owner_coupon SET station_id=? WHERE campaign_id=?",
+                                otherSite,
+                                campaign));
+    }
+
+    @Test
+    void concurrentRetriesAndTwoOwnersRacingForTheLastCouponCannotOverissue() throws Exception {
+        long campaign = ok(publish(site, operator, terms())).get("id").asLong();
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () -> campaigns.claim(Long.MAX_VALUE, campaign));
+        assertEquals(
+                2, number("SELECT remaining FROM charge_coupon_campaign WHERE id=?", campaign));
+        List<Long> contenders =
+                db.queryForList(
+                        "SELECT id FROM charge_owner WHERE id<>? ORDER BY id", Long.class, ownerId);
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<String>> repeated = new ArrayList<>();
+            for (int attempt = 0; attempt < 8; attempt++)
+                repeated.add(
+                        pool.submit(
+                                () -> {
+                                    start.await();
+                                    return campaigns.claim(ownerId, campaign).couponNo;
+                                }));
+            start.countDown();
+            Set<String> coupons = new HashSet<>();
+            for (Future<String> result : repeated) coupons.add(result.get(10, TimeUnit.SECONDS));
+            assertEquals(1, coupons.size());
+            CountDownLatch last = new CountDownLatch(1);
+            List<Future<Boolean>> race = new ArrayList<>();
+            for (Long contender : contenders)
+                race.add(
+                        pool.submit(
+                                () -> {
+                                    last.await();
+                                    try {
+                                        campaigns.claim(contender, campaign);
+                                        return true;
+                                    } catch (AdminProblem problem) {
+                                        assertEquals("COUPON_UNAVAILABLE", problem.code);
+                                        return false;
+                                    }
+                                }));
+            last.countDown();
+            assertNotEquals(
+                    race.get(0).get(10, TimeUnit.SECONDS), race.get(1).get(10, TimeUnit.SECONDS));
+            assertEquals(
+                    2,
+                    number(
+                            "SELECT COUNT(*) FROM charge_owner_coupon WHERE campaign_id=?",
+                            campaign));
+            assertEquals(
+                    0, number("SELECT remaining FROM charge_coupon_campaign WHERE id=?", campaign));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+}

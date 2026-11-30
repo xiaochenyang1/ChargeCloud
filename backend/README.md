@@ -47,6 +47,9 @@ java -jar star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.jar
 ```mermaid
 erDiagram
     operator_tenant ||--o{ charge_station : owns
+    charge_station ||--o{ charge_coupon_campaign : offers
+    charge_coupon_campaign o|--o{ charge_owner_coupon : claimed_from
+    charge_owner ||--o{ charge_owner_coupon : holds
     charge_station ||--o{ charge_device : hosts
     charge_device ||--o{ charge_gun : contains
     sys_admin ||--o{ sys_admin_tenant : joins
@@ -73,6 +76,8 @@ erDiagram
 ```
 
 一个运营商拥有多个站点。站点编号在同一运营商内唯一，站点 ID 在全平台唯一。外键保证站点归属有效，公开目录只返回已启用运营商旗下已发布且营业的站点。
+
+站点领券活动固化运营商、站点、发行量和领取期限。车主券只允许两种来源：已结束订单的人工发券，或同站点活动的自助领取。每位车主在每个活动最多领一张；券保存领取时的条款，不随活动停止而失效。两种来源共用原账单核销记录。
 
 - [建库 SQL](sql/00_create_database.sql) 可重复执行。
 - [V1 业务迁移](star-charge-server/src/main/resources/db/migration/V1__operator_tenant_and_charge_station.sql) 创建运营商和站点表、外键、唯一约束及公开查询索引。业务服务启动时，Flyway 按版本执行迁移，并通过 `flyway_schema_history` 校验历史记录。后续版本在同一目录继续编号。
@@ -135,6 +140,10 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 缺少原会话读数时，设备心跳可收到 `QUERY_READING`。签名域为 `bill-reading`，包含独立 `commandId`、启动指令号、订单、会话、枪号、`readingAt` 及截止时间。设备通过心跳的 `billReading` 返回原标识和对应时刻的累计表底，无记录时读数为空。设备补读与人工依据均只用于同一订单。账单、分段明细及订单状态在同一事务保存。[V12 迁移](star-charge-server/src/main/resources/db/migration/V12__charging_bills.sql)
 
 ## 站点充电优惠券
+
+V19 新增站点领券活动，沿用同一张车主券表和结算算法。后台前缀 `/api/v1/admin/stations/{stationId}/coupon-campaigns`：`GET` 分页查看本站活动，`POST` 发布，`POST /{campaignId}/close` 停止新领取。发布体示例：`{"requestId":"d2719aca-8dc8-4776-9efa-02c50818c287","name":"满五减一","amount":"1.00","minimumAmount":"5.00","quantity":50,"claimDays":7,"validDays":30}`。仅所属运营商管理员可操作，发布和停止均记录审计；同一请求号改动条款返回 409。
+
+H5 使用车主令牌调用 `GET /api/v1/owners/coupon-campaigns` 浏览可领取活动，两端列表均支持 `beforeId`、`size`。`POST /api/v1/owners/coupon-campaigns/{campaignId}/claim` 无请求体，首次成功扣减一份库存并返回车主券；重试返回本人原券。领取期从发布起算，使用期从领取起算，截止时刻不包含在有效期内。新领取遇到领完、截止或已停止返回 409，非公开营业站点返回 404。无需示例活动或额外初始化脚本，可通过后台发布自己的活动。[V19 迁移](star-charge-server/src/main/resources/db/migration/V19__station_coupon_campaigns.sql) · [前端操作](../README.md#发放和使用站点充电券)
 
 运营商管理员向 `POST /api/v1/admin/stations/{stationId}/billing/{orderNo}/coupons` 提交 `requestId`、`name`、`amount`、`minimumAmount`、`validDays`。订单确定站点和领取人，重复相同请求返回原券。车主使用 `GET /api/v1/owners/coupons` 查看本人券，`usedOrder` 指向实际抵扣订单。按停充时刻检查有效期，券核销和唯一账单在同一事务提交。抵扣上限为本次账单金额，已生成的账单沿用原费用。[V13 迁移](star-charge-server/src/main/resources/db/migration/V13__station_charging_coupons.sql)
 
@@ -247,7 +256,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V18 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V19 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

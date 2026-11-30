@@ -1,0 +1,229 @@
+<script setup lang="ts">
+import {
+  ElButton,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElPopconfirm,
+} from "element-plus";
+import axios from "axios";
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import { api, errorText, type ResponseBody } from "../../shared/api";
+import {
+  couponThreshold,
+  type CouponCampaign,
+  type CouponPage,
+} from "../../shared/couponCampaigns";
+import { requestId } from "../../shared/requestId";
+
+const props = defineProps<{ stationId: string }>();
+const base = `/admin/stations/${props.stationId}/coupon-campaigns`;
+const draftKey = `starcharge:campaign:${props.stationId}`;
+const blank = () => ({
+  name: "",
+  amount: "",
+  minimumAmount: "0",
+  quantity: "",
+  claimDays: "7",
+  validDays: "30",
+  requestId: requestId(),
+});
+function restore() {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+    if (draft?.requestId) return draft as ReturnType<typeof blank>;
+  } catch {}
+  return blank();
+}
+const form = ref(restore()),
+  rows = ref<CouponCampaign[]>([]),
+  cursor = ref<string | null>(null);
+const busy = ref(false),
+  error = ref(""),
+  notice = ref("");
+const pending = ref(!!sessionStorage.getItem(draftKey));
+const controller = new AbortController();
+const { signal } = controller;
+async function read(more: boolean) {
+  const { data } = await api.get<ResponseBody<CouponPage<CouponCampaign>>>(
+    base,
+    {
+      params: { beforeId: more ? cursor.value : undefined },
+      signal,
+    },
+  );
+  rows.value = more ? rows.value.concat(data.data.items) : data.data.items;
+  cursor.value = data.data.nextBeforeId;
+}
+async function run(action: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    await action();
+  } catch (cause) {
+    if (!signal.aborted) error.value = errorText(cause);
+  } finally {
+    busy.value = false;
+  }
+}
+function publish() {
+  return run(async () => {
+    sessionStorage.setItem(draftKey, JSON.stringify(form.value));
+    pending.value = true;
+    try {
+      const { data } = await api.post<ResponseBody<CouponCampaign>>(
+        base,
+        form.value,
+        { signal },
+      );
+      notice.value = `已发布「${data.data.name}」。`;
+    } catch (cause) {
+      if (
+        axios.isAxiosError(cause) &&
+        [400, 403, 404, 409].includes(cause.response?.status || 0)
+      ) {
+        sessionStorage.removeItem(draftKey);
+        pending.value = false;
+        form.value.requestId = requestId();
+      }
+      throw cause;
+    }
+    sessionStorage.removeItem(draftKey);
+    pending.value = false;
+    form.value = blank();
+    await read(false);
+  });
+}
+function closeCampaign(campaign: CouponCampaign) {
+  return run(async () => {
+    const { data } = await api.post<ResponseBody<CouponCampaign>>(
+      `${base}/${campaign.id}/close`,
+      null,
+      { signal },
+    );
+    rows.value = rows.value.map((row) =>
+      row.id === campaign.id ? data.data : row,
+    );
+    notice.value = `已停止「${campaign.name}」，已领券仍可使用。`;
+  });
+}
+function state(campaign: CouponCampaign) {
+  if (campaign.closed) return "已停止";
+  if (campaign.claimUntil <= Date.now()) return "领取已截止";
+  return campaign.remaining ? "可领取" : "已领完";
+}
+onMounted(() => run(() => read(false)));
+onBeforeUnmount(() => controller.abort());
+</script>
+
+<template>
+  <el-form label-position="top" @submit.prevent="publish">
+    <p>每人限领一张；活动仅在站点公开营业时对车主可见。</p>
+    <fieldset :disabled="busy || pending">
+      <el-form-item label="券名称"
+        ><el-input v-model.trim="form.name" required maxlength="64"
+      /></el-form-item>
+      <div class="grid">
+        <el-form-item label="面额（元）"
+          ><el-input
+            v-model="form.amount"
+            type="number"
+            required
+            min="0.01"
+            max="99999999.99"
+            step="0.01"
+        /></el-form-item>
+        <el-form-item label="最低消费（元）"
+          ><el-input
+            v-model="form.minimumAmount"
+            type="number"
+            required
+            min="0"
+            max="99999999.99"
+            step="0.01"
+        /></el-form-item>
+        <el-form-item label="发放张数"
+          ><el-input
+            v-model="form.quantity"
+            type="number"
+            required
+            min="1"
+            max="100000"
+            step="1"
+        /></el-form-item>
+        <el-form-item label="开放领取天数"
+          ><el-input
+            v-model="form.claimDays"
+            type="number"
+            required
+            min="1"
+            max="365"
+            step="1"
+        /></el-form-item>
+        <el-form-item label="领取后有效天数"
+          ><el-input
+            v-model="form.validDays"
+            type="number"
+            required
+            min="1"
+            max="3650"
+            step="1"
+        /></el-form-item>
+      </div>
+    </fieldset>
+    <p v-if="pending && !busy">
+      发布结果尚未确认，请按原内容重试，不会重复发布。
+    </p>
+    <el-button native-type="submit" type="primary" :disabled="busy">{{
+      pending ? "重试发布" : "发布活动"
+    }}</el-button>
+  </el-form>
+  <p v-if="error" role="alert" class="error">{{ error }}</p>
+  <p v-if="notice" role="status" class="notice">{{ notice }}</p>
+  <div class="heading">
+    <h3>已发布活动</h3>
+    <el-button :disabled="busy" @click="run(() => read(false))"
+      >刷新活动</el-button
+    >
+  </div>
+  <p v-if="!rows.length && !error">
+    {{ busy ? "正在读取活动…" : "本站尚未发布领券活动。" }}
+  </p>
+  <article v-for="campaign in rows" :key="campaign.id" class="row">
+    <div>
+      <strong>{{ campaign.name }} · {{ state(campaign) }}</strong>
+      <p>
+        ¥{{ campaign.amount }} · {{ couponThreshold(campaign.minimumAmount) }} ·
+        领取后 {{ campaign.validDays }} 天有效
+      </p>
+      <p>
+        剩余 {{ campaign.remaining }} / {{ campaign.quantity }} 张 ·
+        {{ new Date(campaign.claimUntil).toLocaleString("zh-CN") }} 截止
+      </p>
+    </div>
+    <el-popconfirm
+      v-if="state(campaign) === '可领取'"
+      title="停止新领取？已领券不受影响。"
+      confirm-button-text="确认停止"
+      cancel-button-text="取消"
+      @confirm="closeCampaign(campaign)"
+    >
+      <template #reference
+        ><el-button :disabled="busy">停止领取</el-button></template
+      >
+    </el-popconfirm>
+  </article>
+  <el-button v-if="cursor" :disabled="busy" @click="run(() => read(true))"
+    >更多活动</el-button
+  >
+</template>
+<style scoped>
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+</style>

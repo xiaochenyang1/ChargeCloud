@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、充电券、支付宝沙箱支付、原路退款、车主钱包交易明细、运营商会员套餐管理、H5 会员购买与续费、运营商每日资金对账，以及财务日报、月报和 Excel 导出。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、充电券人工发放与自助领取、支付宝沙箱支付、原路退款、车主钱包交易明细、运营商会员套餐管理、H5 会员购买与续费、运营商每日资金对账，以及财务日报、月报和 Excel 导出。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。Flyway 会按顺序执行待应用的 SQL。处于 V17 的本机库会执行 V18，在现有 `star_charge` 库创建会员购买单表 `member_purchase`。较早版本会先补齐中间迁移。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `18` 应各有一条记录，`success` 均为 `1`。
+3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。Flyway 会按顺序执行待应用的 SQL。已有 V18 库会执行 V19，新增站点领券活动并保留历史人工发券及核销记录，无需重建库。较早版本会先补齐中间迁移。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `19` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -33,6 +33,7 @@ ORDER BY installed_rank;
 | [V16 每日资金对账](backend/star-charge-server/src/main/resources/db/migration/V16__daily_reconciliation.sql) | 创建 `finance_statement`、`finance_statement_line` 和 `finance_difference_review`，支付和退款流水增加可空的 `channel_ms`。 |
 | [V17 运营商会员套餐](backend/star-charge-server/src/main/resources/db/migration/V17__operator_membership_plans.sql) | 创建 `member_plan`，按运营商保存价格、有效天数、权益说明、上架状态和版本。 |
 | [V18 会员购买与续费](backend/star-charge-server/src/main/resources/db/migration/V18__membership_purchases.sql) | 创建 `member_purchase`，保存购买时的套餐内容、支付宝交易和每笔购买对应的权益起止时间。 |
+| [V19 站点自助领券](backend/star-charge-server/src/main/resources/db/migration/V19__station_coupon_campaigns.sql) | 创建 `charge_coupon_campaign`，扩展 `charge_owner_coupon` 区分人工发放和自助领取，约束每人每活动限领一张。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -71,7 +72,7 @@ npm run dev:admin --prefix frontend
 npm run dev:h5 --prefix frontend
 ```
 
-后台地址为 `http://localhost:5173`，H5 地址为 `http://localhost:5174`。两端通过 Vite 将 `/api` 转发到本机业务服务 `http://127.0.0.1:8080`。自定义后端端口时，在每个前端进程设置 `API_TARGET`。运行 `npm run build --prefix frontend` 可以检查 TypeScript 并构建两端。
+后台地址为 `http://localhost:5173`，H5 地址为 `http://localhost:5174`。两端通过 Vite 将 `/api` 转发到本机业务服务 `http://127.0.0.1:8080`。自定义后端端口时，在每个前端进程设置 `API_TARGET`。`npm test --prefix frontend` 运行区划回归与领券组件测试；`npm run build --prefix frontend` 检查 TypeScript 并构建两端。
 
 ## 验证从入驻到发布
 
@@ -159,6 +160,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 运营商管理员进入「站点管理 → 订单核账」，打开一笔已结束订单，展开「向本单车主发放充电券」，填写名称、面额、最低消费和有效天数。车主登录 H5 后，从「车主账户 → 我的充电优惠券」查看适用站点、有效期和抵扣订单。
 
+无需先有订单也可自助领券：运营商管理员打开本站「更多操作 → 站点领券活动」，填写面额、最低消费、发放张数、开放领取天数和领取后有效天数，点击「发布活动」。车主从 H5 首页进入「领券中心」，登录后领取，再切换到「我的券」核对。每个活动每人限领一张；领完、截止、手动停止或站点不再公开营业后，不再接受新领取。停止活动不撤销已领取的券。
+
 结算时以实际停充时刻判断券是否有效，在满足门槛的本站券中自动选一张实际抵扣最多的券。抵扣相同时优先到期早的券。账单显示券名、实际抵扣及应付金额，抵扣后应付为零直接完成订单。
 
 ## 在 IDEA 配置支付宝沙箱支付
@@ -215,7 +218,7 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在已有 Apifox 项目更新接口
 
-打开原 Apifox 项目 `9099959` 的 `main` 分支，在「星能充业务 API」刷新接口目录即可查看。「会员购买与续费」和「财务报表 → 核查运营商会员购买单」均已同步，钱包、支付宝通知及财务报表的说明和模型也已更新。本次云端导入回执为接口新增 6、修改 7，正式 OpenAPI 合计 74 个 HTTP 操作、23 个中文分组。[原 Apifox 项目](https://app.apifox.com/project/9099959) · [OpenAPI 导入文件](backend/docs/openapi.json)
+仓库 [OpenAPI 导入文件](backend/docs/openapi.json) 含 79 个 HTTP 操作、23 个中文分组；本轮新增的 5 个接口位于「站点充电优惠券」。[原 Apifox 项目](https://app.apifox.com/project/9099959) `9099959` 的 `main` 分支上次确认同步至会员财务版本（74 个操作），本轮领券接口尚未确认云端导入。
 
 后续更新可沿用已有 URL 同步任务。需要手动同步时，在「项目设置 → 导入数据 → OpenAPI/Swagger」选择更新已有接口，使用仓库的 JSON 或已重启业务服务的 `http://localhost:8080/v3/api-docs`。
 

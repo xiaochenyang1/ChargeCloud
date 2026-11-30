@@ -49,7 +49,7 @@ public class CouponController {
                 coupons.issue((Long) actor.getPrincipal(), stationId, orderNo, body));
     }
 
-    public static class Issue {
+    public static class CouponTerms {
         @NotNull public UUID requestId;
 
         @NotBlank
@@ -65,7 +65,9 @@ public class CouponController {
         @DecimalMin("0")
         @Digits(integer = 8, fraction = 2)
         public BigDecimal minimumAmount;
+    }
 
+    public static class Issue extends CouponTerms {
         @NotNull
         @Min(1)
         @Max(3650)
