@@ -6926,6 +6926,100 @@
           "ownerBearer" : [ ]
         } ]
       }
+    },
+    "/api/v1/owners/membership-levels" : {
+      "get" : {
+        "tags" : [ "车主个人会员等级" ],
+        "summary" : "查询我的会员等级与升级进度",
+        "description" : "按运营商 ID 升序返回最新公开说明和本人实付、退款后的成长值判定。无流水按 0；撤回、未发布或停用不返回。只读，不授予付费会员权益。",
+        "operationId" : "getOwnerMembershipLevels",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "afterId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int64",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 20,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 10
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效车主令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "当前等级、下一级及尚缺成长值",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLevelProgressPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -10732,6 +10826,82 @@
             "$ref" : "#/components/schemas/GrowthRule"
           }
         }
+      },
+      "ApiResponseLevelProgressPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/LevelProgressPage"
+          }
+        }
+      },
+      "LevelProgress" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "balance" : {
+            "type" : "string",
+            "description" : "本人在该运营商的成长值余额（整数字符串）"
+          },
+          "currentLevel" : {
+            "$ref" : "#/components/schemas/LevelDefinition"
+          },
+          "nextLevel" : {
+            "$ref" : "#/components/schemas/LevelUpgrade"
+          }
+        }
+      },
+      "LevelProgressPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LevelProgress"
+            }
+          },
+          "nextAfterId" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "LevelUpgrade" : {
+        "type" : "object",
+        "properties" : {
+          "rank" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "minGrowth" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "remainingGrowth" : {
+            "type" : "string",
+            "description" : "距下一级尚缺的成长值（整数字符串）"
+          }
+        },
+        "description" : "下一级及升级差额；已达最高级时为 null",
+        "nullable" : true
       }
     },
     "securitySchemes" : {

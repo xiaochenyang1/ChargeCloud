@@ -200,6 +200,20 @@ class AdminAccessTest {
         assertTrue(growthRules.at("/put/security/0").has("adminBearer"));
         assertTrue(growthRules.at("/put/responses").has("409"));
         assertTrue(paths.get("/api/v1/owners/growth").at("/get/security/0").has("ownerBearer"));
+        JsonNode progress = paths.get("/api/v1/owners/membership-levels").get("get");
+        assertTrue(progress.at("/security/0").has("ownerBearer"));
+        assertTrue(progress.path("responses").has("401"));
+        assertEquals(
+                "string",
+                spec.at("/components/schemas/LevelProgress/properties/balance/type").asText());
+        assertEquals(
+                "#/components/schemas/LevelUpgrade",
+                spec.at("/components/schemas/LevelProgress/properties/nextLevel/$ref").asText());
+        assertTrue(spec.at("/components/schemas/LevelUpgrade/nullable").asBoolean());
+        assertEquals(
+                "string",
+                spec.at("/components/schemas/LevelUpgrade/properties/remainingGrowth/type")
+                        .asText());
         assertEquals(
                 100,
                 spec.at("/components/schemas/PublishGrowthRule/properties/growthPerYuan/maximum")

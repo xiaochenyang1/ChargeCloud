@@ -10,6 +10,7 @@ import com.starcharge.server.admin.AdminProblem;
 import com.starcharge.server.admin.MembershipLevels;
 import com.starcharge.server.admin.MembershipLevels.*;
 import com.starcharge.server.security.AdminTokens;
+import com.starcharge.server.security.OwnerTokens;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.*;
@@ -26,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(
@@ -118,6 +120,66 @@ class MembershipLevelsTest {
                 "SELECT COUNT(*) FROM sys_operation_log WHERE tenant_id=? AND operation='MEMBER_LEVEL_PUBLISH'",
                 Integer.class,
                 tenant);
+    }
+
+    @Test
+    @Transactional
+    void personalLevelsRequireAnOwnerAndOnlyPageLatestPublicOperators(@Autowired OwnerTokens owners)
+            throws Exception {
+        String path = "/api/v1/owners/membership-levels";
+        db.update("INSERT INTO charge_owner(phone,password_hash) VALUES('13827000001','fixture')");
+        long owner =
+                db.queryForObject(
+                        "SELECT id FROM charge_owner WHERE phone='13827000001'", Long.class);
+        String bearer = "Bearer " + owners.issue(owner);
+        http.perform(get(path)).andExpect(status().isUnauthorized());
+        http.perform(get(path).header("Authorization", auth)).andExpect(status().isUnauthorized());
+        for (String invalid : Arrays.asList("tenantId=0", "afterId=-1", "size=0", "size=21"))
+            http.perform(get(path + "?" + invalid).header("Authorization", bearer))
+                    .andExpect(status().isBadRequest());
+        http.perform(
+                        get(path)
+                                .header("Authorization", bearer)
+                                .param("tenantId", String.valueOf(tenant)))
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        long second = newTenant(other);
+        service.publish(actor, tenant, terms(0, level("起步", 0), level("白银", 10)));
+        service.publish(other, second, terms(0, level("单一级", 0)));
+        http.perform(
+                        get(path)
+                                .header("Authorization", bearer)
+                                .param("afterId", String.valueOf(tenant - 1))
+                                .param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].tenantId").value(String.valueOf(tenant)))
+                .andExpect(jsonPath("$.data.items[0].balance").value("0"))
+                .andExpect(jsonPath("$.data.items[0].currentLevel.name").value("起步"))
+                .andExpect(jsonPath("$.data.items[0].nextLevel.remainingGrowth").value("10"))
+                .andExpect(jsonPath("$.data.nextAfterId").value(String.valueOf(tenant)));
+        http.perform(
+                        get(path)
+                                .header("Authorization", bearer)
+                                .param("afterId", String.valueOf(tenant))
+                                .param("size", "1"))
+                .andExpect(jsonPath("$.data.items[0].tenantId").value(String.valueOf(second)))
+                .andExpect(
+                        jsonPath("$.data.items[0].nextLevel")
+                                .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.nextAfterId").value(org.hamcrest.Matchers.nullValue()));
+        http.perform(
+                        get(PUBLIC)
+                                .param("tenantId", String.valueOf(tenant))
+                                .header("Authorization", bearer))
+                .andExpect(jsonPath("$.data.items[0].balance").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.items[0].currentLevel").doesNotHaveJsonPath());
+        service.publish(actor, tenant, terms(1));
+        db.update("UPDATE operator_tenant SET enabled=FALSE WHERE id=?", second);
+        http.perform(
+                        get(path)
+                                .header("Authorization", bearer)
+                                .param("afterId", String.valueOf(tenant - 1)))
+                .andExpect(jsonPath("$.data.items").isEmpty());
     }
 
     @Test

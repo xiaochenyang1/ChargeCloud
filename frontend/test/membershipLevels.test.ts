@@ -52,6 +52,8 @@ async function open(path = "/membership-levels") {
     routes: [
       { path: "/membership-levels", component: MembershipLevelGuide },
       { path: "/membership-plans", component: { template: "<main/>" } },
+      { path: "/membership-progress", component: { template: "<main/>" } },
+      { path: "/growth", component: { template: "<main/>" } },
     ],
   });
   await router.push(path);

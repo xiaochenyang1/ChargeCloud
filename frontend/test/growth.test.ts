@@ -52,7 +52,12 @@ async function owner(path = "/growth?tenantId=1") {
     history: createMemoryHistory(),
     routes: [
       { path: "/growth", component: OwnerGrowth },
-      ...["/account", "/orders/:orderNo", "/membership-levels"].map((path) => ({
+      ...[
+        "/account",
+        "/orders/:orderNo",
+        "/membership-levels",
+        "/membership-progress",
+      ].map((path) => ({
         path,
         component: { template: "<main/>" },
       })),
@@ -163,6 +168,9 @@ it("returns guests to the original filter without reading private data", async (
     "/account?growth=1&tenantId=1",
   );
   expect(api.get).not.toHaveBeenCalled();
+  expect(
+    view.get('a[href*="membership-progress"]').attributes("href"),
+  ).toContain("tenantId=1");
 });
 it("keeps exact balances, original rate, cursor and the order return filter", async () => {
   sessionStorage.setItem(ownerTokenKey, "token");

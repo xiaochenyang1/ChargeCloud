@@ -13,10 +13,13 @@ import com.starcharge.server.admin.ChargingCoupons;
 import com.starcharge.server.admin.GrowthRules;
 import com.starcharge.server.admin.MembershipCouponOffers.GiftCouponTerms;
 import com.starcharge.server.admin.MembershipPlans;
+import com.starcharge.server.admin.MembershipLevels;
 import com.starcharge.server.admin.PointRules;
 import com.starcharge.server.admin.PointRules.PublishPointRule;
 import com.starcharge.server.owner.OwnerPoints;
 import com.starcharge.server.owner.OwnerGrowth;
+import com.starcharge.server.owner.OwnerMembershipLevels;
+import com.starcharge.server.owner.OwnerMembershipLevels.LevelProgress;
 import com.starcharge.server.security.OwnerTokens;
 import com.sun.net.httpserver.HttpServer;
 
@@ -80,6 +83,8 @@ class ChargingPaymentsTest {
     @Autowired PointRules pointRules;
     @Autowired GrowthRules growthRules;
     @Autowired OwnerGrowth growth;
+    @Autowired MembershipLevels levelGuides;
+    @Autowired OwnerMembershipLevels personalLevels;
     final List<String> growthRequests = new ArrayList<>();
     @Autowired RefundLedger refunds;
     @Autowired RefundWorker refundWorker;
@@ -735,6 +740,100 @@ class ChargingPaymentsTest {
                         "SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
         growthRules.publish(actor, tenant, request);
         growthRequests.add(request.requestId);
+    }
+
+    private long publishLevels(String operator, int expected, int... thresholds) {
+        long tenant =
+                db.queryForObject(
+                        "SELECT id FROM operator_tenant WHERE tenant_code=?", Long.class, operator);
+        long actor =
+                db.queryForObject(
+                        "SELECT admin_id FROM sys_admin_tenant WHERE tenant_id=?",
+                        Long.class,
+                        tenant);
+        MembershipLevels.PublishLevels request = new MembershipLevels.PublishLevels();
+        request.requestId = UUID.randomUUID().toString();
+        request.expectedRevision = BigDecimal.valueOf(expected);
+        request.levels = new ArrayList<>();
+        for (int threshold : thresholds) {
+            MembershipLevels.LevelInput level = new MembershipLevels.LevelInput();
+            level.name = "等级 " + threshold;
+            level.minGrowth = BigDecimal.valueOf(threshold);
+            level.description = "公开条款 " + threshold;
+            request.levels.add(level);
+        }
+        levelGuides.publish(actor, tenant, request);
+        return tenant;
+    }
+
+    private LevelProgress progress(long tenant) {
+        return personalLevels.list(owner, tenant, 0, 1).items.get(0);
+    }
+
+    @Test
+    @Transactional
+    void personalLevelsFollowVerifiedRefundsAndRepublishedThresholdsWithoutGrantingMembership() {
+        long tenant = publishLevels("DEMO_A", 0, 0, 11, 15);
+        long other = publishLevels("DEMO_B", 0, 0, 3);
+        publishGrowth(0, 3);
+        assertEquals("11", progress(tenant).nextLevel.remainingGrowth);
+        payBill();
+        assertEquals(3, progress(tenant).currentLevel.rank);
+        assertNull(progress(tenant).nextLevel);
+        assertEquals("0", progress(other).balance);
+        assertEquals("0", personalLevels.list(owner + 100000, tenant, 0, 1).items.get(0).balance);
+        refunds.settle(pointRefund("0.20"), null);
+        assertEquals("15", progress(tenant).balance);
+        refunds.settle(pointRefund("0.30"), null);
+        LevelProgress downgraded = progress(tenant);
+        assertEquals("12", downgraded.balance);
+        assertEquals(2, downgraded.currentLevel.rank);
+        assertEquals("3", downgraded.nextLevel.remainingGrowth);
+        publishLevels("DEMO_A", 1, 0, 13);
+        assertEquals(2, progress(tenant).revision);
+        assertEquals(1, progress(tenant).currentLevel.rank);
+        assertEquals("1", progress(tenant).nextLevel.remainingGrowth);
+        publishLevels("DEMO_A", 2);
+        assertTrue(personalLevels.list(owner, tenant, 0, 1).items.isEmpty());
+        assertEquals("12", growth.list(owner, tenant, null, 1).accounts.get(0).balance);
+        refunds.settle(pointRefund("4.96"), null);
+        publishLevels("DEMO_A", 3, 0, 12);
+        assertEquals("0", progress(tenant).balance);
+        assertEquals("12", progress(tenant).nextLevel.remainingGrowth);
+        assertEquals(
+                0,
+                db.queryForObject(
+                                "SELECT COUNT(*) FROM member_purchase WHERE owner_id=?",
+                                Integer.class,
+                                owner)
+                        .intValue());
+    }
+
+    @Test
+    @Transactional
+    void personalLevelsIgnorePurchasedPointsAndPreserveLargeGrowthBalances(
+            @Autowired OwnerTokens tokens) throws Exception {
+        long tenant = publishLevels("DEMO_A", 0, 0, 5);
+        String purchase = memberships.create(owner, giftPlan("DEMO_A", 80)).purchaseNo;
+        memberships.prepare(owner, purchase);
+        memberships.apply(memberTrade(purchase, tradeNo + "1"));
+        assertEquals("80", points.list(owner, tenant, null, 1).accounts.get(0).balance);
+        assertEquals("5", progress(tenant).nextLevel.remainingGrowth);
+        publishGrowth(0, 1);
+        String payment = payBill();
+        db.update(
+                "UPDATE member_growth_entry SET growth_delta=9007199254740993 WHERE earn_payment_no=?",
+                payment);
+        http.perform(
+                        get("/api/v1/owners/membership-levels")
+                                .header("Authorization", "Bearer " + tokens.issue(owner))
+                                .param("tenantId", String.valueOf(tenant)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].balance").value("9007199254740993"))
+                .andExpect(jsonPath("$.data.items[0].currentLevel.rank").value(2))
+                .andExpect(
+                        jsonPath("$.data.items[0].nextLevel")
+                                .value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

@@ -146,7 +146,9 @@ async function publish() {
   if (error.value) return;
   if (
     !draft.value.length &&
-    !window.confirm("撤回后，车主将看不到本运营商的等级说明。确定撤回？")
+    !window.confirm(
+      "撤回后，车主将看不到本运营商的等级说明和个人等级；成长值会保留。确定撤回？",
+    )
   )
     return;
   const body = {
@@ -200,7 +202,7 @@ async function publish() {
       </p>
       <p>
         车主将按下列顺序看到整组等级。首级门槛为
-        0，后续严格递增；只展示说明，不调整车主积分或发放权益。
+        0，后续严格递增。发布后，车主按新门槛查看个人等级；不改变成长值、积分或付费权益。
       </p>
       <fieldset v-for="(row, index) in draft" :key="row.key" :disabled="busy">
         <legend>第 {{ index + 1 }} 级</legend>

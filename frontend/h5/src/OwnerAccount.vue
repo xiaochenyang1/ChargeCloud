@@ -104,6 +104,14 @@ const returnPage = computed(() => {
       }).fullPath,
       label: "返回我的成长值",
     };
+  if (route.query.levels === "1")
+    return {
+      path: router.resolve({
+        path: "/membership-progress",
+        query: { tenantId: route.query.tenantId },
+      }).fullPath,
+      label: "返回我的会员等级",
+    };
   if (route.query.coupons === "1")
     return {
       path: router.resolve({
@@ -122,6 +130,7 @@ const services = [
   { to: "/orders", label: "我的充电订单", icon: "orders-o" },
   { to: "/wallet", label: "我的钱包", icon: "balance-o" },
   { to: "/memberships", label: "我的会员", icon: "vip-card-o" },
+  { to: "/membership-progress", label: "我的会员等级", icon: "award-o" },
   { to: "/membership-levels", label: "会员等级说明", icon: "medal-o" },
   { to: "/growth", label: "我的成长值", icon: "chart-trending-o" },
   { to: "/points", label: "我的会员积分", icon: "points" },

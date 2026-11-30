@@ -53,6 +53,11 @@ const router = createRouter({
       props: true,
     },
     {
+      path: "/membership-progress",
+      meta: { tab: "/account", title: "我的会员等级" },
+      component: () => import("./OwnerMembershipLevels.vue"),
+    },
+    {
       path: "/membership-levels",
       meta: { title: "会员等级说明" },
       component: () => import("./MembershipLevelGuide.vue"),

@@ -80,6 +80,15 @@ onBeforeUnmount(() => request?.abort());
         >查看我的成长值</router-link
       >
     </p>
+    <p>
+      <router-link
+        :to="{
+          path: '/membership-progress',
+          query: { tenantId: scope || undefined },
+        }"
+        >查看我的会员等级</router-link
+      >
+    </p>
     <router-link v-if="scope !== undefined" to="/membership-levels"
       >查看全部运营商</router-link
     >

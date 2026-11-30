@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -76,15 +77,30 @@ public class OwnerGrowth {
         }
     }
 
+    List<GrowthAccount> balances(long owner, List<Long> tenants) {
+        List<Long> args = new ArrayList<>();
+        args.add(owner);
+        String scope = " WHERE o.owner_id=?";
+        if (tenants != null) {
+            if (tenants.isEmpty()) return Collections.emptyList();
+            scope +=
+                    " AND e.tenant_id IN ("
+                            + String.join(",", Collections.nCopies(tenants.size(), "?"))
+                            + ")";
+            args.addAll(tenants);
+        }
+        return db.query(
+                "SELECT e.tenant_id,t.name AS operator_name,SUM(e.growth_delta) AS balance"
+                        + OWNED
+                        + scope
+                        + " GROUP BY e.tenant_id,t.name ORDER BY e.tenant_id",
+                (row, index) -> new GrowthAccount(row),
+                args.toArray());
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public GrowthPage list(long owner, Long tenant, Long before, int size) {
-        List<GrowthAccount> accounts =
-                db.query(
-                        "SELECT e.tenant_id,t.name AS operator_name,SUM(e.growth_delta) AS balance"
-                                + OWNED
-                                + " WHERE o.owner_id=? GROUP BY e.tenant_id,t.name ORDER BY e.tenant_id",
-                        (row, index) -> new GrowthAccount(row),
-                        owner);
+        List<GrowthAccount> accounts = balances(owner, null);
         List<Object> args = new ArrayList<>();
         args.add(owner);
         String scope = " WHERE o.owner_id=?";

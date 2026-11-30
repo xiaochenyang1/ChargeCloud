@@ -120,6 +120,11 @@ onBeforeUnmount(() => request?.abort());
     <router-link :to="{ path: '/membership-levels', query: filters }"
       >查看会员等级说明</router-link
     >
+    <p>
+      <router-link :to="{ path: '/membership-progress', query: filters }"
+        >查看我的会员等级</router-link
+      >
+    </p>
     <p v-if="error" role="alert">{{ error }}</p>
     <router-link v-if="scope === null" to="/growth">查看全部运营商</router-link>
     <GuestLoginLink

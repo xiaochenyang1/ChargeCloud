@@ -4,7 +4,7 @@
 
 | 模块 | 默认端口 | 当前职责 |
 | --- | ---: | --- |
-| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、分段账单、充电券、支付退款、车主钱包、运营商会员套餐、车主会员购买与续费、每日资金对账、财务报表、业务迁移和 OpenAPI。 |
+| `star-charge-server` | 8080 | 平台与运营商账号、运营商入驻、站点建档与授权、公开目录、设备与枪位建档、站点计费版本、车主账户、设备心跳验签、扫码查价、充电订单及会话恢复、计量采样与 WebSocket 订阅、分段账单、充电券、支付退款、车主钱包、会员套餐与购买续费、积分、成长值、个人等级与升级进度、每日资金对账、财务报表、业务迁移和 OpenAPI。 |
 | `star-charge-device` | 8081 | MQTT 心跳和计量转发、签名启停与查询指令下发，以及带持久化会话的设备模拟器。 |
 
 ## 构建和启动
@@ -244,7 +244,7 @@ Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求�
 
 单次最多 20 级；按数组顺序返回从 1 开始的 `rank`。名称（1–32 字符）和说明（1–200 字符）去除首尾空白；同版名称不区分大小写、不重复。门槛是 0–1,000,000,000 的整数，首级为 0，后续严格递增。条款不合规返回 400，不保留半个版本。同一运营商用原请求号、原基线和相同条款重试会返回原发布结果，即使后来已撤回。复用请求号改内容返回 409 `LEVEL_REQUEST_REUSED`，使用过期基线发布新版本返回 409 `LEVEL_REVISION_CHANGED`。跨运营商或仅有站长授权返回 404。
 
-等级说明与付费套餐和积分独立。发布条款只增加版本与审计，不产生车主成长值、个人等级或权益。[V25 迁移](star-charge-server/src/main/resources/db/migration/V25__operator_membership_levels.sql) · [前后端操作步骤](../README.md#发布和查看会员等级说明)
+等级说明与付费套餐和积分独立。发布条款只写版本与审计，不写个人等级、不发成长值或权益；下次查询个人等级时使用新的公开门槛。[V25 迁移](star-charge-server/src/main/resources/db/migration/V25__operator_membership_levels.sql) · [前后端操作步骤](../README.md#发布和查看会员等级说明)
 
 ## 会员充电成长值
 
@@ -257,6 +257,14 @@ Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求�
 成长值不要求购买会员，和积分分开。首次核实充电付款时读取该运营商**已提交**的规则，将 `floor(实付元数) × growthPerYuan` 与原支付同事务入账；未配置、已暂停、停用运营商或不足一元不记流水。已确认的支付再次通知/查单不会重新取规则。没有历史补发，也不计入套餐购买或优惠抵扣。
 
 退款按原支付串行处理，只在渠道确认并入账后计算：`增减量 = (floor(退款后净实付) − floor(退款前净实付)) × 原单倍率`。未跨整元不写零流水；原单没发过则不扣。每条记录保留 `ruleVersion` 和对应的 `growthPerYuan`，分次退款总扣回不超过原发放量。个人等级判定不在本接口内。[迁移与约束](star-charge-server/src/main/resources/db/migration/V26__membership_charging_growth.sql) · [后台与 H5 操作](../README.md#配置和查看会员成长值)
+
+## 个人等级与升级进度
+
+`GET /api/v1/owners/membership-levels` 需要 `ownerBearer`，仅按登录车主身份查询。可传 `tenantId`（正整数）；`afterId` 默认 0，`size` 默认 10、范围 1–20。按运营商 ID 升序返回 `items`，用 `nextAfterId` 续页，末页为 `null`。未登录、令牌失效或误用后台令牌返回 401；非法筛选或分页参数返回 400。匿名的 `GET /api/v1/membership-levels` 仍只返回公开说明。
+
+每家返回 `tenantId`、`operatorName`、公开说明 `revision`、成长值 `balance`、`currentLevel`（含名称、级序、门槛和说明）与 `nextLevel`。例如余额 `"12"`、当前白银门槛 12，下一级为 `{"rank":3,"minGrowth":15,"name":"黄金","remainingGrowth":"3"}`；最高级或仅有首级时 `nextLevel=null`。余额和差额均为整数字符串。
+
+同一次只读事务取当前页最新公开版本及本人在这些运营商的 V26 流水净额。选择门槛**小于等于余额**的最高一级；无流水按 0，不要求购买会员。未发布、最新版本撤回或运营商停用均不返回，仍可在成长值接口查历史流水。退款入账或重新发布后，下次查询直接按新余额和门槛判定。无 SQL 变更：不保存推导等级，不改变积分、券或会员权益。[查询实现](star-charge-server/src/main/java/com/starcharge/server/owner/OwnerMembershipLevels.java) · [H5 操作](../README.md#查看我的会员等级)
 
 ## 会员购买、开通与续费
 
