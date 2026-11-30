@@ -91,6 +91,49 @@ class MembershipPlansTest {
     }
 
     @Test
+    void giftTermsPreserveOldClientsAndExplicitZeroChangesTheRevision() throws Exception {
+        NewMemberPlan terms = terms("赠分套餐");
+        MemberPlan saved = plans.create(admin, a, terms);
+        assertEquals(0, saved.giftPoints);
+        long plan = Long.parseLong(saved.id);
+        terms.giftPoints = BigDecimal.valueOf(1000000);
+        assertEquals(1000000, plans.edit(admin, a, plan, 1, terms).giftPoints);
+        terms.giftPoints = null;
+        terms.benefits = "更新文字不影响赠分";
+        assertEquals(1000000, plans.edit(admin, a, plan, 2, terms).giftPoints);
+        assertEquals(3, plans.edit(admin, a, plan, 3, terms).revision);
+        terms.giftPoints = BigDecimal.ZERO;
+        assertEquals(0, plans.edit(admin, a, plan, 3, terms).giftPoints);
+        String path = "/api/v1/admin/operators/" + a + "/membership-plans";
+        String auth = "Bearer " + tokens.issue(admin);
+        ObjectNode body = json.valueToTree(terms("新赠分套餐"));
+        for (String invalid : Arrays.asList("-1", "1.9", "1000001")) {
+            body.put("giftPoints", new BigDecimal(invalid));
+            http.perform(
+                            post(path)
+                                    .header("Authorization", auth)
+                                    .contentType("application/json")
+                                    .content(body.toString()))
+                    .andExpect(status().isBadRequest());
+        }
+        body.put("giftPoints", 25);
+        http.perform(
+                        post(path)
+                                .header("Authorization", auth)
+                                .contentType("application/json")
+                                .content(body.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.giftPoints").value(25));
+        body.remove("giftPoints");
+        http.perform(
+                        post(path)
+                                .header("Authorization", auth)
+                                .contentType("application/json")
+                                .content(body.toString()))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void publishingEditingAndWithdrawingUseTheObservedVersion() {
         NewMemberPlan t = terms("银卡");
         long plan = Long.parseLong(plans.create(admin, a, t).id);

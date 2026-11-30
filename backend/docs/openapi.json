@@ -12,8 +12,8 @@
     "/api/v1/owners/points" : {
       "get" : {
         "tags" : [ "车主会员积分" ],
-        "summary" : "查询我的会员充电积分",
-        "description" : "accounts 返回本人各运营商的积分余额，不跨运营商合并。items 按积分流水 ID 倒序，可按 tenantId 筛选，beforeId 续页。EARN 为充电实付发分，REFUND 为退款冲回。余额和积分变化均为整数字符串；amount 是该次实付或退款金额。ruleVersion 和 pointsPerYuan 为原发分版本及每满一元分值，默认版本为 0。",
+        "summary" : "查询我的会员积分与来源明细",
+        "description" : "accounts 返回本人分运营商的余额；items 按 ID 倒序，按 tenantId 筛选、beforeId 续页。EARN 为充电实付，REFUND 为充电退款，MEMBERSHIP_GIFT 为会员购买赠分。赠分的 sourceNo 指向会员购买单，amount 为会员实付，planName、planRevision 为购买快照，无充电订单或倍率。充电明细仍返回原单规则和每元分值。余额和积分变化均为整数字符串。",
         "operationId" : "ownerChargingPoints",
         "parameters" : [ {
           "name" : "tenantId",
@@ -559,7 +559,7 @@
       "put" : {
         "tags" : [ "运营商会员套餐" ],
         "summary" : "修改会员套餐内容",
-        "description" : "提交当前版本 expectedRevision。上架套餐修改后即时展示，版本过期返回 409。",
+        "description" : "提交当前版本 expectedRevision。giftPoints 省略或空则保留，显式 0 关闭赠分。修改只影响新的购买单，版本过期返回 409。",
         "operationId" : "editMembershipPlan",
         "parameters" : [ {
           "name" : "tenantId",
@@ -875,7 +875,7 @@
       "post" : {
         "tags" : [ "运营商会员套餐" ],
         "summary" : "创建会员套餐草稿",
-        "description" : "按运营商和 requestId 去重，价格单位为元，durationDays 为正整数。",
+        "description" : "按运营商和 requestId 去重。giftPoints 是每次购买的固定赠分（0–1000000），未填为 0。",
         "operationId" : "createMembershipPlan",
         "parameters" : [ {
           "name" : "tenantId",
@@ -6424,10 +6424,14 @@
             "type" : "string"
           },
           "orderNo" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "仅充电实付或退款明细返回",
+            "nullable" : true
           },
           "stationName" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "仅充电实付或退款明细返回",
+            "nullable" : true
           },
           "sourceNo" : {
             "type" : "string"
@@ -6440,7 +6444,7 @@
           },
           "kind" : {
             "type" : "string",
-            "enum" : [ "EARN", "REFUND" ]
+            "enum" : [ "EARN", "REFUND", "MEMBERSHIP_GIFT" ]
           },
           "recordedAt" : {
             "type" : "integer",
@@ -6448,13 +6452,26 @@
           },
           "ruleVersion" : {
             "type" : "integer",
-            "description" : "原发分规则版本，0 表示系统默认",
-            "format" : "int32"
+            "description" : "充电规则版本，0 表示系统默认；会员赠分不适用",
+            "format" : "int32",
+            "nullable" : true
           },
           "pointsPerYuan" : {
             "type" : "integer",
-            "description" : "原单每满一元的积分",
-            "format" : "int32"
+            "description" : "充电原单每满一元的积分；会员赠分不适用",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "planName" : {
+            "type" : "string",
+            "description" : "仅会员赠分返回购买时的套餐名称",
+            "nullable" : true
+          },
+          "planRevision" : {
+            "type" : "integer",
+            "description" : "仅会员赠分返回购买时的套餐版本",
+            "format" : "int32",
+            "nullable" : true
           }
         }
       },
@@ -6724,6 +6741,11 @@
           },
           "published" : {
             "type" : "boolean"
+          },
+          "giftPoints" : {
+            "type" : "integer",
+            "description" : "每次开通或续费成功的固定赠分；0 为不赠送",
+            "format" : "int32"
           }
         }
       },
@@ -6769,6 +6791,14 @@
           "requestId" : {
             "pattern" : "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
             "type" : "string"
+          },
+          "giftPoints" : {
+            "maximum" : 1000000,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "每张已付款购买单的固定赠分。省略或空：创建为 0，编辑保留原值。",
+            "format" : "int32",
+            "nullable" : true
           }
         }
       },
@@ -6825,6 +6855,14 @@
             "maxLength" : 1000,
             "minLength" : 0,
             "type" : "string"
+          },
+          "giftPoints" : {
+            "maximum" : 1000000,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "每张已付款购买单的固定赠分。省略或空：创建为 0，编辑保留原值。",
+            "format" : "int32",
+            "nullable" : true
           }
         }
       },
@@ -9512,6 +9550,11 @@
           "tradeNo" : {
             "type" : "string",
             "nullable" : true
+          },
+          "giftPoints" : {
+            "type" : "integer",
+            "description" : "购买时锁定的固定赠分；开通、续费均在该单首次实付入账时发放",
+            "format" : "int32"
           }
         }
       },

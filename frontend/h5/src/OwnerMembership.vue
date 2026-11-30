@@ -59,6 +59,9 @@ function login() {
       membership: "1",
       purchaseNo: props.purchaseNo,
       paymentReturn: route.query.paymentReturn === "1" ? "1" : undefined,
+      ...(route.query.from === "points"
+        ? { from: "points", tenantId: route.query.tenantId }
+        : {}),
     },
   });
 }
@@ -159,6 +162,11 @@ onBeforeUnmount(() => request?.abort());
     >
       返回我的钱包
     </router-link>
+    <router-link
+      v-else-if="route.query.from === 'points'"
+      :to="{ path: '/points', query: { tenantId: route.query.tenantId } }"
+      >返回我的积分</router-link
+    >
     <router-link v-else :to="purchaseNo ? '/memberships' : '/account'">
       {{ purchaseNo ? "返回我的会员" : "返回车主账户" }}
     </router-link>
@@ -176,6 +184,14 @@ onBeforeUnmount(() => request?.abort());
         <p>{{ labels[selected.state] }}</p>
         <h3>购买时的权益</h3>
         <p class="terms">{{ selected.benefits }}</p>
+        <p v-if="!selected.giftPoints">本单不赠送积分。</p>
+        <p v-else-if="selected.state === 'PAID'">
+          本单已赠送 {{ selected.giftPoints }} 分。
+        </p>
+        <p v-else-if="selected.state === 'CLOSED'">
+          交易已关闭，未发放本单约定的 {{ selected.giftPoints }} 分。
+        </p>
+        <p v-else>付款确认后赠送 {{ selected.giftPoints }} 分。</p>
         <p>购买单号 {{ selected.purchaseNo }}</p>
         <p>
           套餐版本 {{ selected.planRevision }} · 下单于

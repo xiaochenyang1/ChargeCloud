@@ -42,10 +42,12 @@ async function open(path = "/points?tenantId=1") {
     history: createMemoryHistory(),
     routes: [
       { path: "/points", component: OwnerPoints },
-      ...["/account", "/orders/:orderNo"].map((path) => ({
-        path,
-        component: { template: "<main />" },
-      })),
+      ...["/account", "/orders/:orderNo", "/memberships/:purchaseNo"].map(
+        (path) => ({
+          path,
+          component: { template: "<main />" },
+        }),
+      ),
     ],
   });
   await router.push(path);
@@ -100,6 +102,36 @@ it("pages signed entries, preserves large balances and links to the source order
     "系统默认 · 每满 1 元得 1 分",
   );
   expect(view.text()).not.toContain("更多积分明细");
+});
+
+it("links a fixed membership gift to its purchase without inventing a station or multiplier", async () => {
+  sessionStorage.setItem(ownerTokenKey, "owner");
+  api.get.mockResolvedValueOnce(
+    page([
+      {
+        ...entry,
+        kind: "MEMBERSHIP_GIFT",
+        delta: "40",
+        sourceNo: "M001",
+        amount: "19.90",
+        planName: "入门会员",
+        planRevision: 2,
+        orderNo: null,
+        stationName: null,
+        ruleVersion: null,
+        pointsPerYuan: null,
+      },
+    ]),
+  );
+  await open();
+  const gift = view.get("article");
+  expect(gift.text()).toContain("会员购买赠分");
+  expect(gift.text()).toContain("+40 分");
+  expect(gift.text()).toContain("套餐版本 2");
+  expect(gift.text()).not.toMatch(/每满|退款|系统默认/);
+  expect(gift.get("a").attributes("href")).toContain(
+    "/memberships/M001?from=points&tenantId=1",
+  );
 });
 
 it("drops stale results on a filter change and clears private data on expiry", async () => {

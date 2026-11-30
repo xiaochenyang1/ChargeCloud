@@ -22,6 +22,7 @@ const editor = ref<{
   name: string;
   price: string;
   durationDays: string;
+  giftPoints: string;
   benefits: string;
 } | null>(null);
 let read: AbortController | undefined, write: AbortController | undefined;
@@ -79,6 +80,7 @@ function open(plan: MemberPlan | null) {
     name: plan?.name ?? "",
     price: plan?.price ?? "",
     durationDays: plan ? String(plan.durationDays) : "",
+    giftPoints: String(plan?.giftPoints ?? 0),
     benefits: plan?.benefits ?? "",
   };
 }
@@ -107,10 +109,18 @@ async function change(publication?: MemberPlan) {
       saved = data.data;
       notice.value = `${saved.name}已${saved.published ? "上架" : "下架"}。`;
     } else if (form) {
+      if (
+        !/^(0|[1-9]\d{0,6})$/.test(form.giftPoints) ||
+        Number(form.giftPoints) > 1000000
+      ) {
+        error.value = "赠送积分须为 0 至 1000000 的整数。";
+        return;
+      }
       const body = {
         name: form.name.trim(),
         price: form.price.trim(),
         durationDays: Number(form.durationDays),
+        giftPoints: Number(form.giftPoints),
         benefits: form.benefits.trim(),
       };
       const response = form.plan
@@ -216,6 +226,17 @@ function refresh() {
           type="textarea"
         />
       </el-form-item>
+      <el-form-item label-position="top" label="每次开通或续费赠送积分">
+        <el-input
+          v-model.trim="editor.giftPoints"
+          inputmode="numeric"
+          required
+          :disabled="saving"
+        />
+      </el-form-item>
+      <p class="muted">
+        填 0 表示不赠送。每张购买单按下单时的分值，在付款确认后发放一次。
+      </p>
       <p v-if="editor.plan?.published">
         保存后，车主会看到更新后的价格、期限和权益。
       </p>
@@ -243,6 +264,11 @@ function refresh() {
             {{ p.published ? "已上架" : "未上架" }}
           </p>
           <p class="benefits">{{ p.benefits }}</p>
+          <p>
+            {{
+              p.giftPoints ? `开通或续费赠送 ${p.giftPoints} 分` : "不赠送积分"
+            }}
+          </p>
         </div>
         <div class="actions">
           <el-button :disabled="!!editor || saving || reading" @click="open(p)">

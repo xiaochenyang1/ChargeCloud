@@ -51,6 +51,8 @@ erDiagram
     charge_coupon_campaign o|--o{ charge_owner_coupon : claimed_from
     charge_owner ||--o{ charge_owner_coupon : holds
     member_purchase ||--o{ member_point_entry : qualifies
+    member_plan ||--o{ member_purchase : snapshots_gift_terms
+    member_purchase o|--o| member_point_entry : gifts_once
     operator_tenant ||--o{ member_point_rule : configures
     member_point_rule o|--o{ member_point_entry : applied_version
     payment_record o|--o| member_point_entry : earns
@@ -88,7 +90,9 @@ V20 不新增实体或改变关联：在活动和车主券上分别保存固定�
 
 V21 的 `member_point_entry` 是追加式积分明细。每条记录归属于发分时生效的会员购买单，来源只能是一笔成功的充电实付（正积分）或一笔已入账退款（负积分）。两种业务单号分别唯一，支付、退款、车主和运营商沿原流水关联。余额按车主和运营商分别汇总明细，不保存第二份可被覆盖的余额。升级不追补历史实付，也不因会员到期抹去原有积分。
 
-V22 的 `member_point_rule` 为每个运营商单独追加规则版本，保存每满 1 元所获积分、发布时间、生效时间和幂等请求号。`member_point_entry.rule_id` 引用发分时采用的不可变版本，退款复制原发分引用。空引用始终表示系统默认规则（版本 0、每满 1 元得 1 分），不是“查询当前规则”；升级不改写 V21 的积分或余额。
+V22 的 `member_point_rule` 为每个运营商单独追加规则版本，保存每满 1 元所获积分、发布时间、生效时间和幂等请求号。对于充电实付或退款流水，`member_point_entry.rule_id` 引用原单的不可变版本，空引用表示系统默认规则（版本 0、每满 1 元得 1 分），不是“查询当前规则”；升级不改写 V21 的积分或余额。
+
+V23 在套餐和购买单上分别保存 `gift_points`：前者由运营商配置，后者是下单时的快照，旧记录均为 0。开通、续费都以购买单首次确认实付为准，赠分和生效期限在同一事务记账。积分流水第三种来源 `gift_purchase_id` 在赠分时必须等于 `purchase_id`，且单独唯一；它与充电实付、退款互斥，不使用充电规则。三种来源共用流水 ID、分页游标及运营商余额。
 
 - [建库 SQL](sql/00_create_database.sql) 可重复执行。
 - [V1 业务迁移](star-charge-server/src/main/resources/db/migration/V1__operator_tenant_and_charge_station.sql) 创建运营商和站点表、外键、唯一约束及公开查询索引。业务服务启动时，Flyway 按版本执行迁移，并通过 `flyway_schema_history` 校验历史记录。后续版本在同一目录继续编号。
@@ -192,8 +196,8 @@ V20 不增加路由。两种发券方式均支持以下条款，活动、领券�
 | 接口 | 参数与结果 |
 | --- | --- |
 | `GET` 共同前缀 | 查询草稿及已上架套餐。按 ID 升序，以 `afterId` 和 `size` 翻页。 |
-| `POST` 共同前缀 | 创建草稿。提交 UUID 格式的 `requestId`、`name`、`price`（元）、`durationDays`（正整数）和 `benefits`（权益说明）。同一运营商重复提交相同的创建请求只创建一份套餐。 |
-| `PUT` 共同前缀 `/{id}` | 提交上述四项套餐内容，查询参数 `expectedRevision` 取列表返回的 `revision`。已上架套餐保存后即可在公开目录查到最新内容。 |
+| `POST` 共同前缀 | 创建草稿。提交 UUID `requestId`、`name`、`price`（元）、`durationDays`（正整数）、`benefits`，可选 `giftPoints`（0–1000000 的整数，省略或空默认为 0）。相同创建请求不会重复建套餐。 |
+| `PUT` 共同前缀 `/{id}` | 在请求体中提交套餐内容，查询参数 `expectedRevision` 取列表中的 `revision`。省略 `giftPoints` 或传 `null` 保留原值，显式传 0 停止赠送。调整赠分也会更新版本；已上架的新条款立即对新购买单可见。 |
 | `PUT` 共同前缀 `/{id}/publication` | 查询参数 `expectedRevision`、`published=true` 或 `false`，用于上架或下架。 |
 | `GET /api/v1/membership-plans` | 匿名查询启用运营商已上架的套餐。支持 `tenantId`、`afterId` 和 `size`，返回 `items`、`nextAfterId` 及可筛选的 `operators`。 |
 
@@ -217,13 +221,20 @@ Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求�
 
 Flyway V18 在现有业务库创建 `member_purchase` 一张表，包含购买时的套餐快照、收款商户、交易号、入账时间和权益期间。车主钱包的会员实付取自已付款购买单。[V18 迁移](star-charge-server/src/main/resources/db/migration/V18__membership_purchases.sql) · [H5 使用步骤](../README.md#在-h5-购买和续费会员)
 
+**会员购买赠分（V23）：**`giftPoints` 来自创建购买单时的套餐版本，不接受车主指定分值。首购、续费使用同一规则；续费期限即使从未来开始，赠分仍在本次付款确认时入账。付款、发放期限和非零赠分要么全部成功、要么一起回滚。旧购买单（包括待付款单）、零赠分套餐均不发分，不因重放、改价或修改套餐而追补。赠分不是储值或货币收入，不改变钱包、对账、报表的金额。[V23 迁移](star-charge-server/src/main/resources/db/migration/V23__membership_purchase_gift_points.sql)
+
 ## 会员充电积分
 
 `GET /api/v1/owners/points` 使用车主 Bearer 令牌。`accounts` 返回本人有积分流水的运营商及各自余额（退清后仍可查看零余额）。`items` 按流水 ID 倒序，可传 `tenantId` 筛选；`size` 默认 20、范围 1–100，续页沿用相同筛选和上一页的 `nextBeforeId` 作为 `beforeId`。未登录返回 401，不接受代查他人账户。
 
-明细 `kind=EARN` 对应充电支付单，`kind=REFUND` 对应成功退款单。`sourceNo` 是该笔单号，`orderNo` 指向原充电订单，`amount` 是本次实付或退款金额，`recordedAt` 是本地入账毫秒时间。积分余额 `balance` 和变动 `delta` 以整数字符串返回，金额以两位小数字符串返回。
+| 明细 `kind` | 来源 `sourceNo` 与金额 `amount` | 可回查的原始条款 |
+| --- | --- | --- |
+| `EARN` / `REFUND` | 充电支付单 / 退款单；该次充电实付或退款金额 | `orderNo`、`stationName`、`ruleVersion`、`pointsPerYuan`，不返回购买赠分条款。 |
+| `MEMBERSHIP_GIFT` | 已付款的会员购买单号；该笔会员实付金额 | `planName`、`planRevision` 为购买时快照；充电订单、站点、倍率和充电规则版本均为空。 |
 
-首次验证充电实付入账时，以本地入账时间判断该车主在本运营商是否有已付款且 `starts_ms ≤ 入账时间 < ends_ms` 的会员权益。每单发 `floor(实付元数) × 原单每元分值` 分，先取整再乘；不累计尾数，不对会员购买、优惠抵扣或旧支付重放发分。退款按原支付串行结算：`积分变动 = (floor(退款后净实付) − floor(退款前净实付)) × 原单每元分值`。积分变化为零不写明细；退款不要求会员仍有效。支付及其积分、退款及其冲回分别在同一事务提交。[V21 积分流水](star-charge-server/src/main/resources/db/migration/V21__member_charging_points.sql) · [H5 使用步骤](../README.md#在-h5-查看会员积分)
+三种来源按同一流水 ID 倒序分页，余额按运营商分别汇总，充电退款不会扣除会员购买赠分。`recordedAt` 为本地入账毫秒；余额 `balance` 和变动 `delta` 为整数字符串，金额为两位小数字符串。
+
+首次验证充电实付入账时，以本地入账时间判断该车主在本运营商是否有已付款且 `starts_ms ≤ 入账时间 < ends_ms` 的会员权益。每单发 `floor(实付元数) × 原单每元分值` 分，先取整再乘；不累计尾数，不计优惠抵扣，不因重放补分。会员购买只按套餐赠送固定分，不套用充电公式。充电退款按原支付串行结算：`积分变动 = (floor(退款后净实付) − floor(退款前净实付)) × 原单每元分值`。积分变化为零不写明细；退款不要求会员仍有效。支付及其积分、退款及其冲回分别在同一事务提交。[V21 积分流水](star-charge-server/src/main/resources/db/migration/V21__member_charging_points.sql) · [H5 使用步骤](../README.md#在-h5-查看会员积分)
 
 明细新增 `ruleVersion`（原单版本，0 为系统默认）、`pointsPerYuan`（每满一元所获积分）。V21 已入账的积分及今后按默认规则获得的积分均为版本 0、分值 1；停发期间没有发分的支付也不会因规则恢复或支付通知重放而补记。
 
@@ -233,7 +244,7 @@ Flyway V18 在现有业务库创建 `member_purchase` 一张表，包含购买�
 
 发布示例：`{"requestId":"0d936a21-c872-4d87-8293-9fef30b75cbf","expectedVersion":0,"pointsPerYuan":3}`。分值为 0–100 的整数；省略 `effectiveAt` 或传 `null` 表示立即生效，预约须传未来的 Unix 毫秒数。首次发布的基线为 0，以后使用最新**发布**号而非当前**生效**号。相同请求重试始终返回首次结果；不同内容复用请求号、基线过期或重复预约同一时刻返回 409，回填过去时间或参数无效返回 400。未登录 401，非本运营商管理员 404。
 
-发布时间与会员实付入账按运营商锁协调；按本地首次入账毫秒（不是渠道付款时间或创建订单时间）选取当时已发布且 `effectiveAt ≤ recordedAt` 的最近生效版本，同毫秒取较高版本。版本不可修改、删除或追溯生效；以后预约的版本不会被提前发布的立即规则覆盖。规则和操作审计在同一事务写入。[V22 迁移](star-charge-server/src/main/resources/db/migration/V22__operator_point_rule_versions.sql) · [后台使用步骤](../README.md#在后台发布会员积分规则)
+规则发布与会员的充电实付入账按运营商锁协调；按本地首次入账毫秒（不是渠道付款时间或创建订单时间）选取当时已发布且 `effectiveAt ≤ recordedAt` 的最近生效版本，同毫秒取较高版本。版本不可修改、删除或追溯生效；以后预约的版本不会被提前发布的立即规则覆盖。规则和操作审计在同一事务写入。[V22 迁移](star-charge-server/src/main/resources/db/migration/V22__operator_point_rule_versions.sql) · [后台使用步骤](../README.md#在后台发布会员积分规则)
 
 ## 车主钱包交易明细
 
@@ -265,7 +276,7 @@ Flyway V18 在现有业务库创建 `member_purchase` 一张表，包含购买�
 | `/daily/{day}` | `day` 形如 `2026-11-10`。返回收退款笔数、金额、净收款、渠道账单版本及差异笔数。运营商收款包括充电和会员实付。 |
 | `/monthly/{month}` | `month` 形如 `2026-11`。`days` 含北京时间自然月所有日期，`total` 为同期合计。`coveredDays` 表示已导入账单的天数。 |
 | `/export/{period}` | 期间接受上述日期或月份，返回 `.xlsx`，包含报表汇总和每日明细。`sys_operation_log` 记录 `FINANCE_REPORT_EXPORT`、操作人、运营商、站点和期间。 |
-| `/membership-purchases/{purchaseNo}` | 按本运营商和购买单号返回 `MemberPurchase` 快照，含下单时的套餐、价格、期限、权益、交易号和状态。站长或跨运营商查询返回 404。 |
+| `/membership-purchases/{purchaseNo}` | 按本运营商和购买单号返回 `MemberPurchase`，含下单时的套餐版本、价格、期限、权益、赠分，以及交易号和状态。站长或跨运营商查询返回 404。 |
 
 日报、月报和每日对账的 `membershipPayments` 和 `membershipPaid` 分别表示总收款中可归属的会员笔数和金额。Excel 在原有列后追加运营商会员分项。未导入的日期在渠道栏留空，站点导出沿用本站收退款列。
 

@@ -65,6 +65,10 @@ public class MembershipPurchases {
         public final BigDecimal price;
 
         public final int planRevision, durationDays;
+
+        @Schema(description = "购买时锁定的固定赠分；开通、续费均在该单首次实付入账时发放")
+        public final int giftPoints;
+
         public final long createdAt;
         @Schema(nullable = true)
         public final Long paidAt, startsAt, endsAt;
@@ -86,6 +90,7 @@ public class MembershipPurchases {
             planRevision = rs.getInt("plan_revision");
             benefits = rs.getString("benefits");
             durationDays = rs.getInt("duration_days");
+            giftPoints = rs.getInt("gift_points");
             price = rs.getBigDecimal("price");
             state = rs.getString("state");
             createdAt = rs.getLong("created_ms");
@@ -210,11 +215,11 @@ public class MembershipPurchases {
         int saved =
                 db.update(
                         "INSERT INTO"
-                            + " member_purchase(purchase_no,owner_id,request_id,created_ms,tenant_id,plan_id,plan_revision,plan_name,price,duration_days,benefits)"
-                            + " SELECT"
-                            + " ?,?,?,?,p.tenant_id,p.id,p.revision,p.name,p.price,p.duration_days,p.benefits"
-                            + " FROM member_plan p JOIN operator_tenant t ON t.id=p.tenant_id WHERE"
-                            + " p.id=? AND p.revision=? AND p.published=TRUE AND t.enabled=TRUE",
+                                + " member_purchase(purchase_no,owner_id,request_id,created_ms,tenant_id,plan_id,plan_revision,plan_name,price,duration_days,benefits,gift_points)"
+                                + " SELECT"
+                                + " ?,?,?,?,p.tenant_id,p.id,p.revision,p.name,p.price,p.duration_days,p.benefits,p.gift_points"
+                                + " FROM member_plan p JOIN operator_tenant t ON t.id=p.tenant_id WHERE"
+                                + " p.id=? AND p.revision=? AND p.published=TRUE AND t.enabled=TRUE",
                         number,
                         owner,
                         key,
@@ -318,7 +323,15 @@ public class MembershipPurchases {
                     start,
                     end,
                     p.id);
-            log.info("会员购买单已入账并发放权益 {}，期间 {} 至 {}", p.purchaseNo, start, end);
+            if (p.giftPoints > 0) {
+                db.update(
+                        "INSERT INTO member_point_entry(purchase_id,gift_purchase_id,points_delta,recorded_ms) VALUES(?,?,?,?)",
+                        p.id,
+                        p.id,
+                        p.giftPoints,
+                        now);
+            }
+            log.info("会员购买单已入账并发放权益 {}，期间 {} 至 {}，赠送 {} 分", p.purchaseNo, start, end, p.giftPoints);
         }
         return detail(owner, p.purchaseNo);
     }

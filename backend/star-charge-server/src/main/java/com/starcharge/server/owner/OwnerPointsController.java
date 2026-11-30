@@ -30,9 +30,9 @@ public class OwnerPointsController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "本人各运营商余额及本页积分明细", useReturnTypeSchema = true)
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "需要有效的车主令牌", content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
     @Operation(
-            summary = "查询我的会员充电积分",
+            summary = "查询我的会员积分与来源明细",
             description =
-                    "accounts 返回本人各运营商的积分余额，不跨运营商合并。items 按积分流水 ID 倒序，可按 tenantId 筛选，beforeId 续页。EARN 为充电实付发分，REFUND 为退款冲回。余额和积分变化均为整数字符串；amount 是该次实付或退款金额。ruleVersion 和 pointsPerYuan 为原发分版本及每满一元分值，默认版本为 0。")
+                    "accounts 返回本人分运营商的余额；items 按 ID 倒序，按 tenantId 筛选、beforeId 续页。EARN 为充电实付，REFUND 为充电退款，MEMBERSHIP_GIFT 为会员购买赠分。赠分的 sourceNo 指向会员购买单，amount 为会员实付，planName、planRevision 为购买快照，无充电订单或倍率。充电明细仍返回原单规则和每元分值。余额和积分变化均为整数字符串。")
     public ApiResponse<OwnerPoints.PointPage> ownerChargingPoints(
             @Parameter(hidden = true) Authentication actor,
             @RequestParam(required = false) @Min(1) Long tenantId,

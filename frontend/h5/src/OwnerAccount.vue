@@ -53,7 +53,15 @@ const membership = computed(() => {
   if (route.query.membership !== "1") return "";
   const no = route.query.purchaseNo;
   return typeof no === "string" && /^M[0-9a-f]{32}$/.test(no)
-    ? `/memberships/${no}${route.query.paymentReturn === "1" ? "?paymentReturn=1" : ""}`
+    ? router.resolve({
+        path: `/memberships/${no}`,
+        query: {
+          paymentReturn: route.query.paymentReturn === "1" ? "1" : undefined,
+          ...(route.query.from === "points"
+            ? { from: "points", tenantId: route.query.tenantId }
+            : {}),
+        },
+      }).fullPath
     : "/memberships";
 });
 const returnPage = computed(() => {

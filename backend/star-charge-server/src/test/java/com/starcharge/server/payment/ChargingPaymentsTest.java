@@ -19,6 +19,8 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.*;
 import org.springframework.test.context.jdbc.Sql;
@@ -547,6 +549,12 @@ class ChargingPaymentsTest {
         return purchase;
     }
 
+    private MembershipPurchases.PurchaseRequest giftPlan(String tenant, int gift) {
+        MembershipPurchases.PurchaseRequest request = plan(tenant, 30);
+        db.update("UPDATE member_plan SET gift_points=? WHERE id=?", gift, request.planId);
+        return request;
+    }
+
     private void releaseRule(int expected, int rate, Long start) {
         long admin =
                 db.queryForObject(
@@ -838,6 +846,101 @@ class ChargingPaymentsTest {
     }
 
     @Test
+    void membershipGiftUsesThePurchaseSnapshotAndSharesAFilteredLedgerWithCharging() {
+        MembershipPurchases.PurchaseRequest request = giftPlan("DEMO_A", 40);
+        MembershipPurchases.MemberPurchase purchase = memberships.create(owner, request);
+        db.update(
+                "UPDATE member_plan SET gift_points=90,name='新名称',revision=revision+1 WHERE id=?",
+                request.planId);
+        assertEquals(40, memberships.create(owner, request).giftPoints);
+        memberships.prepare(owner, purchase.purchaseNo);
+        memberships.apply(memberTrade(purchase.purchaseNo, tradeNo + "1"));
+        payBill();
+        refunds.settle(pointRefund("5.46"), null);
+        MembershipPurchases.MemberPurchase other = memberships.create(owner, giftPlan("DEMO_B", 9));
+        memberships.prepare(owner, other.purchaseNo);
+        memberships.apply(memberTrade(other.purchaseNo, tradeNo + "2"));
+
+        long tenant = Long.parseLong(purchase.tenantId);
+        OwnerPoints.PointPage page = points.list(owner, tenant, null, 2);
+        assertEquals(2, page.accounts.size());
+        assertEquals(
+                "40",
+                page.accounts.stream()
+                        .filter(account -> account.tenantId.equals(purchase.tenantId))
+                        .findFirst()
+                        .get()
+                        .balance);
+        assertEquals("REFUND", page.items.get(0).kind);
+        assertEquals("EARN", page.items.get(1).kind);
+        OwnerPoints.PointPage tail = points.list(owner, tenant, Long.valueOf(page.nextBeforeId), 2);
+        assertNull(tail.nextBeforeId);
+        OwnerPoints.PointEntry gift = tail.items.get(0);
+        assertEquals("MEMBERSHIP_GIFT", gift.kind);
+        assertEquals("40", gift.delta);
+        assertEquals(purchase.planName, gift.planName);
+        assertEquals(purchase.planRevision, gift.planRevision.intValue());
+        assertEquals("19.90", gift.amount);
+        assertEquals(purchase.purchaseNo, gift.sourceNo);
+        assertNull(gift.orderNo);
+        assertNull(gift.stationName);
+        assertNull(gift.ruleVersion);
+        assertNull(gift.pointsPerYuan);
+        assertEquals(
+                "9", points.list(owner, Long.valueOf(other.tenantId), null, 2).items.get(0).delta);
+        assertTrue(points.list(owner + 1000000, null, null, 10).items.isEmpty());
+    }
+
+    @Test
+    void membershipGiftRollsBackWithPaymentAndCannotHaveTwoSources(
+            @Autowired PlatformTransactionManager manager) {
+        MembershipPurchases.MemberPurchase purchase =
+                memberships.create(owner, giftPlan("DEMO_A", 60));
+        memberships.prepare(owner, purchase.purchaseNo);
+        AlipaySandbox.Trade trade = memberTrade(purchase.purchaseNo, tradeNo + "1");
+        new TransactionTemplate(manager)
+                .executeWithoutResult(
+                        status -> {
+                            memberships.apply(trade);
+                            assertEquals(
+                                    "60",
+                                    points.list(owner, null, null, 10).accounts.get(0).balance);
+                            status.setRollbackOnly();
+                        });
+        assertEquals("PENDING", memberships.detail(owner, purchase.purchaseNo).state);
+        assertTrue(points.list(owner, null, null, 10).items.isEmpty());
+        memberships.apply(trade);
+        memberships.apply(trade);
+        assertEquals(1, points.list(owner, null, null, 10).items.size());
+        MembershipPurchases.MemberPurchase noGift = memberships.create(owner, plan("DEMO_A", 7));
+        memberships.prepare(owner, noGift.purchaseNo);
+        memberships.apply(memberTrade(noGift.purchaseNo, tradeNo + "2"));
+        assertEquals(1, points.list(owner, null, null, 10).items.size());
+        String insert =
+                "INSERT INTO member_point_entry(purchase_id,gift_purchase_id,points_delta,recorded_ms) VALUES(?,?,1,1)";
+        assertThrows(DuplicateKeyException.class, () -> db.update(insert, purchase.id, purchase.id));
+        assertPointSourceRejected(() -> db.update(insert, purchase.id, noGift.id));
+        assertPointSourceRejected(() -> db.update(insert, noGift.id, null));
+        db.update(
+                "UPDATE charge_bill SET discount_amount=5.86,payable=0.60 WHERE order_no=?", order);
+        String tinyPayment = payments.checkout(owner, order).paymentNo;
+        ledger.apply(notification(tinyPayment, "0.60"));
+        assertPointSourceRejected(
+                () ->
+                        db.update(
+                                "INSERT INTO member_point_entry(purchase_id,gift_purchase_id,payment_no,points_delta,recorded_ms) VALUES(?,?,?,1,1)",
+                                noGift.id,
+                                noGift.id,
+                                tinyPayment));
+    }
+
+    private void assertPointSourceRejected(Runnable write) {
+        DataAccessException rejected = assertThrows(DataAccessException.class, write::run);
+        String message = rejected.getMostSpecificCause().getMessage();
+        assertTrue(message.toLowerCase(Locale.ROOT).contains("ck_point_source_v23"), message);
+    }
+
+    @Test
     void membershipOrderFreezesTermsAndRejectsAStaleOrUnavailablePlan() {
         MembershipPurchases.PurchaseRequest req = plan("DEMO_A", 30);
         MembershipPurchases.MemberPurchase p = memberships.create(owner, req);
@@ -861,7 +964,7 @@ class ChargingPaymentsTest {
 
     @Test
     void membershipQueryAndSignedNotificationsGrantOnlyOnePaidTerm() throws Exception {
-        String number = memberships.create(owner, plan("DEMO_A", 30)).purchaseNo;
+        String number = memberships.create(owner, giftPlan("DEMO_A", 23)).purchaseNo;
         MembershipPayments.MembershipCheckout checkout = memberPayments.checkout(owner, number);
         assertTrue(
                 URLDecoder.decode(checkout.checkoutUrl, "UTF-8").contains("?membership=" + number));
@@ -884,13 +987,15 @@ class ChargingPaymentsTest {
         assertEquals(p.endsAt, memberships.detail(owner, number).endsAt);
         assertEquals(java.time.Duration.ofDays(30).toMillis(), p.endsAt - p.startsAt);
         assertNull(memberPayments.checkout(owner, number).checkoutUrl);
+        assertEquals("23", points.list(owner, null, null, 10).accounts.get(0).balance);
+        assertEquals(1, points.list(owner, null, null, 10).items.size());
         assertEquals(
                 "19.90", wallet.list(owner, null, null, null, 10).summary.paid.toPlainString());
     }
 
     @Test
     void concurrentRenewalsChainAndKeepDifferentOperatorsIndependent() throws Exception {
-        MembershipPurchases.PurchaseRequest req = plan("DEMO_A", 30);
+        MembershipPurchases.PurchaseRequest req = giftPlan("DEMO_A", 30);
         String first = memberships.create(owner, req).purchaseNo;
         req.requestId = UUID.randomUUID().toString();
         String second = memberships.create(owner, req).purchaseNo;
@@ -912,6 +1017,10 @@ class ChargingPaymentsTest {
         MembershipPurchases.MemberPurchase a = memberships.detail(owner, first),
                 b = memberships.detail(owner, second);
         assertTrue(a.endsAt.equals(b.startsAt) || b.endsAt.equals(a.startsAt));
+        OwnerPoints.PointPage gifts = points.list(owner, Long.valueOf(a.tenantId), null, 10);
+        assertEquals("60", gifts.accounts.get(0).balance);
+        assertEquals(2, gifts.items.size());
+        assertTrue(gifts.items.stream().allMatch(entry -> "MEMBERSHIP_GIFT".equals(entry.kind)));
         String third = memberships.create(owner, plan("DEMO_B", 7)).purchaseNo;
         memberships.prepare(owner, third);
         memberships.apply(memberTrade(third, tradeNo + "3"));
@@ -982,7 +1091,7 @@ class ChargingPaymentsTest {
 
     @Test
     void membershipRejectsWrongAmountAndCannotPayAConfirmedClosedOrder() throws Exception {
-        String number = memberships.create(owner, plan("DEMO_A", 30)).purchaseNo;
+        String number = memberships.create(owner, giftPlan("DEMO_A", 80)).purchaseNo;
         memberships.prepare(owner, number);
         assertThrows(
                 AdminProblem.class,
@@ -996,5 +1105,6 @@ class ChargingPaymentsTest {
         memberships.apply(new AlipaySandbox.Trade(number, tradeNo, "TRADE_CLOSED", "19.90"));
         assertThrows(AdminProblem.class, () -> memberships.apply(memberTrade(number, tradeNo)));
         assertTrue(memberships.history(owner, null, 10).memberships.isEmpty());
+        assertTrue(points.list(owner, null, null, 10).items.isEmpty());
     }
 }

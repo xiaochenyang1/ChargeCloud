@@ -52,6 +52,7 @@ onBeforeUnmount(() => controller.abort());
     <p>购买单号 {{ purchase.purchaseNo }}</p>
     <p v-if="purchase.tradeNo">支付宝交易号 {{ purchase.tradeNo }}</p>
     <p>购买时的权益：{{ purchase.benefits }}</p>
+    <p>购买时约定的赠分：{{ purchase.giftPoints }} 分</p>
   </section>
 </template>
 <style scoped>

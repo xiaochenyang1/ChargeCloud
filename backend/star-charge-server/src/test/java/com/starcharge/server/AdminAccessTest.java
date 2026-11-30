@@ -173,6 +173,10 @@ class AdminAccessTest {
         assertEquals("string", spec.at("/components/schemas/PointAccount/properties/balance/type").asText());
         assertEquals("string", spec.at("/components/schemas/PointEntry/properties/delta/type").asText());
         assertEquals("integer", spec.at("/components/schemas/PointEntry/properties/ruleVersion/type").asText());
+        assertTrue(spec.at("/components/schemas/PointEntry/properties/ruleVersion/nullable").asBoolean());
+        assertTrue(spec.at("/components/schemas/PointEntry/properties/kind/enum").toString().contains("MEMBERSHIP_GIFT"));
+        assertEquals(1000000, spec.at("/components/schemas/NewMemberPlan/properties/giftPoints/maximum").asInt());
+        assertEquals("integer", spec.at("/components/schemas/MemberPurchase/properties/giftPoints/type").asText());
         JsonNode ruleRoutes = paths.get("/api/v1/admin/operators/{tenantId}/point-rules");
         assertTrue(ruleRoutes.at("/get/security/0").has("adminBearer"));
         assertTrue(ruleRoutes.at("/post/responses").has("409"));

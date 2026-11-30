@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MembershipPlans {
     private static final String SELECT =
-            "SELECT p.id,p.tenant_id,t.name AS operator_name,p.name,p.price,p.duration_days,p.benefits,p.published,p.revision FROM member_plan p JOIN operator_tenant t ON t.id=p.tenant_id ";
+            "SELECT p.id,p.tenant_id,t.name AS operator_name,p.name,p.price,p.duration_days,p.benefits,p.gift_points,p.published,p.revision FROM member_plan p JOIN operator_tenant t ON t.id=p.tenant_id ";
     private static final RowMapper<MemberPlan> PLAN =
             (rs, n) -> {
                 MemberPlan p = new MemberPlan();
@@ -26,6 +26,7 @@ public class MembershipPlans {
                 p.price = rs.getBigDecimal("price");
                 p.durationDays = rs.getInt("duration_days");
                 p.benefits = rs.getString("benefits");
+                p.giftPoints = rs.getInt("gift_points");
                 p.published = rs.getBoolean("published");
                 p.revision = rs.getInt("revision");
                 return p;
@@ -59,11 +60,26 @@ public class MembershipPlans {
         @Size(max = 1000)
         public String benefits;
 
-        boolean matches(MemberPlan p) {
+        @Min(0)
+        @Max(1000000)
+        @Digits(integer = 7, fraction = 0)
+        @Schema(
+                type = "integer",
+                format = "int32",
+                nullable = true,
+                description = "每张已付款购买单的固定赠分。省略或空：创建为 0，编辑保留原值。")
+        public BigDecimal giftPoints;
+
+        int giftOr(int fallback) {
+            return giftPoints == null ? fallback : giftPoints.intValueExact();
+        }
+
+        boolean matches(MemberPlan p, int gift) {
             return name.trim().equals(p.name)
                     && price.compareTo(p.price) == 0
                     && durationDays.intValueExact() == p.durationDays
-                    && benefits.trim().equals(p.benefits);
+                    && benefits.trim().equals(p.benefits)
+                    && gift == p.giftPoints;
         }
     }
 
@@ -81,6 +97,10 @@ public class MembershipPlans {
         public BigDecimal price;
 
         public int durationDays, revision;
+
+        @Schema(description = "每次开通或续费成功的固定赠分；0 为不赠送")
+        public int giftPoints;
+
         public boolean published;
     }
 
@@ -155,19 +175,20 @@ public class MembershipPlans {
         List<MemberPlan> existing = db.query(lookup, PLAN, tenant, request);
         if (!existing.isEmpty()) {
             MemberPlan plan = existing.get(0);
-            if (!terms.matches(plan))
+            if (!terms.matches(plan, terms.giftOr(0)))
                 throw new AdminProblem(
                         HttpStatus.CONFLICT, "PLAN_REQUEST_REUSED", "此创建请求已保存，请刷新套餐列表");
             return plan;
         }
         db.update(
-                "INSERT INTO member_plan(tenant_id,request_id,name,price,duration_days,benefits) VALUES(?,?,?,?,?,?)",
+                "INSERT INTO member_plan(tenant_id,request_id,name,price,duration_days,benefits,gift_points) VALUES(?,?,?,?,?,?,?)",
                 tenant,
                 request,
                 terms.name.trim(),
                 terms.price,
                 terms.durationDays.intValueExact(),
-                terms.benefits.trim());
+                terms.benefits.trim(),
+                terms.giftOr(0));
         MemberPlan plan = db.queryForObject(lookup, PLAN, tenant, request);
         audit(actor, tenant, plan, "MEMBER_PLAN_CREATE");
         return plan;
@@ -191,13 +212,15 @@ public class MembershipPlans {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public MemberPlan edit(long actor, long tenant, long id, int revision, PlanTerms terms) {
         MemberPlan plan = forChange(actor, tenant, id, revision);
-        if (terms.matches(plan)) return plan;
+        int gift = terms.giftOr(plan.giftPoints);
+        if (terms.matches(plan, gift)) return plan;
         db.update(
-                "UPDATE member_plan SET name=?,price=?,duration_days=?,benefits=?,revision=revision+1 WHERE tenant_id=? AND id=?",
+                "UPDATE member_plan SET name=?,price=?,duration_days=?,benefits=?,gift_points=?,revision=revision+1 WHERE tenant_id=? AND id=?",
                 terms.name.trim(),
                 terms.price,
                 terms.durationDays.intValueExact(),
                 terms.benefits.trim(),
+                gift,
                 tenant,
                 id);
         MemberPlan saved = current(tenant, id);

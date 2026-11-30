@@ -17,21 +17,28 @@ interface PointEntry {
   id: string;
   tenantId: string;
   operatorName: string;
-  stationName: string;
-  orderNo: string;
-  kind: "EARN" | "REFUND";
+  stationName: string | null;
+  orderNo: string | null;
+  planName: string | null;
+  planRevision: number | null;
+  kind: "EARN" | "REFUND" | "MEMBERSHIP_GIFT";
   sourceNo: string;
   amount: string;
   delta: string;
   recordedAt: number;
-  ruleVersion: number;
-  pointsPerYuan: number;
+  ruleVersion: number | null;
+  pointsPerYuan: number | null;
 }
 interface PointPage {
   accounts: PointAccount[];
   items: PointEntry[];
   nextBeforeId: string | null;
 }
+const labels = {
+  EARN: "充电实付",
+  REFUND: "退款冲回",
+  MEMBERSHIP_GIFT: "会员购买赠分",
+};
 
 const route = useRoute(),
   router = useRouter();
@@ -110,7 +117,7 @@ onBeforeUnmount(() => request?.abort());
     <router-link to="/account">返回车主账户</router-link>
     <h1>我的会员积分</h1>
     <p>
-      会员充电按所属运营商在实付入账时生效的规则得分，不足一元的尾数不计。退款沿用原单规则，积分不跨运营商合并。
+      开通或续费会员，按购买时约定的固定分值赠分。充电按实付整元及原单规则计分，退款只冲回该笔充电所得。积分按运营商分别累计。
     </p>
     <GuestLoginLink
       v-if="!signedIn"
@@ -146,28 +153,48 @@ onBeforeUnmount(() => request?.abort());
       <p v-else-if="!error && !rows.length">当前范围暂无积分流水。</p>
       <article v-for="entry in rows" :key="entry.id">
         <header>
-          <h3>{{ entry.kind === "EARN" ? "充电实付" : "退款冲回" }}</h3>
+          <h3>{{ labels[entry.kind] }}</h3>
           <strong
-            >{{ entry.kind === "EARN" ? "+" : "" }}{{ entry.delta }} 分</strong
+            >{{ entry.kind === "REFUND" ? "" : "+"
+            }}{{ entry.delta }} 分</strong
           >
         </header>
-        <p>{{ entry.operatorName }} · {{ entry.stationName }}</p>
         <p>
+          {{ entry.operatorName }} ·
+          {{
+            entry.kind === "MEMBERSHIP_GIFT"
+              ? entry.planName
+              : entry.stationName
+          }}
+        </p>
+        <p v-if="entry.kind === 'MEMBERSHIP_GIFT'">
+          套餐版本 {{ entry.planRevision }} · 每单固定赠分
+        </p>
+        <p v-else>
           原单规则：{{
             entry.ruleVersion ? `版本 ${entry.ruleVersion}` : "系统默认"
           }}
           · 每满 1 元得 {{ entry.pointsPerYuan }} 分
         </p>
         <p>
-          {{ entry.kind === "EARN" ? "实付" : "退款" }} ¥{{ entry.amount }} ·
+          {{ entry.kind === "REFUND" ? "退款" : "实付" }} ¥{{ entry.amount }} ·
           {{ time.format(entry.recordedAt) }}
         </p>
-        <p>
+        <p v-if="entry.kind !== 'MEMBERSHIP_GIFT'">
           {{ entry.kind === "EARN" ? "支付单号" : "退款单号" }}：{{
             entry.sourceNo
           }}
         </p>
         <router-link
+          v-if="entry.kind === 'MEMBERSHIP_GIFT'"
+          :to="{
+            path: `/memberships/${entry.sourceNo}`,
+            query: { from: 'points', ...filters },
+          }"
+          >查看会员购买单：{{ entry.sourceNo }}</router-link
+        >
+        <router-link
+          v-else
           :to="{
             path: `/orders/${entry.orderNo}`,
             query: { from: 'points', ...filters },

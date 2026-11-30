@@ -17,9 +17,11 @@ public class OwnerPoints {
     private static final String OWNED =
             " FROM member_purchase m JOIN member_point_entry e ON e.purchase_id=m.id"
                     + " LEFT JOIN refund_record r ON r.refund_no=e.refund_no"
-                    + " JOIN payment_record p ON p.payment_no=COALESCE(e.payment_no,r.payment_no) AND p.tenant_id=m.tenant_id"
-                    + " JOIN charge_order o ON o.order_no=p.order_no AND o.owner_id=m.owner_id"
+                    + " LEFT JOIN payment_record p ON p.payment_no=COALESCE(e.payment_no,r.payment_no) AND p.tenant_id=m.tenant_id"
+                    + " LEFT JOIN charge_order o ON o.order_no=p.order_no AND o.owner_id=m.owner_id"
                     + " JOIN operator_tenant t ON t.id=m.tenant_id";
+    private static final String VISIBLE =
+            " WHERE m.owner_id=? AND (e.gift_purchase_id IS NOT NULL OR o.order_no IS NOT NULL)";
 
     OwnerPoints(JdbcTemplate db) {
         this.db = db;
@@ -39,22 +41,28 @@ public class OwnerPoints {
         public final String id,
                 tenantId,
                 operatorName,
-                orderNo,
-                stationName,
                 sourceNo,
                 amount,
                 delta;
+        @Schema(nullable = true, description = "仅充电实付或退款明细返回")
+        public final String orderNo, stationName;
 
-        @Schema(allowableValues = {"EARN", "REFUND"})
+        @Schema(nullable = true, description = "仅会员赠分返回购买时的套餐名称")
+        public final String planName;
+
+        @Schema(nullable = true, description = "仅会员赠分返回购买时的套餐版本")
+        public final Integer planRevision;
+
+        @Schema(allowableValues = {"EARN", "REFUND", "MEMBERSHIP_GIFT"})
         public final String kind;
 
         public final long recordedAt;
 
-        @Schema(description = "原发分规则版本，0 表示系统默认")
-        public final int ruleVersion;
+        @Schema(nullable = true, description = "充电规则版本，0 表示系统默认；会员赠分不适用")
+        public final Integer ruleVersion;
 
-        @Schema(description = "原单每满一元的积分")
-        public final int pointsPerYuan;
+        @Schema(nullable = true, description = "充电原单每满一元的积分；会员赠分不适用")
+        public final Integer pointsPerYuan;
 
         PointEntry(ResultSet row) throws SQLException {
             id = row.getString("id");
@@ -62,12 +70,18 @@ public class OwnerPoints {
             operatorName = row.getString("operator_name");
             orderNo = row.getString("order_no");
             stationName = row.getString("station_name");
-            kind = row.getString("refund_no") == null ? "EARN" : "REFUND";
+            boolean gift = row.getObject("gift_purchase_id") != null;
+            kind =
+                    gift
+                            ? "MEMBERSHIP_GIFT"
+                            : row.getString("refund_no") == null ? "EARN" : "REFUND";
+            planName = gift ? row.getString("plan_name") : null;
+            planRevision = gift ? row.getInt("plan_revision") : null;
             sourceNo = row.getString("source_no");
             amount = row.getBigDecimal("amount").toPlainString();
             delta = row.getBigDecimal("points_delta").toPlainString();
-            ruleVersion = row.getInt("rule_version");
-            pointsPerYuan = row.getInt("rate");
+            ruleVersion = gift ? null : row.getInt("rule_version");
+            pointsPerYuan = gift ? null : row.getInt("rate");
             recordedAt = row.getLong("recorded_ms");
         }
     }
@@ -93,7 +107,8 @@ public class OwnerPoints {
                 db.query(
                         "SELECT t.id AS tenant_id,t.name AS operator_name,SUM(e.points_delta) AS balance"
                                 + OWNED
-                                + " WHERE m.owner_id=? GROUP BY t.id,t.name ORDER BY t.id",
+                                + VISIBLE
+                                + " GROUP BY t.id,t.name ORDER BY t.id",
                         (row, index) -> new PointAccount(row),
                         owner);
         List<Object> params = new ArrayList<>();
@@ -111,10 +126,11 @@ public class OwnerPoints {
         List<PointEntry> entries =
                 db.query(
                         "SELECT e.id,m.tenant_id,t.name AS operator_name,o.order_no,o.station_name,"
-                                + " e.refund_no,COALESCE(e.payment_no,e.refund_no) AS source_no,COALESCE(r.amount,p.amount) AS amount,"
+                                + " m.plan_name,m.plan_revision,e.gift_purchase_id,e.refund_no,COALESCE(e.payment_no,e.refund_no,m.purchase_no) AS source_no,COALESCE(r.amount,p.amount,m.price) AS amount,"
                                 + " e.points_delta,e.recorded_ms,COALESCE(v.version_no,0) AS rule_version,COALESCE(v.points_per_yuan,1) AS rate"
                                 + OWNED
-                                + " LEFT JOIN member_point_rule v ON v.id=e.rule_id WHERE m.owner_id=?"
+                                + " LEFT JOIN member_point_rule v ON v.id=e.rule_id"
+                                + VISIBLE
                                 + scope
                                 + " ORDER BY e.id DESC LIMIT ?",
                         (row, index) -> new PointEntry(row),

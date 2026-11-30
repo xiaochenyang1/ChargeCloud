@@ -147,6 +147,13 @@ const operatorOptions = computed(() => {
       </p>
       <h3>套餐权益</h3>
       <p class="benefits">{{ p.benefits }}</p>
+      <p>
+        {{
+          p.giftPoints
+            ? `开通或续费，付款确认后赠送 ${p.giftPoints} 分。`
+            : "本套餐不赠送积分。"
+        }}
+      </p>
       <van-button type="primary" :disabled="ordering || busy" @click="buy(p)">
         购买或续费
       </van-button>

@@ -5,6 +5,7 @@ export interface MemberPlan {
   name: string;
   price: string;
   durationDays: number;
+  giftPoints: number;
   benefits: string;
   revision: number;
   published: boolean;
@@ -16,6 +17,7 @@ export interface MemberPurchase {
   operatorName: string;
   planName: string;
   planRevision: number;
+  giftPoints: number;
   benefits: string;
   price: string;
   durationDays: number;
