@@ -30,6 +30,11 @@ const router = createRouter({
       props: true,
     },
     {
+      path: "/operators/:tenantId/growth-rules",
+      component: () => import("./GrowthRulesPage.vue"),
+      props: true,
+    },
+    {
       path: "/operators/:tenantId/membership-levels",
       component: () => import("./MembershipLevelsPage.vue"),
       props: true,

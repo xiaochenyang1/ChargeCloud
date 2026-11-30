@@ -74,6 +74,12 @@ onBeforeUnmount(() => request?.abort());
     <p>
       这里展示各运营商公布的成长值门槛，不代表你的个人等级。积分余额不是成长值。
     </p>
+    <p>
+      <router-link
+        :to="{ path: '/growth', query: { tenantId: scope || undefined } }"
+        >查看我的成长值</router-link
+      >
+    </p>
     <router-link v-if="scope !== undefined" to="/membership-levels"
       >查看全部运营商</router-link
     >

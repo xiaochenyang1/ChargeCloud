@@ -1,6 +1,7 @@
 package com.starcharge.server.payment;
 
 import com.starcharge.server.admin.AdminProblem;
+import com.starcharge.server.admin.GrowthRules.GrowthRule;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,12 +20,19 @@ class PaymentLedger {
     private final Clock clock;
     private final AlipaySandbox channel;
     private final ChargingPointLedger points;
+    private final ChargingGrowthLedger growth;
 
-    PaymentLedger(JdbcTemplate db, Clock clock, AlipaySandbox channel, ChargingPointLedger points) {
+    PaymentLedger(
+            JdbcTemplate db,
+            Clock clock,
+            AlipaySandbox channel,
+            ChargingPointLedger points,
+            ChargingGrowthLedger growth) {
         this.db = db;
         this.clock = clock;
         this.channel = channel;
         this.points = points;
+        this.growth = growth;
     }
 
     static class Attempt {
@@ -182,6 +190,7 @@ class PaymentLedger {
             boolean hasMembership =
                     p.amount.compareTo(BigDecimal.ONE) >= 0
                             && points.lockMemberRules(owner, p.tenantId, clock.millis());
+            GrowthRule growthRule = growth.snapshot(p.tenantId);
             long recordedAt = clock.millis();
             db.update(
                     "INSERT INTO"
@@ -195,6 +204,7 @@ class PaymentLedger {
                     recordedAt,
                     trade.channelMs);
             if (hasMembership) points.earn(p.paymentNo, p.tenantId, recordedAt);
+            growth.earn(p, growthRule, recordedAt);
             db.update("UPDATE charge_order SET state='COMPLETED' WHERE order_no=?", p.orderNo);
         }
         db.update(

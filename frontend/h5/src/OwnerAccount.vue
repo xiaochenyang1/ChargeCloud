@@ -35,7 +35,15 @@ const route = useRoute(),
 const returnOrder = computed(() =>
   typeof route.query.orderNo === "string" &&
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(route.query.orderNo)
-    ? `/orders/${route.query.orderNo}${route.query.paymentReturn === "1" ? "?paymentReturn=1" : ""}`
+    ? router.resolve({
+        path: `/orders/${route.query.orderNo}`,
+        query: {
+          paymentReturn: route.query.paymentReturn === "1" ? "1" : undefined,
+          ...(route.query.from === "growth"
+            ? { from: "growth", tenantId: route.query.tenantId }
+            : {}),
+        },
+      }).fullPath
     : "",
 );
 const wallet = computed(
@@ -88,6 +96,14 @@ const returnPage = computed(() => {
       }).fullPath,
       label: "返回我的积分",
     };
+  if (route.query.growth === "1")
+    return {
+      path: router.resolve({
+        path: "/growth",
+        query: { tenantId: route.query.tenantId },
+      }).fullPath,
+      label: "返回我的成长值",
+    };
   if (route.query.coupons === "1")
     return {
       path: router.resolve({
@@ -107,6 +123,7 @@ const services = [
   { to: "/wallet", label: "我的钱包", icon: "balance-o" },
   { to: "/memberships", label: "我的会员", icon: "vip-card-o" },
   { to: "/membership-levels", label: "会员等级说明", icon: "medal-o" },
+  { to: "/growth", label: "我的成长值", icon: "chart-trending-o" },
   { to: "/points", label: "我的会员积分", icon: "points" },
   { to: "/coupons", label: "我的充电优惠券", icon: "coupon-o" },
 ];

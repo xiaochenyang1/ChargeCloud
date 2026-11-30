@@ -6659,6 +6659,273 @@
           }
         }
       }
+    },
+    "/api/v1/admin/operators/{tenantId}/growth-rules" : {
+      "get" : {
+        "tags" : [ "运营商成长值规则" ],
+        "summary" : "查看本运营商的成长值规则",
+        "description" : "未配置时返回版本 0、倍率 0。成长值独立于积分及付费套餐。",
+        "operationId" : "getGrowthRules",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "操作成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGrowthSettings"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      },
+      "put" : {
+        "tags" : [ "运营商成长值规则" ],
+        "summary" : "发布或暂停本运营商的成长值规则",
+        "description" : "发布后立即适用于新确认的充电实付；同号同条款重试返回原版本。",
+        "operationId" : "publishGrowthRule",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PublishGrowthRule"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "基线已过期或请求号被复用",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "操作成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGrowthRule"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/growth" : {
+      "get" : {
+        "tags" : [ "车主会员成长值" ],
+        "summary" : "查询我的成长值与来源明细",
+        "description" : "accounts 为本人所有有流水运营商的余额，items 可按 tenantId 筛选、beforeId 倒序续页。实付及退款均关联原订单和原规则；余额与增减量为整数字符串。",
+        "operationId" : "getOwnerGrowth",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效车主令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "返回本人余额及明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGrowthPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -10284,6 +10551,185 @@
           "nextAfterId" : {
             "type" : "string",
             "nullable" : true
+          }
+        }
+      },
+      "PublishGrowthRule" : {
+        "required" : [ "expectedVersion", "growthPerYuan", "requestId" ],
+        "type" : "object",
+        "properties" : {
+          "requestId" : {
+            "pattern" : "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+            "type" : "string"
+          },
+          "expectedVersion" : {
+            "maximum" : 2147483646,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "当前版本，首次为 0",
+            "format" : "int32"
+          },
+          "growthPerYuan" : {
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "每满一元的成长值；0 为暂停",
+            "format" : "int32"
+          }
+        }
+      },
+      "ApiResponseGrowthRule" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GrowthRule"
+          }
+        }
+      },
+      "GrowthRule" : {
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "growthPerYuan" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "publishedAt" : {
+            "type" : "integer",
+            "description" : "本地发布时间（Unix 毫秒）；未配置为空",
+            "format" : "int64",
+            "nullable" : true
+          }
+        }
+      },
+      "ApiResponseGrowthPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GrowthPage"
+          }
+        }
+      },
+      "GrowthAccount" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "balance" : {
+            "type" : "string"
+          }
+        }
+      },
+      "GrowthEntry" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "sourceNo" : {
+            "type" : "string"
+          },
+          "amount" : {
+            "type" : "string"
+          },
+          "delta" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "EARN", "REFUND" ]
+          },
+          "ruleVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "growthPerYuan" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "recordedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "GrowthPage" : {
+        "type" : "object",
+        "properties" : {
+          "accounts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GrowthAccount"
+            }
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GrowthEntry"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "ApiResponseGrowthSettings" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GrowthSettings"
+          }
+        }
+      },
+      "GrowthSettings" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "current" : {
+            "$ref" : "#/components/schemas/GrowthRule"
           }
         }
       }

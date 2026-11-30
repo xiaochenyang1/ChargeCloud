@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖运营商入驻与站点授权、设备建档与计费、H5 找站与扫码建单、MQTT 启停与计量、账单核算、优惠券、支付退款及钱包。会员支持购买与续费、按套餐赠积分和站点券、按充电实付计分，以及分运营商的公开等级说明；财务支持运营商每日对账、日报、月报和 Excel 导出。完整清单及待验收项见[开发进度](backend/docs/后端开发进度.md)。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖运营商入驻与站点授权、设备建档与计费、H5 找站与扫码建单、MQTT 启停与计量、账单核算、优惠券、支付退款及钱包。会员支持购买与续费、套餐赠分赠券、充电积分、公开等级说明，以及独立的成长值规则和车主流水；财务支持运营商每日对账、日报、月报和 Excel 导出。完整清单及待验收项见[开发进度](backend/docs/后端开发进度.md)。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。已有 V24 库会执行 V25，新增运营商等级版本和条款表；不修改套餐、旧购买单或赠券，也不会生成默认等级。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `25` 应各有一条记录，`success` 均为 `1`。
+3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。已有 V25 库会执行 V26，新增成长值规则和流水表；保留已有等级说明、积分、支付与退款，不给历史实付补记成长值。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `26` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -40,6 +40,7 @@ ORDER BY installed_rank;
 | [V23 会员开通与续费赠分](backend/star-charge-server/src/main/resources/db/migration/V23__membership_purchase_gift_points.sql) | 套餐配置和购买单快照新增固定赠分；积分流水支持按已付款会员购买单唯一赠送。 |
 | [V24 会员开通与续费赠券](backend/star-charge-server/src/main/resources/db/migration/V24__membership_purchase_station_coupons.sql) | 套餐可配置一张站点券；购买时锁定条款，付款后按购买单唯一发券。 |
 | [V25 运营商会员等级](backend/star-charge-server/src/main/resources/db/migration/V25__operator_membership_levels.sql) | 按运营商保存整版等级名称、成长值门槛及说明；空版本撤回，H5 只读最新公开版本。 |
+| [V26 充电成长值](backend/star-charge-server/src/main/resources/db/migration/V26__membership_charging_growth.sql) | 按运营商保存成长值规则；按原支付和退款单唯一记账，退款沿用原规则。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -213,6 +214,12 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 车主从 H5 顶部「会员套餐 → 会员等级说明」进入，无需登录或购买套餐。支持查看全部或只看一家运营商。页面展示的是公开门槛，不是车主已取得的等级；发布或撤回不会改动积分、购买权益或赠券。[接口与发布示例](backend/README.md#运营商会员等级说明)
 
+## 配置和查看会员成长值
+
+运营商管理员进入「站点管理 → 本运营商 → 成长值规则」，填写每满 1 元实付所得的成长值（0–100 的整数）并发布。未配置或发布 0 时不发放；改规则只影响之后确认的充电付款。车主无需先买套餐，会员购买、积分和优惠券抵扣金额不计入成长值。
+
+车主登录 H5 后打开「我的 → 我的成长值」，或从公开「会员等级说明」进入。可分运营商查看余额和每条记录对应的原订单。例如每满 1 元得 3 成长值：实付 5.46 元得 15；先退 0.20 元不变，再退 0.30 元扣回 3，退清余款后为 0。即使运营商已经暂停发放，退款仍按原单规则计算。此页展示真实成长值，暂不判定个人等级。[接口、计算和退款口径](backend/README.md#会员充电成长值)
+
 ## 在 H5 查看会员积分
 
 打开 H5「车主账户 → 我的会员积分」，也可从「我的会员」进入。余额按运营商分开显示。选择一家运营商可筛选流水，点击「查看来源订单」可核对原账单。
@@ -246,7 +253,7 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在已有 Apifox 项目更新接口
 
-仓库 [OpenAPI 导入文件](backend/docs/openapi.json) 含 85 个 HTTP 操作、27 个中文分组；V25 新增的 3 个操作位于「运营商会员等级」和「车主会员等级说明」。[原 Apifox 项目](https://app.apifox.com/project/9099959) `9099959` 的 `main` 分支上次确认同步至会员财务版本（74 个操作），本轮未向云端同步。
+仓库 [OpenAPI 导入文件](backend/docs/openapi.json) 含 88 个 HTTP 操作、29 个中文分组；V26 新增的 3 个操作位于「运营商成长值规则」和「车主会员成长值」。[原 Apifox 项目](https://app.apifox.com/project/9099959) `9099959` 的 `main` 分支上次确认同步至会员财务版本（74 个操作），本轮未向云端同步。
 
 后续更新可沿用已有 URL 同步任务。需要手动同步时，在「项目设置 → 导入数据 → OpenAPI/Swagger」选择更新已有接口，使用仓库的 JSON 或已重启业务服务的 `http://localhost:8080/v3/api-docs`。
 

@@ -10,11 +10,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.starcharge.server.admin.AdminProblem;
 import com.starcharge.server.admin.ChargingCoupons;
+import com.starcharge.server.admin.GrowthRules;
 import com.starcharge.server.admin.MembershipCouponOffers.GiftCouponTerms;
 import com.starcharge.server.admin.MembershipPlans;
 import com.starcharge.server.admin.PointRules;
 import com.starcharge.server.admin.PointRules.PublishPointRule;
 import com.starcharge.server.owner.OwnerPoints;
+import com.starcharge.server.owner.OwnerGrowth;
 import com.starcharge.server.security.OwnerTokens;
 import com.sun.net.httpserver.HttpServer;
 
@@ -76,6 +78,9 @@ class ChargingPaymentsTest {
     @Autowired PaymentLedger ledger;
     @Autowired OwnerPoints points;
     @Autowired PointRules pointRules;
+    @Autowired GrowthRules growthRules;
+    @Autowired OwnerGrowth growth;
+    final List<String> growthRequests = new ArrayList<>();
     @Autowired RefundLedger refunds;
     @Autowired RefundWorker refundWorker;
     @Autowired JdbcTemplate db;
@@ -112,7 +117,7 @@ class ChargingPaymentsTest {
         db.update("INSERT INTO charge_owner(phone,password_hash) VALUES(?,'fixture')", phone);
         owner = db.queryForObject("SELECT id FROM charge_owner WHERE phone=?", Long.class, phone);
         order = UUID.randomUUID().toString();
-        tradeNo = "20261129" + owner;
+        tradeNo = String.format(Locale.ROOT, "20261129%019d", owner);
         db.update(
                 "INSERT INTO"
                     + " charge_order(order_no,owner_id,client_request_id,station_id,tenant_id,device_id,gun_id,station_name,device_code,gun_no,qr_token,price_version,band,electricity_rate,service_rate,state,created_ms)"
@@ -258,6 +263,9 @@ class ChargingPaymentsTest {
             ReflectionTestUtils.setField(channel, "client", original);
             server.stop(0);
         }
+        db.update("DELETE FROM member_growth_entry WHERE order_no=?", order);
+        for (String request : growthRequests)
+            db.update("DELETE FROM member_growth_rule WHERE request_id=?", request);
         db.update(
                 "DELETE FROM member_point_entry WHERE purchase_id IN (SELECT id FROM member_purchase WHERE owner_id=?)",
                 owner);
@@ -712,6 +720,150 @@ class ChargingPaymentsTest {
             release.countDown();
             pool.shutdownNow();
         }
+    }
+
+    private void publishGrowth(int expected, int rate) {
+        GrowthRules.PublishGrowthRule request = new GrowthRules.PublishGrowthRule();
+        request.requestId = UUID.randomUUID().toString();
+        request.expectedVersion = BigDecimal.valueOf(expected);
+        request.growthPerYuan = BigDecimal.valueOf(rate);
+        long tenant =
+                db.queryForObject(
+                        "SELECT tenant_id FROM charge_order WHERE order_no=?", Long.class, order);
+        long actor =
+                db.queryForObject(
+                        "SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        growthRules.publish(actor, tenant, request);
+        growthRequests.add(request.requestId);
+    }
+
+    @Test
+    void growthEarnsOnceWithoutAMembershipAndReversesTheOriginalRate(@Autowired OwnerTokens tokens)
+            throws Exception {
+        publishGrowth(0, 3);
+        String number = payments.checkout(owner, order).paymentNo;
+        assertThrows(AdminProblem.class, () -> ledger.apply(notification(number, "6.46")));
+        assertTrue(growth.list(owner, null, null, 10).accounts.isEmpty());
+        AlipaySandbox.Trade trade = notification(number, "5.46");
+        racePointEvents(Collections.nCopies(4, () -> ledger.apply(trade)));
+        assertEquals("15", growth.list(owner, null, null, 10).accounts.get(0).balance);
+        assertTrue(points.list(owner, null, null, 10).accounts.isEmpty());
+        publishGrowth(1, 0);
+        ledger.apply(trade);
+        refunds.settle(pointRefund("0.20"), null);
+        assertEquals(1, growth.list(owner, null, null, 10).items.size());
+        RefundLedger.Work crossing = pointRefund("0.30");
+        refunds.settle(crossing, null);
+        refunds.settle(crossing, null);
+        assertEquals("12", growth.list(owner, null, null, 10).accounts.get(0).balance);
+        refunds.settle(pointRefund("4.96"), null);
+        OwnerGrowth.GrowthPage full = growth.list(owner, null, null, 10);
+        assertEquals("0", full.accounts.get(0).balance);
+        assertEquals(3, full.items.size());
+        assertEquals("-12", full.items.get(0).delta);
+        assertEquals("-3", full.items.get(1).delta);
+        assertTrue(
+                full.items.stream()
+                        .allMatch(
+                                entry ->
+                                        entry.ruleVersion == 1
+                                                && entry.growthPerYuan == 3
+                                                && entry.orderNo.equals(order)));
+        String path = "/api/v1/owners/growth", auth = "Bearer " + tokens.issue(owner);
+        http.perform(get(path)).andExpect(status().isUnauthorized());
+        http.perform(get(path).header("Authorization", auth).param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].amount").value("4.96"))
+                .andExpect(jsonPath("$.data.nextBeforeId").value(full.items.get(0).id));
+        http.perform(
+                        get(path)
+                                .header("Authorization", auth)
+                                .param("beforeId", full.items.get(0).id))
+                .andExpect(jsonPath("$.data.items[0].sourceNo").value(crossing.refundNo))
+                .andExpect(jsonPath("$.data.items[1].delta").value("15"));
+        http.perform(get(path).header("Authorization", auth).param("tenantId", "9999999"))
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        assertTrue(growth.list(owner + 100000, null, null, 10).accounts.isEmpty());
+        for (String query : Arrays.asList("tenantId=0", "beforeId=0", "size=101"))
+            http.perform(get(path + "?" + query).header("Authorization", auth))
+                    .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Transactional
+    void growthNeverBackfillsUnconfiguredOrPausedPayments() {
+        String number = payBill();
+        publishGrowth(0, 4);
+        ledger.apply(notification(number, "5.46"));
+        refunds.settle(pointRefund("5.46"), null);
+        assertTrue(growth.list(owner, null, null, 10).accounts.isEmpty());
+    }
+
+    @Test
+    @Transactional
+    void growthPauseDoesNotStopMembershipPointsOrAccrueLater() {
+        publishGrowth(0, 0);
+        activateForPoints("DEMO_A", "1");
+        String number = payBill();
+        publishGrowth(1, 100);
+        ledger.apply(notification(number, "5.46"));
+        assertEquals("5", points.list(owner, null, null, 10).accounts.get(0).balance);
+        refunds.settle(pointRefund("5.46"), null);
+        assertTrue(growth.list(owner, null, null, 10).items.isEmpty());
+    }
+
+    @Test
+    @Transactional
+    void growthDoesNotCountMembershipPurchaseOrSubYuanPayment() {
+        publishGrowth(0, 100);
+        activateForPoints("DEMO_A", "1");
+        assertTrue(growth.list(owner, null, null, 10).items.isEmpty());
+        db.update(
+                "UPDATE charge_bill SET electricity_fee=0.99,service_fee=0,discount_amount=0,payable=0.99 WHERE order_no=?",
+                order);
+        String number = payments.checkout(owner, order).paymentNo;
+        ledger.apply(notification(number, "0.99"));
+        refunds.settle(pointRefund("0.99"), null);
+        assertTrue(growth.list(owner, null, null, 10).accounts.isEmpty());
+    }
+
+    @Test
+    void growthRollsBackWithCashAndSerializesCompetingRefunds(
+            @Autowired PlatformTransactionManager manager) throws Exception {
+        publishGrowth(0, 7);
+        TransactionTemplate tx = new TransactionTemplate(manager);
+        String number = payments.checkout(owner, order).paymentNo;
+        AlipaySandbox.Trade trade = notification(number, "5.46");
+        tx.executeWithoutResult(
+                status -> {
+                    ledger.apply(trade);
+                    status.setRollbackOnly();
+                });
+        assertEquals(0, records());
+        assertTrue(growth.list(owner, null, null, 10).items.isEmpty());
+        ledger.apply(trade);
+        RefundLedger.Work first = pointRefund("2.00"), second = pointRefund("3.46");
+        tx.executeWithoutResult(
+                status -> {
+                    refunds.settle(first, null);
+                    status.setRollbackOnly();
+                });
+        assertEquals("35", growth.list(owner, null, null, 10).accounts.get(0).balance);
+        assertEquals(0, history().refunded.signum());
+        racePointEvents(
+                Arrays.asList(
+                        () -> refunds.settle(first, null),
+                        () -> refunds.settle(second, null),
+                        () -> refunds.settle(first, null)));
+        OwnerGrowth.GrowthPage page = growth.list(owner, null, null, 10);
+        assertEquals(3, page.items.size());
+        assertEquals("0", page.accounts.get(0).balance);
+        assertThrows(
+                DataAccessException.class,
+                () ->
+                        db.update(
+                                "INSERT INTO member_growth_entry(tenant_id,order_no,payment_no,earn_payment_no,refund_no,rule_version,growth_delta,recorded_ms) SELECT tenant_id,order_no,payment_no,earn_payment_no,refund_no,rule_version,growth_delta,recorded_ms FROM member_growth_entry WHERE earn_payment_no=?",
+                                number));
     }
 
     private RefundLedger.Work pointRefund(String amount) {

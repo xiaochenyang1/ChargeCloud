@@ -60,6 +60,10 @@ erDiagram
     operator_tenant ||--o{ member_point_rule : configures
     operator_tenant ||--o{ member_level_version : publishes
     member_level_version ||--o{ member_level_definition : contains
+    operator_tenant ||--o{ member_growth_rule : configures
+    member_growth_rule ||--o{ member_growth_entry : fixes_rate
+    payment_record ||--o{ member_growth_entry : scopes
+    refund_record o|--o| member_growth_entry : reverses_once
     member_point_rule o|--o{ member_point_entry : applied_version
     payment_record o|--o| member_point_entry : earns
     refund_record o|--o| member_point_entry : reverses
@@ -89,6 +93,8 @@ erDiagram
 ```
 
 一个运营商拥有多个站点。站点编号在同一运营商内唯一，站点 ID 在全平台唯一。外键保证站点归属有效，公开目录只返回已启用运营商旗下已发布且营业的站点。
+
+V26 的成长值单独记账。`member_growth_rule` 按运营商追加立即生效的规则版本，未配置时不发放。`member_growth_entry` 固化原支付、订单、运营商和规则版本；正流水按支付单唯一，负流水按退款单唯一，车主取自原订单。仅从实际流水汇总余额，不回填历史实付，不修改积分、套餐、等级说明或财务金额。
 
 V25 把会员等级说明独立于套餐、积分和购买单。`member_level_version` 以运营商和版本号为主键，保存请求号、发布时间和等级数；`member_level_definition` 按同一运营商、版本和顺序保存名称、成长值门槛和说明。整组条款与操作审计一起提交。最新版本为空表示撤回，不回退到旧说明；没有发布过的运营商没有默认等级，也不产生车主成长值。
 
@@ -240,6 +246,18 @@ Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求�
 
 等级说明与付费套餐和积分独立。发布条款只增加版本与审计，不产生车主成长值、个人等级或权益。[V25 迁移](star-charge-server/src/main/resources/db/migration/V25__operator_membership_levels.sql) · [前后端操作步骤](../README.md#发布和查看会员等级说明)
 
+## 会员充电成长值
+
+| 方法与路径 | 权限及行为 |
+| --- | --- |
+| `GET /api/v1/admin/operators/{tenantId}/growth-rules` | 仅本运营商管理员；返回 `tenantId`、`operatorName` 和 `current`。未发布时 `version=0`、`growthPerYuan=0`、`publishedAt=null`。 |
+| `PUT /api/v1/admin/operators/{tenantId}/growth-rules` | 例如 `{"requestId":"81807d7c-772c-45c8-9a42-f31324b823f9","expectedVersion":0,"growthPerYuan":3}`。倍率 0–100，0 表示暂停；发布成功返回版本、倍率和发布时间（Unix 毫秒）。同号同基线同条款重试返回原版本。请求号改作他用返回 409 `GROWTH_REQUEST_REUSED`，基线过期返回 409 `GROWTH_VERSION_CHANGED`。跨租户或仅有站长权限返回 404。 |
+| `GET /api/v1/owners/growth` | 仅限登录车主。`accounts` 汇总本人所有有过流水的运营商（退清仍显示 0）；`items` 可用 `tenantId` 筛选，按 ID 倒序，以 `beforeId` 续页。`size` 默认 20、范围 1–100；`nextBeforeId=null` 是末页。余额 `balance` 和增减量 `delta` 为整数字符串。`kind=EARN/REFUND`，`sourceNo` 为支付或退款单号，`orderNo` 可回查原订单。 |
+
+成长值不要求购买会员，和积分分开。首次核实充电付款时读取该运营商**已提交**的规则，将 `floor(实付元数) × growthPerYuan` 与原支付同事务入账；未配置、已暂停、停用运营商或不足一元不记流水。已确认的支付再次通知/查单不会重新取规则。没有历史补发，也不计入套餐购买或优惠抵扣。
+
+退款按原支付串行处理，只在渠道确认并入账后计算：`增减量 = (floor(退款后净实付) − floor(退款前净实付)) × 原单倍率`。未跨整元不写零流水；原单没发过则不扣。每条记录保留 `ruleVersion` 和对应的 `growthPerYuan`，分次退款总扣回不超过原发放量。个人等级判定不在本接口内。[迁移与约束](star-charge-server/src/main/resources/db/migration/V26__membership_charging_growth.sql) · [后台与 H5 操作](../README.md#配置和查看会员成长值)
+
 ## 会员购买、开通与续费
 
 **套餐赠券（V24）：**创建或编辑套餐可传 `giftCoupon`，例如 `{"stationId":"1","name":"月卡八折券","couponType":"DISCOUNT","payPercent":80,"minimumAmount":"3.00","validDays":7}`。固定面额用 `couponType: "FIXED"` 和 `amount`，不要同时传 `payPercent`。新建不传则不赠券；编辑省略保留原值，显式 `null` 取消。新配置必须选本运营商已发布且营业的站点，选站可用 `GET /api/v1/admin/stations?tenantId=1&publicOnly=true` 分页读取。`giftCouponStationAvailable=false` 表示已配的站点不可售，公开目录及新购暂时排除该套餐；恢复营业后即可再次购买。
@@ -346,7 +364,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V25 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V26 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

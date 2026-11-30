@@ -167,6 +167,11 @@ function refresh() {
       :to="{ path: '/points', query: { tenantId: $route.query.tenantId } }"
       >返回我的积分</router-link
     >
+    <router-link
+      v-else-if="orderNo && $route.query.from === 'growth'"
+      :to="{ path: '/growth', query: { tenantId: $route.query.tenantId } }"
+      >返回我的成长值</router-link
+    >
     <router-link v-else :to="orderNo ? '/orders' : '/account'">
       {{ orderNo ? "返回我的订单" : "返回车主账户" }}
     </router-link>
@@ -180,6 +185,9 @@ function refresh() {
           orders: '1',
           orderNo,
           paymentReturn: $route.query.paymentReturn,
+          ...($route.query.from === 'growth'
+            ? { from: 'growth', tenantId: $route.query.tenantId }
+            : {}),
         },
       }"
     >

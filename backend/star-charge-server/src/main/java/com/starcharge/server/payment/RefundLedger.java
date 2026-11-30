@@ -18,15 +18,18 @@ class RefundLedger {
     private final Clock clock;
     private final AdminStationService stations;
     private final ChargingPointLedger points;
+    private final ChargingGrowthLedger growth;
 
     RefundLedger(
             JdbcTemplate db,
             Clock clock,
             AdminStationService stations,
-            ChargingPointLedger points) {
+            ChargingPointLedger points,
+            ChargingGrowthLedger growth) {
         this.db = db;
         this.clock = clock;
         this.points = points;
+        this.growth = growth;
         this.stations = stations;
     }
 
@@ -348,5 +351,6 @@ class RefundLedger {
                 clock.millis(), channelMs,
                 w.refundNo);
         points.reverse(w.refundNo);
+        growth.reverse(w.refundNo);
     }
 }

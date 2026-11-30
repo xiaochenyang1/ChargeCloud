@@ -155,6 +155,11 @@ onMounted(init);
             </router-link>
             <router-link
               class="action"
+              :to="`/operators/${operator.id}/growth-rules`"
+              >成长值规则</router-link
+            >
+            <router-link
+              class="action"
               :to="`/operators/${operator.id}/point-rules`"
             >
               会员积分规则
