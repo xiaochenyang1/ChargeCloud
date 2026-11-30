@@ -2,6 +2,7 @@ package com.starcharge.server.admin;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Clock;
 import java.util.*;
 import javax.validation.constraints.*;
@@ -95,6 +96,18 @@ public class MembershipLevels {
             this.operatorName = operatorName;
             this.revision = revision;
             this.publishedAt = publishedAt;
+        }
+
+        public LevelDefinition atRank(int rank) {
+            return rank >= 1 && rank <= levels.size() ? levels.get(rank - 1) : null;
+        }
+
+        public LevelDefinition levelFor(BigInteger balance) {
+            for (int index = levels.size() - 1; index >= 0; index--) {
+                LevelDefinition level = levels.get(index);
+                if (balance.compareTo(BigInteger.valueOf(level.minGrowth)) >= 0) return level;
+            }
+            return null;
         }
     }
 

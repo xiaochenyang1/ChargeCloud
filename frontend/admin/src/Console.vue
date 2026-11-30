@@ -149,6 +149,11 @@ onMounted(init);
             </router-link>
             <router-link
               class="action"
+              :to="`/operators/${operator.id}/members`"
+              >会员列表</router-link
+            >
+            <router-link
+              class="action"
               :to="`/operators/${operator.id}/membership-levels`"
             >
               会员等级

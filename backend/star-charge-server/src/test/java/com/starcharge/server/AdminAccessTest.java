@@ -201,6 +201,17 @@ class AdminAccessTest {
         assertTrue(growthRules.at("/put/responses").has("409"));
         assertTrue(paths.get("/api/v1/owners/growth").at("/get/security/0").has("ownerBearer"));
         JsonNode progress = paths.get("/api/v1/owners/membership-levels").get("get");
+        JsonNode directory = paths.get("/api/v1/admin/operators/{tenantId}/members").get("get");
+        assertTrue(directory.at("/security/0").has("adminBearer"));
+        assertTrue(directory.path("responses").has("404"));
+        assertTrue(directory.path("responses").has("409"));
+        assertEquals(
+                "string",
+                spec.at("/components/schemas/DirectoryMember/properties/balance/type").asText());
+        assertTrue(
+                spec.at("/components/schemas/DirectoryMember/properties/levelRank/nullable")
+                        .asBoolean());
+        assertFalse(spec.at("/components/schemas/DirectoryMember/properties").has("phone"));
         assertTrue(progress.at("/security/0").has("ownerBearer"));
         assertTrue(progress.path("responses").has("401"));
         assertEquals(

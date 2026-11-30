@@ -1,0 +1,64 @@
+package com.starcharge.server.admin;
+
+import com.starcharge.server.common.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import javax.validation.constraints.Max;
+import javax.validation.constraints.Min;
+import org.springframework.security.core.Authentication;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@Validated
+@Tag(name = "运营商会员名单")
+@SecurityRequirement(name = "adminBearer")
+public class OperatorMemberController {
+    private final OperatorMembers members;
+
+    OperatorMemberController(OperatorMembers members) {
+        this.members = members;
+    }
+
+    @GetMapping(value = "/api/v1/admin/operators/{tenantId}/members", produces = "application/json")
+    @Operation(
+            summary = "分页查询本运营商会员名单并按成长等级筛选",
+            description = "仅本运营商管理员可读。已建充电单、会员购买单或持有本站点券的车主按 ID 升序去重，不等同付费会员。余额为整数字符串，手机号已脱敏。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "同一版本的等级说明及匹配车主",
+            useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "401",
+            description = "需要有效后台令牌",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "运营商不存在、已停用或未获运营商管理授权",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "409",
+            description = "等级说明版本已变，请从第一页重新筛选",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    public ApiResponse<OperatorMembers.MemberDirectoryPage> listOperatorMembers(
+            @Parameter(hidden = true) Authentication actor,
+            @PathVariable @Min(1) long tenantId,
+            @Parameter(description = "等级序号；省略返回全部，0 为未判级")
+                    @RequestParam(required = false)
+                    @Min(0)
+                    @Max(20)
+                    Integer rank,
+            @Parameter(description = "预期说明版本，用于筛选或续页；变更时返回 409")
+                    @RequestParam(required = false)
+                    @Min(0)
+                    Integer revision,
+            @RequestParam(defaultValue = "0") @Min(0) long afterId,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ApiResponse.success(
+                members.list((Long) actor.getPrincipal(), tenantId, rank, revision, afterId, size));
+    }
+}

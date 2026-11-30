@@ -7020,6 +7020,131 @@
           "ownerBearer" : [ ]
         } ]
       }
+    },
+    "/api/v1/admin/operators/{tenantId}/members" : {
+      "get" : {
+        "tags" : [ "运营商会员名单" ],
+        "summary" : "分页查询本运营商会员名单并按成长等级筛选",
+        "description" : "仅本运营商管理员可读。已建充电单、会员购买单或持有本站点券的车主按 ID 升序去重，不等同付费会员。余额为整数字符串，手机号已脱敏。",
+        "operationId" : "listOperatorMembers",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "rank",
+          "in" : "query",
+          "description" : "等级序号；省略返回全部，0 为未判级",
+          "required" : false,
+          "schema" : {
+            "maximum" : 20,
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "revision",
+          "in" : "query",
+          "description" : "预期说明版本，用于筛选或续页；变更时返回 409",
+          "required" : false,
+          "schema" : {
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "afterId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int64",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "等级说明版本已变，请从第一页重新筛选",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在、已停用或未获运营商管理授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "同一版本的等级说明及匹配车主",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMemberDirectoryPage"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -10902,6 +11027,58 @@
         },
         "description" : "下一级及升级差额；已达最高级时为 null",
         "nullable" : true
+      },
+      "ApiResponseMemberDirectoryPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MemberDirectoryPage"
+          }
+        }
+      },
+      "DirectoryMember" : {
+        "type" : "object",
+        "properties" : {
+          "ownerId" : {
+            "type" : "string"
+          },
+          "maskedPhone" : {
+            "type" : "string"
+          },
+          "balance" : {
+            "type" : "string"
+          },
+          "levelRank" : {
+            "type" : "integer",
+            "description" : "当前说明中的等级序号；未发布或已撤回时为 null",
+            "format" : "int32",
+            "nullable" : true
+          }
+        }
+      },
+      "MemberDirectoryPage" : {
+        "type" : "object",
+        "properties" : {
+          "guide" : {
+            "$ref" : "#/components/schemas/LevelGuide"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DirectoryMember"
+            }
+          },
+          "nextAfterId" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
       }
     },
     "securitySchemes" : {

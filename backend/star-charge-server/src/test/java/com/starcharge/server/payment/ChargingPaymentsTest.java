@@ -14,6 +14,7 @@ import com.starcharge.server.admin.GrowthRules;
 import com.starcharge.server.admin.MembershipCouponOffers.GiftCouponTerms;
 import com.starcharge.server.admin.MembershipPlans;
 import com.starcharge.server.admin.MembershipLevels;
+import com.starcharge.server.admin.OperatorMembers;
 import com.starcharge.server.admin.PointRules;
 import com.starcharge.server.admin.PointRules.PublishPointRule;
 import com.starcharge.server.owner.OwnerPoints;
@@ -772,6 +773,47 @@ class ChargingPaymentsTest {
 
     @Test
     @Transactional
+    void directoryFiltersBeforePagingAndMatchesPersonalLevelsAfterRefunds(
+            @Autowired OperatorMembers directory) {
+        long tenant = publishLevels("DEMO_A", 0, 0, 12, 15);
+        long actor =
+                db.queryForObject(
+                        "SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        memberships.create(owner, giftPlan("DEMO_A", 80));
+        for (String phone : Arrays.asList("13828800001", "13828800002")) {
+            db.update("INSERT INTO charge_owner(phone,password_hash) VALUES(?,'fixture')", phone);
+            memberships.create(
+                    db.queryForObject(
+                            "SELECT id FROM charge_owner WHERE phone=?", Long.class, phone),
+                    plan("DEMO_A", 7));
+        }
+        publishGrowth(0, 3);
+        payBill();
+        OperatorMembers.MemberDirectoryPage base =
+                directory.list(actor, tenant, 1, 1, owner - 1, 1);
+        assertEquals("138****0001", base.items.get(0).maskedPhone);
+        assertEquals(base.items.get(0).ownerId, base.nextAfterId);
+        assertEquals(
+                "138****0002",
+                directory
+                        .list(actor, tenant, 1, 1, Long.parseLong(base.nextAfterId), 1)
+                        .items
+                        .get(0)
+                        .maskedPhone);
+        OperatorMembers.DirectoryMember top =
+                directory.list(actor, tenant, 3, 1, owner - 1, 1).items.get(0);
+        assertEquals(progress(tenant).balance, top.balance);
+        assertEquals(progress(tenant).currentLevel.rank, top.levelRank.intValue());
+        refunds.settle(pointRefund("0.50"), null);
+        OperatorMembers.DirectoryMember silver =
+                directory.list(actor, tenant, 2, 1, owner - 1, 1).items.get(0);
+        assertEquals("12", silver.balance);
+        assertEquals(progress(tenant).currentLevel.rank, silver.levelRank.intValue());
+        assertTrue(directory.list(actor, tenant, 3, 1, owner - 1, 1).items.isEmpty());
+    }
+
+    @Test
+    @Transactional
     void personalLevelsFollowVerifiedRefundsAndRepublishedThresholdsWithoutGrantingMembership() {
         long tenant = publishLevels("DEMO_A", 0, 0, 11, 15);
         long other = publishLevels("DEMO_B", 0, 0, 3);
@@ -812,7 +854,7 @@ class ChargingPaymentsTest {
     @Test
     @Transactional
     void personalLevelsIgnorePurchasedPointsAndPreserveLargeGrowthBalances(
-            @Autowired OwnerTokens tokens) throws Exception {
+            @Autowired OwnerTokens tokens, @Autowired OperatorMembers directory) throws Exception {
         long tenant = publishLevels("DEMO_A", 0, 0, 5);
         String purchase = memberships.create(owner, giftPlan("DEMO_A", 80)).purchaseNo;
         memberships.prepare(owner, purchase);
@@ -824,6 +866,12 @@ class ChargingPaymentsTest {
         db.update(
                 "UPDATE member_growth_entry SET growth_delta=9007199254740993 WHERE earn_payment_no=?",
                 payment);
+        long actor =
+                db.queryForObject(
+                        "SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        assertEquals(
+                "9007199254740993",
+                directory.list(actor, tenant, 2, 1, owner - 1, 1).items.get(0).balance);
         http.perform(
                         get("/api/v1/owners/membership-levels")
                                 .header("Authorization", "Bearer " + tokens.issue(owner))

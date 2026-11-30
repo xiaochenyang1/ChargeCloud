@@ -53,15 +53,8 @@ public class OwnerMembershipLevels {
             revision = guide.revision;
             this.balance = balance;
             BigInteger total = new BigInteger(balance);
-            LevelDefinition current = guide.levels.get(0), next = null;
-            for (LevelDefinition level : guide.levels) {
-                if (BigInteger.valueOf(level.minGrowth).compareTo(total) > 0) {
-                    next = level;
-                    break;
-                }
-                current = level;
-            }
-            currentLevel = current;
+            currentLevel = guide.levelFor(total);
+            LevelDefinition next = guide.atRank(currentLevel.rank + 1);
             nextLevel = next == null ? null : new LevelUpgrade(next, total);
         }
     }
