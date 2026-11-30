@@ -18,11 +18,13 @@ class PaymentLedger {
     private final JdbcTemplate db;
     private final Clock clock;
     private final AlipaySandbox channel;
+    private final ChargingPointLedger points;
 
-    PaymentLedger(JdbcTemplate db, Clock clock, AlipaySandbox channel) {
+    PaymentLedger(JdbcTemplate db, Clock clock, AlipaySandbox channel, ChargingPointLedger points) {
         this.db = db;
         this.clock = clock;
         this.channel = channel;
+        this.points = points;
     }
 
     static class Attempt {
@@ -172,6 +174,10 @@ class PaymentLedger {
         if (!p.pending() || (!paid && !closed)) return p;
         if (paid) {
             if (!"PENDING_PAYMENT".equals(orderState)) throw AlipaySandbox.invalid();
+            db.queryForObject(
+                    "SELECT id FROM charge_owner WHERE id=(SELECT owner_id FROM charge_order WHERE order_no=?) FOR UPDATE",
+                    Long.class,
+                    p.orderNo);
             db.update(
                     "INSERT INTO"
                         + " payment_record(payment_no,tenant_id,order_no,trade_no,amount,recorded_ms,channel_ms)"
@@ -182,6 +188,7 @@ class PaymentLedger {
                     trade.tradeNo,
                     p.amount,
                     clock.millis(), trade.channelMs);
+            points.earn(p.paymentNo);
             db.update("UPDATE charge_order SET state='COMPLETED' WHERE order_no=?", p.orderNo);
         }
         db.update(

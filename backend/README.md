@@ -50,6 +50,9 @@ erDiagram
     charge_station ||--o{ charge_coupon_campaign : offers
     charge_coupon_campaign o|--o{ charge_owner_coupon : claimed_from
     charge_owner ||--o{ charge_owner_coupon : holds
+    member_purchase ||--o{ member_point_entry : qualifies
+    payment_record o|--o| member_point_entry : earns
+    refund_record o|--o| member_point_entry : reverses
     charge_station ||--o{ charge_device : hosts
     charge_device ||--o{ charge_gun : contains
     sys_admin ||--o{ sys_admin_tenant : joins
@@ -80,6 +83,8 @@ erDiagram
 站点领券活动固化运营商、站点、发行量和领取期限。车主券只允许两种来源：已结束订单的人工发券，或同站点活动的自助领取。每位车主在每个活动最多领一张；券保存领取时的条款，不随活动停止而失效。两种来源共用原账单核销记录。
 
 V20 不新增实体或改变关联：在活动和车主券上分别保存固定面额 `amount` 或支付百分比 `pay_percent`，二者必须且只能填写一个。活动领券复制条款到车主券。账单仍只关联一张已核销的券，记录的是实际抵扣金额，不是面额或百分比。
+
+V21 的 `member_point_entry` 是追加式积分明细。每条记录归属于发分时生效的会员购买单，来源只能是一笔成功的充电实付（正积分）或一笔已入账退款（负积分）。两种业务单号分别唯一，支付、退款、车主和运营商沿原流水关联。余额按车主和运营商分别汇总明细，不保存第二份可被覆盖的余额。升级不追补历史实付，也不因会员到期抹去原有积分。
 
 - [建库 SQL](sql/00_create_database.sql) 可重复执行。
 - [V1 业务迁移](star-charge-server/src/main/resources/db/migration/V1__operator_tenant_and_charge_station.sql) 创建运营商和站点表、外键、唯一约束及公开查询索引。业务服务启动时，Flyway 按版本执行迁移，并通过 `flyway_schema_history` 校验历史记录。后续版本在同一目录继续编号。
@@ -208,6 +213,14 @@ Flyway V17 在本机现有业务库创建 `member_plan`，以运营商和请求�
 
 Flyway V18 在现有业务库创建 `member_purchase` 一张表，包含购买时的套餐快照、收款商户、交易号、入账时间和权益期间。车主钱包的会员实付取自已付款购买单。[V18 迁移](star-charge-server/src/main/resources/db/migration/V18__membership_purchases.sql) · [H5 使用步骤](../README.md#在-h5-购买和续费会员)
 
+## 会员充电积分
+
+`GET /api/v1/owners/points` 使用车主 Bearer 令牌。`accounts` 返回本人有积分流水的运营商及各自余额（退清后仍可查看零余额）。`items` 按流水 ID 倒序，可传 `tenantId` 筛选；`size` 默认 20、范围 1–100，续页沿用相同筛选和上一页的 `nextBeforeId` 作为 `beforeId`。未登录返回 401，不接受代查他人账户。
+
+明细 `kind=EARN` 对应充电支付单，`kind=REFUND` 对应成功退款单。`sourceNo` 是该笔单号，`orderNo` 指向原充电订单，`amount` 是本次实付或退款金额，`recordedAt` 是本地入账毫秒时间。积分余额 `balance` 和变动 `delta` 以整数字符串返回，金额以两位小数字符串返回。
+
+首次验证充电实付入账时，以本地入账时间判断该车主在本运营商是否有已付款且 `starts_ms ≤ 入账时间 < ends_ms` 的会员权益。每单发 `floor(实付元数)` 分，不累计尾数，不对会员购买、券面额或旧支付重放发分。退款按原支付串行结算：`积分变动 = floor(退款后净实付) − floor(退款前净实付)`。积分变化为零不写明细；退款不要求会员仍有效。支付及其积分、退款及其冲回分别在同一事务提交，无单独的发分或扣分接口。[V21 迁移](star-charge-server/src/main/resources/db/migration/V21__member_charging_points.sql) · [H5 使用步骤](../README.md#在-h5-查看会员积分)
+
 ## 车主钱包交易明细
 
 `GET /api/v1/owners/wallet` 使用车主 `ownerBearer` 令牌，身份取自当前登录账号。`tenantId` 可限定运营商，`kind` 可选 `PAYMENT`（充电实付）、`MEMBERSHIP`（会员实付）、`DISCOUNT`（优惠抵扣）或 `REFUND`（已入账的原路退款）。`size` 默认 20，范围 1 至 100。翻页时把上次的 `nextCursor` 原样传入 `cursor`，并沿用原筛选。未登录或账号停用返回 401，无效游标或筛选参数返回 400。
@@ -269,7 +282,7 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 将 `nextAfterId` 作为下一次请求的 `afterId`，其值为 `null` 表示到达末页。ID 以字符串传输以保留长整型精度。参数非法返回 HTTP 400 和 `INVALID_PARAMETER`。
 
-在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V20 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
+在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V21 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
 ## 使用 Apifox 测试后台权限
 

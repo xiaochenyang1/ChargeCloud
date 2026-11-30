@@ -1,13 +1,13 @@
 # 星能充 · 本地开发
 
-业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、站点满减券与折扣券的人工发放和自助领取、支付宝沙箱支付、原路退款、车主钱包交易明细、运营商会员套餐管理、H5 会员购买与续费、运营商每日资金对账，以及财务日报、月报和 Excel 导出。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
+业务服务直接连接本机 MySQL。当前交付覆盖平台开通运营商、站点建档、站长授权、站点发布、设备与充电枪建档、站点计费版本管理，以及 H5 公开目录、扫码查价、车主登录、扫码建单、MQTT 设备启停回执、实时充电计量、车主主动停充、分段账单、站点满减券与折扣券的人工发放和自助领取、支付宝沙箱支付、原路退款、车主钱包交易明细、运营商会员套餐管理、H5 会员购买与续费、会员充电积分与明细、运营商每日资金对账，以及财务日报、月报和 Excel 导出。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。已有 V19 库会执行 V20，为活动和车主券增加支付比例；旧满减券、领取关系和核销记录原样保留，已出账金额不重算。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `20` 应各有一条记录，`success` 均为 `1`。
+3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。已有 V20 库会执行 V21，新增会员积分流水，不重算旧账、不追补历史积分。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。`version` 从 `1` 到 `21` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -35,6 +35,7 @@ ORDER BY installed_rank;
 | [V18 会员购买与续费](backend/star-charge-server/src/main/resources/db/migration/V18__membership_purchases.sql) | 创建 `member_purchase`，保存购买时的套餐内容、支付宝交易和每笔购买对应的权益起止时间。 |
 | [V19 站点自助领券](backend/star-charge-server/src/main/resources/db/migration/V19__station_coupon_campaigns.sql) | 创建 `charge_coupon_campaign`，扩展 `charge_owner_coupon` 区分人工发放和自助领取，约束每人每活动限领一张。 |
 | [V20 站点折扣券](backend/star-charge-server/src/main/resources/db/migration/V20__station_percentage_coupons.sql) | 活动与车主券各保存一种优惠：固定面额，或 1–99 的整数支付百分比；原有券均保留固定面额。 |
+| [V21 会员充电积分](backend/star-charge-server/src/main/resources/db/migration/V21__member_charging_points.sql) | 新增 `member_point_entry`，以原支付或退款单号唯一记录积分变化，并关联发分时的会员购买单。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -197,6 +198,12 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 1. 在 IDEA 用原本机 MySQL 配置重新构建并启动 `ServerApplication`，Flyway 自动创建 `member_purchase`。选择已上架的会员套餐，登录车主账号后点「购买或续费」。购买单保留下单时的价格、期限和权益，运营商后续改价时这笔订单仍按原价支付。
 2. 在购买单核对运营商、金额和有效天数，点「支付宝沙箱付款」。沿用充电支付的支付宝配置。付款后会返回原会员购买单，也可在「车主账户 → 我的会员 → 购买记录」打开订单核对付款结果。[支付宝沙箱配置](#在-idea-配置支付宝沙箱支付)
 3. 在「我的会员」查看生效权益和到期时间。首次开通或到期后重新购买，从本地确认成功付款时开始计时。同一运营商的续费接在原期限后面，新套餐的权益从该段开始时生效。不同运营商独立计算。在「我的钱包 → 会员实付」可核对金额并返回原购买单。
+
+## 在 H5 查看会员积分
+
+打开 H5「车主账户 → 我的会员积分」，也可从「我的会员」进入。余额按运营商分开显示。选择一家运营商可筛选流水，点击「查看来源订单」可核对原账单。
+
+充电实付首次入账时，若车主在该运营商的会员有效，单笔实付每满 1 元得 1 分。优惠券抵扣、购买会员本身和不足 1 元的尾数均不计分。例如实付 5.46 元得 5 分，退款 0.20 元后仍有 5 分，再退 0.30 元则剩 4 分；退清剩余 4.96 元后，该单所获积分归零。只有退款成功入账才扣分。会员到期仍可查历史积分，升级前已入账的订单不补发。[接口与规则](backend/README.md#会员充电积分)
 
 ## 在 H5 查看我的钱包
 

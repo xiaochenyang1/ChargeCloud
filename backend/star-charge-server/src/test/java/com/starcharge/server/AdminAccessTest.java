@@ -167,6 +167,11 @@ class AdminAccessTest {
         assertTrue(spec.path("openapi").asText().startsWith("3."));
         assertEquals("bearer", spec.at("/components/securitySchemes/adminBearer/scheme").asText());
         JsonNode paths = spec.get("paths");
+        JsonNode points = paths.get("/api/v1/owners/points").get("get");
+        assertTrue(points.at("/security/0").has("ownerBearer"));
+        assertTrue(points.path("responses").has("401"));
+        assertEquals("string", spec.at("/components/schemas/PointAccount/properties/balance/type").asText());
+        assertEquals("string", spec.at("/components/schemas/PointEntry/properties/delta/type").asText());
         assertTrue(paths.has("/api/v1/admin/operators"));
         JsonNode claim = paths.get("/api/v1/owners/coupon-campaigns/{campaignId}/claim").get("post");
         assertTrue(claim.at("/security/0").has("ownerBearer"));

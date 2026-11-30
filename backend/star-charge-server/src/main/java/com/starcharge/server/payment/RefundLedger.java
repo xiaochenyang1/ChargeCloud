@@ -17,10 +17,16 @@ class RefundLedger {
     private final JdbcTemplate db;
     private final Clock clock;
     private final AdminStationService stations;
+    private final ChargingPointLedger points;
 
-    RefundLedger(JdbcTemplate db, Clock clock, AdminStationService stations) {
+    RefundLedger(
+            JdbcTemplate db,
+            Clock clock,
+            AdminStationService stations,
+            ChargingPointLedger points) {
         this.db = db;
         this.clock = clock;
+        this.points = points;
         this.stations = stations;
     }
 
@@ -322,8 +328,12 @@ class RefundLedger {
                 params.toArray());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void settle(Work w, Long channelMs) {
+        db.queryForObject(
+                "SELECT payment_no FROM payment_record WHERE payment_no=? FOR UPDATE",
+                String.class,
+                w.paymentNo);
         if (db.update(
                         "UPDATE refund_order SET state='REFUNDED',lease_until_ms=0,last_issue=NULL"
                                 + " WHERE refund_no=? AND state='PROCESSING'",
@@ -337,5 +347,6 @@ class RefundLedger {
                     + " f.refund_no=?",
                 clock.millis(), channelMs,
                 w.refundNo);
+        points.reverse(w.refundNo);
     }
 }

@@ -1,6 +1,7 @@
 package com.starcharge.server.payment;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -8,6 +9,8 @@ import com.alipay.api.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.starcharge.server.admin.AdminProblem;
+import com.starcharge.server.owner.OwnerPoints;
+import com.starcharge.server.security.OwnerTokens;
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.*;
@@ -19,6 +22,8 @@ import org.springframework.test.context.*;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.net.*;
@@ -57,6 +62,7 @@ class ChargingPaymentsTest {
     @Autowired MembershipPayments memberPayments;
     @Autowired com.starcharge.server.owner.OwnerWallet wallet;
     @Autowired PaymentLedger ledger;
+    @Autowired OwnerPoints points;
     @Autowired RefundLedger refunds;
     @Autowired RefundWorker refundWorker;
     @Autowired JdbcTemplate db;
@@ -239,6 +245,9 @@ class ChargingPaymentsTest {
             ReflectionTestUtils.setField(channel, "client", original);
             server.stop(0);
         }
+        db.update(
+                "DELETE FROM member_point_entry WHERE purchase_id IN (SELECT id FROM member_purchase WHERE owner_id=?)",
+                owner);
         db.update(
                 "DELETE FROM refund_record WHERE refund_no IN (SELECT refund_no FROM refund_order"
                         + " WHERE order_no=?)",
@@ -447,6 +456,7 @@ class ChargingPaymentsTest {
 
     @Test
     void partialRefundNeedsSignedPerRequestAmountAndIdentifiers() throws Exception {
+        activateForPoints("DEMO_A", "7");
         String payment = payBill();
         String refund = refunds.apply(owner, order, application("2.00")).refundNo;
         decide(refund, true);
@@ -467,9 +477,11 @@ class ChargingPaymentsTest {
         checkAgain(refund);
         checkAgain(refund);
         assertEquals("PROCESSING", history().items.get(0).state);
+        assertEquals("5", points.list(owner, null, null, 10).accounts.get(0).balance);
         checkAgain(refund);
         checkAgain(refund);
         assertEquals("REFUNDED", history().items.get(0).state);
+        assertEquals("3", points.list(owner, null, null, 10).accounts.get(0).balance);
         assertEquals(3, queries.get());
         assertEquals(0, new BigDecimal("2.00").compareTo(history().refunded));
         assertEquals(
@@ -520,6 +532,183 @@ class ChargingPaymentsTest {
 
     private AlipaySandbox.Trade memberTrade(String number, String trade) {
         return new AlipaySandbox.Trade(number, trade, "TRADE_SUCCESS", "19.90");
+    }
+
+    private String activateForPoints(String tenant, String suffix) {
+        String purchase = memberships.create(owner, plan(tenant, 7)).purchaseNo;
+        memberships.prepare(owner, purchase);
+        memberships.apply(memberTrade(purchase, tradeNo + suffix));
+        return purchase;
+    }
+
+    private RefundLedger.Work pointRefund(String amount) {
+        String number = refunds.apply(owner, order, application(amount)).refundNo;
+        decide(number, true);
+        RefundLedger.Work work = refunds.claim(number, System.currentTimeMillis());
+        assertNotNull(work);
+        return work;
+    }
+
+    private void racePointEvents(List<Runnable> events) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(events.size());
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Void>> results = new ArrayList<>();
+            for (Runnable event : events)
+                results.add(
+                        pool.submit(
+                                () -> {
+                                    start.await();
+                                    event.run();
+                                    return null;
+                                }));
+            start.countDown();
+            for (Future<Void> result : results) result.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void memberPointsUseVerifiedNetPaymentOnceAndExposeOnlyTheOwnersEntries(
+            @Autowired OwnerTokens tokens) throws Exception {
+        activateForPoints("DEMO_A", "1");
+        String payment = payments.checkout(owner, order).paymentNo;
+        assertThrows(AdminProblem.class, () -> ledger.apply(notification(payment, "6.46")));
+        assertTrue(points.list(owner, null, null, 20).accounts.isEmpty());
+        AlipaySandbox.Trade verified = notification(payment, "5.46");
+        racePointEvents(Collections.nCopies(6, () -> ledger.apply(verified)));
+        String path = "/api/v1/owners/points";
+        String bearer = "Bearer " + tokens.issue(owner);
+        http.perform(get(path)).andExpect(status().isUnauthorized());
+        http.perform(get(path).header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accounts.length()").value(1))
+                .andExpect(jsonPath("$.data.accounts[0].balance").value("5"))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].delta").value("5"))
+                .andExpect(jsonPath("$.data.items[0].orderNo").value(order))
+                .andExpect(jsonPath("$.data.items[0].sourceNo").value(payment))
+                .andExpect(jsonPath("$.data.items[0].amount").value("5.46"));
+        long foreignTenant =
+                db.queryForObject(
+                        "SELECT id FROM operator_tenant WHERE tenant_code='DEMO_B'", Long.class);
+        http.perform(
+                        get(path)
+                                .param("tenantId", Long.toString(foreignTenant))
+                                .header("Authorization", bearer))
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        String phone = "13888882101";
+        db.update("INSERT INTO charge_owner(phone,password_hash) VALUES(?,'fixture')", phone);
+        long other =
+                db.queryForObject("SELECT id FROM charge_owner WHERE phone=?", Long.class, phone);
+        http.perform(
+                        get(path)
+                                .param("ownerId", Long.toString(owner))
+                                .header("Authorization", "Bearer " + tokens.issue(other)))
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.accounts").isEmpty());
+        for (String invalid : Arrays.asList("?size=101", "?tenantId=0", "?beforeId=0"))
+            http.perform(get(path + invalid).header("Authorization", bearer))
+                    .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void memberPointsConcurrentPartialRefundsRecalculateNetEvenAfterExpiry() throws Exception {
+        String purchase = activateForPoints("DEMO_A", "1");
+        payBill();
+        db.update("UPDATE member_purchase SET starts_ms=1,ends_ms=2 WHERE purchase_no=?", purchase);
+        RefundLedger.Work first = pointRefund("0.20"), second = pointRefund("0.30");
+        racePointEvents(
+                Arrays.asList(
+                        () -> refunds.settle(first, null), () -> refunds.settle(second, null)));
+        refunds.settle(first, null);
+        refunds.settle(second, null);
+        OwnerPoints.PointPage partial = points.list(owner, null, null, 1);
+        assertEquals("4", partial.accounts.get(0).balance);
+        assertEquals("-1", partial.items.get(0).delta);
+        assertTrue(
+                Arrays.asList(first.refundNo, second.refundNo)
+                        .contains(partial.items.get(0).sourceNo));
+        OwnerPoints.PointPage older =
+                points.list(
+                        owner,
+                        Long.valueOf(partial.accounts.get(0).tenantId),
+                        Long.valueOf(partial.nextBeforeId),
+                        1);
+        assertEquals("EARN", older.items.get(0).kind);
+        assertNull(older.nextBeforeId);
+        RefundLedger.Work rest = pointRefund("4.96");
+        refunds.settle(rest, null);
+        refunds.settle(rest, null);
+        OwnerPoints.PointPage full = points.list(owner, null, null, 10);
+        assertEquals("0", full.accounts.get(0).balance);
+        assertEquals(3, full.items.size());
+        assertEquals("REFUND", full.items.get(0).kind);
+        assertEquals("4.96", full.items.get(0).amount);
+        assertEquals("-4", full.items.get(0).delta);
+    }
+
+    @Test
+    void memberPointsDoNotBackfillAnIneligiblePaymentOrReverseItOnRefund() {
+        activateForPoints("DEMO_B", "1");
+        String expired = activateForPoints("DEMO_A", "2");
+        db.update("UPDATE member_purchase SET starts_ms=1,ends_ms=2 WHERE purchase_no=?", expired);
+        String future = activateForPoints("DEMO_A", "4");
+        long tomorrow = System.currentTimeMillis() + 86400000L;
+        db.update(
+                "UPDATE member_purchase SET starts_ms=?,ends_ms=? WHERE purchase_no=?",
+                tomorrow,
+                tomorrow + 86400000L,
+                future);
+        String pending = memberships.create(owner, plan("DEMO_A", 7)).purchaseNo;
+        memberships.prepare(owner, pending);
+        String payment = payBill();
+        db.update("UPDATE member_purchase SET starts_ms=1,ends_ms=2 WHERE purchase_no=?", future);
+        memberships.apply(memberTrade(pending, tradeNo + "3"));
+        ledger.apply(notification(payment, "5.46"));
+        refunds.settle(pointRefund("5.46"), null);
+        assertTrue(points.list(owner, null, null, 20).items.isEmpty());
+    }
+
+    @Test
+    void memberPointsNeverRoundUpOrRewardCouponValue() {
+        activateForPoints("DEMO_A", "1");
+        db.update(
+                "UPDATE charge_bill SET discount_amount=5.47,payable=0.99 WHERE order_no=?", order);
+        String payment = payments.checkout(owner, order).paymentNo;
+        ledger.apply(notification(payment, "0.99"));
+        assertEquals(1, records());
+        assertTrue(points.list(owner, null, null, 20).items.isEmpty());
+    }
+
+    @Test
+    void memberPointsRollBackWithTheCorrespondingPaymentAndRefund(
+            @Autowired PlatformTransactionManager manager) {
+        activateForPoints("DEMO_A", "1");
+        String payment = payments.checkout(owner, order).paymentNo;
+        AlipaySandbox.Trade trade = notification(payment, "5.46");
+        TransactionTemplate transaction = new TransactionTemplate(manager);
+        transaction.executeWithoutResult(
+                status -> {
+                    ledger.apply(trade);
+                    assertEquals("5", points.list(owner, null, null, 10).accounts.get(0).balance);
+                    status.setRollbackOnly();
+                });
+        assertEquals(0, records());
+        assertTrue(points.list(owner, null, null, 10).accounts.isEmpty());
+        ledger.apply(trade);
+        RefundLedger.Work work = pointRefund("5.46");
+        transaction.executeWithoutResult(
+                status -> {
+                    refunds.settle(work, null);
+                    assertEquals("0", points.list(owner, null, null, 10).accounts.get(0).balance);
+                    status.setRollbackOnly();
+                });
+        assertEquals("PROCESSING", history().items.get(0).state);
+        assertEquals(1, points.list(owner, null, null, 10).items.size());
+        refunds.settle(work, null);
+        assertEquals("0", points.list(owner, null, null, 10).accounts.get(0).balance);
     }
 
     @Test

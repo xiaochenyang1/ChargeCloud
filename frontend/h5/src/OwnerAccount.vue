@@ -66,6 +66,14 @@ const returnPage = computed(() => {
     return { path: returnOrder.value || "/orders", label: "返回我的订单" };
   if (route.query.wallet === "1")
     return { path: wallet.value, label: "返回我的钱包" };
+  if (route.query.points === "1")
+    return {
+      path: router.resolve({
+        path: "/points",
+        query: { tenantId: route.query.tenantId },
+      }).fullPath,
+      label: "返回我的积分",
+    };
   if (route.query.coupons === "1")
     return { path: "/coupons", label: "返回优惠券" };
   if (route.query.coupons === "claim")
@@ -78,6 +86,7 @@ const services = [
   { to: "/orders", label: "我的充电订单", icon: "orders-o" },
   { to: "/wallet", label: "我的钱包", icon: "balance-o" },
   { to: "/memberships", label: "我的会员", icon: "vip-card-o" },
+  { to: "/points", label: "我的会员积分", icon: "points" },
   { to: "/coupons", label: "我的充电优惠券", icon: "coupon-o" },
 ];
 const waitUntil = ref<Record<string, number>>({}),

@@ -69,6 +69,11 @@ const router = createRouter({
       component: () => import("./OwnerWallet.vue"),
     },
     {
+      path: "/points",
+      meta: { tab: "/account", title: "我的会员积分" },
+      component: () => import("./OwnerPoints.vue"),
+    },
+    {
       path: "/coupons",
       meta: { tab: "/account", title: "我的充电优惠券" },
       component: () => import("./OwnerCoupons.vue"),

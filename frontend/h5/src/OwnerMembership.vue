@@ -207,6 +207,7 @@ onBeforeUnmount(() => request?.abort());
     </template>
     <template v-else-if="!purchaseNo">
       <router-link to="/membership-plans">选购或续费会员套餐</router-link>
+      <router-link to="/points">查看我的会员积分</router-link>
       <h2>当前会员权益</h2>
       <p v-if="!loading && !error && !memberships.length">
         暂无生效的会员权益。

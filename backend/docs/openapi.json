@@ -9,6 +9,99 @@
     "description" : "Generated server url"
   } ],
   "paths" : {
+    "/api/v1/owners/points" : {
+      "get" : {
+        "tags" : [ "车主会员积分" ],
+        "summary" : "查询我的会员充电积分",
+        "description" : "accounts 返回本人各运营商的积分余额，不跨运营商合并。items 按积分流水 ID 倒序，可按 tenantId 筛选，beforeId 续页。EARN 为充电实付发分，REFUND 为退款冲回。余额和积分变化均为整数字符串；amount 是该次实付或退款金额。",
+        "operationId" : "ownerChargingPoints",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的车主令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "本人各运营商余额及本页积分明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePointPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/owners/coupon-campaigns/{campaignId}/claim" : {
       "post" : {
         "tags" : [ "站点充电优惠券" ],
@@ -6096,6 +6189,92 @@
   },
   "components" : {
     "schemas" : {
+      "ApiResponsePointPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PointPage"
+          }
+        }
+      },
+      "PointAccount" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "balance" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PointEntry" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "sourceNo" : {
+            "type" : "string"
+          },
+          "amount" : {
+            "type" : "string"
+          },
+          "delta" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "EARN", "REFUND" ]
+          },
+          "recordedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "PointPage" : {
+        "type" : "object",
+        "properties" : {
+          "accounts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PointAccount"
+            }
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PointEntry"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
       "PublishCouponCampaign" : {
         "required" : [ "claimDays", "minimumAmount", "name", "quantity", "requestId", "validDays" ],
         "type" : "object",

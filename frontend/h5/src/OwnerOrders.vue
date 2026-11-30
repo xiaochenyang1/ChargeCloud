@@ -162,6 +162,11 @@ function refresh() {
     >
       返回我的钱包
     </router-link>
+    <router-link
+      v-else-if="orderNo && $route.query.from === 'points'"
+      :to="{ path: '/points', query: { tenantId: $route.query.tenantId } }"
+      >返回我的积分</router-link
+    >
     <router-link v-else :to="orderNo ? '/orders' : '/account'">
       {{ orderNo ? "返回我的订单" : "返回车主账户" }}
     </router-link>
