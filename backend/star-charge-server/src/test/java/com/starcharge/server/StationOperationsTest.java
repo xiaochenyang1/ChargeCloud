@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.junit.jupiter.api.BeforeAll;
@@ -44,6 +45,7 @@ class StationOperationsTest {
     private static final String PAID_ORDER = "11111111-0000-0000-0000-000000000001";
     private static final String LARGE_DAY = "2024-04-01", LARGE_AMOUNT = "1543210987654321.23";
     private static final String TARIFF_FIRST = "2024-09-01", TARIFF_SECOND = "2024-09-02", TARIFF_EMPTY = "2024-09-03";
+    private static final String COUPON_SECOND = "2024-03-03", COUPON_EMPTY = "2024-03-04", COUPON_AFTER = "2024-03-05";
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
@@ -92,6 +94,7 @@ class StationOperationsTest {
         bill(large, ms(LARGE_DAY) + 100, "9.876", LARGE_AMOUNT);
         payment(large, ms(LARGE_DAY) + 100, LARGE_AMOUNT);
         seedTariffs(localDevice, foreignDevice);
+        seedCoupons(localDevice, foreignDevice);
         db.update("INSERT INTO device_alarm(device_id,kind,gun_no,source,state,opened_ms,recovered_ms,active_slot)"
                         + " VALUES(?,'GUN_FAULT','01','DEVICE_REPORT','CLOSED',?,?,NULL),"
                         + " (?,'OFFLINE','','HEARTBEAT_TIMEOUT','OPEN',?,NULL,1),"
@@ -284,6 +287,121 @@ class StationOperationsTest {
                 + " AND operation='STATION_TARIFF_ANALYSIS_EXPORT' AND reason=?", operator, station, TARIFF_FIRST + " ~ " + TARIFF_EMPTY));
     }
 
+    @Test
+    void couponAnalysisSeparatesEventDatesAndCutoffWithoutCountingRefundsOrFaceValues() throws Exception {
+        JsonNode report = payload(couponQuery(station, operator, "", NEXT, COUPON_EMPTY));
+        assertCoupon(report.path("total"), 3, 2, 1, "3.34", "33.33");
+        assertEquals(3, report.path("days").size());
+        assertEquals(NEXT, report.at("/days/0/day").asText());
+        assertCoupon(report.at("/days/0"), 2, 1, 1, "1.00", "50.00");
+        assertCoupon(report.at("/days/1"), 1, 1, 0, "2.34", "0.00");
+        assertCoupon(report.at("/days/2"), 0, 0, 0, "0.00", null);
+        assertEquals("MANUAL", report.at("/sources/0/source").asText());
+        assertCoupon(report.at("/sources/0"), 1, 1, 0, "1.00", "0.00");
+        assertEquals("CAMPAIGN", report.at("/sources/1/source").asText());
+        assertCoupon(report.at("/sources/1"), 1, 1, 1, "2.34", "100.00");
+        assertEquals("MEMBERSHIP_GIFT", report.at("/sources/2/source").asText());
+        assertCoupon(report.at("/sources/2"), 1, 0, 0, "0.00", "0.00");
+        assertCoupon(payload(couponQuery(station, operator, "", NEXT, NEXT)).path("total"), 2, 1, 0, "1.00", "0.00");
+        assertCoupon(payload(couponQuery(station, operator, "", COUPON_AFTER, COUPON_AFTER)).path("total"), 0, 1, 0, "3.21", null);
+        assertCoupon(payload(couponQuery(outsiderStation, outsider, "", NEXT, COUPON_EMPTY)).path("total"), 1, 0, 0, "0.00", "0.00");
+    }
+
+    @Test
+    void couponAnalysisProtectsQueryAndExportWithSameStationPermission() throws Exception {
+        for (String suffix : new String[] {"", "/export"}) {
+            http.perform(get(couponPath(station, suffix)).param("from", NEXT).param("to", COUPON_EMPTY)).andExpect(status().isUnauthorized());
+            couponQuery(station, outsider, suffix, NEXT, COUPON_EMPTY).andExpect(status().isNotFound());
+            couponQuery(draft, manager, suffix, NEXT, COUPON_EMPTY).andExpect(status().isNotFound());
+            couponQuery(station, manager, suffix, NEXT, COUPON_EMPTY).andExpect(status().isOk());
+            couponQuery(station, operator, suffix, COUPON_EMPTY, NEXT).andExpect(status().isBadRequest());
+            couponQuery(station, operator, suffix, NEXT, "2024-04-02").andExpect(status().isBadRequest());
+        }
+        JsonNode empty = payload(couponQuery(draft, operator, "", NEXT, "2024-04-01"));
+        assertEquals(31, empty.path("days").size());
+        assertCoupon(empty.path("total"), 0, 0, 0, "0.00", null);
+    }
+
+    @Test
+    void couponWorkbookPreservesAmountsAndPercentagesAndAuditsDownload() throws Exception {
+        byte[] bytes = couponQuery(station, operator, "/export", NEXT, COUPON_EMPTY).andExpect(status().isOk())
+                .andExpect(content().contentType(FinancialReportController.XLSX)).andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            Sheet summary = workbook.getSheet("渠道汇总"), days = workbook.getSheet("每日明细");
+            assertEquals(3, days.getLastRowNum());
+            assertEquals(COUPON_SECOND, days.getRow(2).getCell(0).getStringCellValue());
+            assertEquals(2.34, days.getRow(2).getCell(3).getNumericCellValue(), 0.000001);
+            assertNull(days.getRow(3).getCell(5, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL));
+            assertEquals(3.34, summary.getRow(4).getCell(3).getNumericCellValue(), 0.000001);
+            assertEquals(0.3333, summary.getRow(4).getCell(5).getNumericCellValue(), 0.000001);
+            assertEquals("0.00%", summary.getRow(4).getCell(5).getCellStyle().getDataFormatString());
+        }
+        assertEquals(1L, id("SELECT COUNT(*) FROM sys_operation_log WHERE admin_id=? AND station_id=?"
+                + " AND operation='STATION_COUPON_ANALYSIS_EXPORT' AND reason=?", operator, station, NEXT + " ~ " + COUPON_EMPTY));
+    }
+
+    private static void assertCoupon(JsonNode figures, int issued, int redeemed, int issuedRedeemed, String amount, String percent) {
+        assertEquals(issued, figures.path("issuedCount").asInt(-1));
+        assertEquals(redeemed, figures.path("redeemedCount").asInt(-1));
+        assertEquals(issuedRedeemed, figures.path("issuedRedeemedCount").asInt(-1));
+        assertEquals(amount, figures.path("discountAmount").textValue());
+        JsonNode rate = figures.path("issuedRedemptionPercent");
+        if (percent == null) assertTrue(rate.isNull());
+        else assertEquals(percent, rate.textValue());
+    }
+
+    private void seedCoupons(long localDevice, long foreignDevice) {
+        long first = ms(NEXT), second = ms(COUPON_SECOND), after = ms(COUPON_AFTER);
+        long until = ms("2024-03-06"), owner = id("SELECT id FROM charge_owner WHERE phone='13900006543'");
+        manualCoupon(station, owner, operator, PAID_ORDER, first - 1, until, PAID_ORDER, first);
+        String late = discountedOrder(localDevice, after, "3.21");
+        manualCoupon(station, owner, operator, PAID_ORDER, second, until, late, after);
+        String foreign = order(foreignDevice, "AWAITING_REVIEW", first, first + 1000);
+        manualCoupon(outsiderStation, owner, outsider, foreign, first + 2000, until, null, null);
+
+        String campaignKey = UUID.randomUUID().toString();
+        db.update("INSERT INTO charge_coupon_campaign(tenant_id,station_id,published_by,request_id,name,amount,pay_percent,minimum_amount,"
+                + "valid_days,quantity,remaining,published_ms,claim_until_ms,level_reserved,benefit_revision,min_level_rank)"
+                + " VALUES(?,?,?,?,'等级券',NULL,80,0,5,10,9,?,?,TRUE,1,1)", tenant, station, operator, campaignKey, first - 1000, until);
+        long campaign = id("SELECT id FROM charge_coupon_campaign WHERE request_id=?", campaignKey);
+        String redeemed = discountedOrder(localDevice, second, "2.34");
+        db.update("INSERT INTO charge_owner_coupon(coupon_no,station_id,owner_id,campaign_id,name,amount,pay_percent,minimum_amount,"
+                + "issued_ms,expires_ms,used_order,used_ms) VALUES(?,?,?,?,'等级券',NULL,80,0,?,?,?,?)",
+                UUID.randomUUID().toString(), station, owner, campaign, first, until, redeemed, second);
+
+        db.update("INSERT INTO member_coupon_offer(tenant_id,station_id,station_name,name,amount,minimum_amount,valid_days)"
+                + " VALUES(?,?,'测试站','报表套餐券',30,0,5)", tenant, station);
+        long gift = id("SELECT id FROM member_coupon_offer WHERE tenant_id=? AND name='报表套餐券'", tenant);
+        String planKey = UUID.randomUUID().toString();
+        db.update("INSERT INTO member_plan(tenant_id,request_id,name,price,duration_days,benefits,gift_coupon_id)"
+                + " VALUES(?,?,'报表套餐',19.90,30,'赠券',?)", tenant, planKey, gift);
+        long plan = id("SELECT id FROM member_plan WHERE request_id=?", planKey);
+        String purchase = "M" + UUID.randomUUID().toString().replace("-", "");
+        db.update("INSERT INTO member_purchase(purchase_no,owner_id,tenant_id,plan_id,plan_revision,request_id,plan_name,price,duration_days,"
+                + "benefits,state,created_ms,trade_no,recorded_ms,starts_ms,ends_ms,gift_coupon_id)"
+                + " VALUES(?,?,?,?,1,?,'报表套餐',19.90,30,'赠券','PAID',?,?,?,?,?,?)",
+                purchase, owner, tenant, plan, UUID.randomUUID().toString(), first - 1, purchase, first + 1, first + 1, until, gift);
+        db.update("INSERT INTO charge_owner_coupon(coupon_no,station_id,owner_id,membership_purchase_no,gift_coupon_id,name,amount,"
+                + "minimum_amount,issued_ms,expires_ms) VALUES(?,?,?,?,?,'报表套餐券',30,0,?,?)",
+                UUID.randomUUID().toString(), station, owner, purchase, gift, first + 1, until);
+    }
+
+    private String discountedOrder(long device, long used, String discount) {
+        String number = order(device, "PENDING_PAYMENT", used - 2000, used - 1000);
+        bill(number, used, "10.000", "10.00");
+        BigDecimal amount = new BigDecimal(discount);
+        db.update("UPDATE charge_bill SET discount_amount=?,payable=? WHERE order_no=?",
+                amount, new BigDecimal("10.00").subtract(amount), number);
+        return number;
+    }
+
+    private void manualCoupon(long stationId, long owner, long actor, String order, long issued, long expires, String usedOrder, Long used) {
+        db.update("INSERT INTO charge_owner_coupon(coupon_no,station_id,owner_id,source_order,issued_by,request_id,name,amount,"
+                + "minimum_amount,issued_ms,expires_ms,used_order,used_ms) VALUES(?,?,?,?,?,?,'人工券',20,0,?,?,?,?)",
+                UUID.randomUUID().toString(), stationId, owner, order, actor, UUID.randomUUID().toString(), issued, expires, usedOrder, used);
+    }
+
     private static void assertTariff(JsonNode item, int segments, String energy, String electricity, String service, String gross) {
         assertEquals(segments, item.path("segmentCount").asInt(-1));
         assertEquals(energy, item.path("energyKwh").textValue());
@@ -388,6 +506,13 @@ class StationOperationsTest {
     }
 
     private static String operatorPath(long tenant, String suffix) { return "/api/v1/admin/operators/" + tenant + "/operations" + suffix; }
+
+    private static String couponPath(long station, String suffix) { return "/api/v1/admin/stations/" + station + "/coupon-analysis" + suffix; }
+
+    private ResultActions couponQuery(long station, long actor, String suffix, String from, String to) throws Exception {
+        return http.perform(get(couponPath(station, suffix)).param("from", from).param("to", to)
+                .header("Authorization", "Bearer " + tokens.issue(actor)));
+    }
 
     private ResultActions operatorQuery(long actor, long tenant, String suffix, String from, String to, String... ranking) throws Exception {
         MockHttpServletRequestBuilder request = get(operatorPath(tenant, suffix)).param("from", from).param("to", to)

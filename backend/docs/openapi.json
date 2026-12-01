@@ -8988,6 +8988,206 @@
         } ]
       }
     }
+,
+    "/api/v1/admin/stations/{stationId}/coupon-analysis" : {
+      "get" : {
+        "tags" : [ "站点优惠券使用分析" ],
+        "summary" : "查询站点优惠券使用分析",
+        "description" : "北京时间：发放按到账日，核销按出账核销日。活动含公开与等级领取。期内发券核销率仅以区间内到账的券为分母，统计至所选结束日。优惠取原账单，不因退款冲减。",
+        "operationId" : "stationCouponAnalysis",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期或站点参数无效，或区间超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "区间汇总、按来源汇总及每日明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseStationCouponReport"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或无本站权限",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/coupon-analysis/export" : {
+      "get" : {
+        "tags" : [ "站点优惠券使用分析" ],
+        "summary" : "导出站点优惠券使用分析 Excel",
+        "description" : "导出渠道汇总及每日明细，并记录导出审计。",
+        "operationId" : "exportStationCouponAnalysis",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期或站点参数无效，或区间超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "优惠券使用分析工作簿",
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或无本站权限",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    }
   },
   "components" : {
     "schemas" : {
@@ -13972,6 +14172,150 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/OperationsDay"
+            }
+          }
+        }
+      }
+,
+      "ApiResponseStationCouponReport" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/StationCouponReport"
+          }
+        }
+      },
+      "CouponAnalysisDay" : {
+        "type" : "object",
+        "properties" : {
+          "issuedCount" : {
+            "type" : "integer",
+            "description" : "区间内到账券数，含主动领取、人工发放及套餐赠送",
+            "format" : "int64"
+          },
+          "redeemedCount" : {
+            "type" : "integer",
+            "description" : "区间内出账核销券数，可包含区间前发放的券",
+            "format" : "int64"
+          },
+          "issuedRedeemedCount" : {
+            "type" : "integer",
+            "description" : "本行到账券中，截至所选结束日已核销的张数",
+            "format" : "int64"
+          },
+          "day" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "issuedRedemptionPercent" : {
+            "type" : "string",
+            "description" : "本行到账券截至所选结束日的核销百分比，四舍五入到两位；无发放时为 null",
+            "nullable" : true
+          },
+          "discountAmount" : {
+            "type" : "string",
+            "description" : "出账核销券对应的账单原优惠合计（元），不因退款冲减"
+          }
+        }
+      },
+      "CouponFigures" : {
+        "type" : "object",
+        "properties" : {
+          "issuedCount" : {
+            "type" : "integer",
+            "description" : "区间内到账券数，含主动领取、人工发放及套餐赠送",
+            "format" : "int64"
+          },
+          "redeemedCount" : {
+            "type" : "integer",
+            "description" : "区间内出账核销券数，可包含区间前发放的券",
+            "format" : "int64"
+          },
+          "issuedRedeemedCount" : {
+            "type" : "integer",
+            "description" : "本行到账券中，截至所选结束日已核销的张数",
+            "format" : "int64"
+          },
+          "issuedRedemptionPercent" : {
+            "type" : "string",
+            "description" : "本行到账券截至所选结束日的核销百分比，四舍五入到两位；无发放时为 null",
+            "nullable" : true
+          },
+          "discountAmount" : {
+            "type" : "string",
+            "description" : "出账核销券对应的账单原优惠合计（元），不因退款冲减"
+          }
+        }
+      },
+      "CouponSourceFigures" : {
+        "type" : "object",
+        "properties" : {
+          "issuedCount" : {
+            "type" : "integer",
+            "description" : "区间内到账券数，含主动领取、人工发放及套餐赠送",
+            "format" : "int64"
+          },
+          "redeemedCount" : {
+            "type" : "integer",
+            "description" : "区间内出账核销券数，可包含区间前发放的券",
+            "format" : "int64"
+          },
+          "issuedRedeemedCount" : {
+            "type" : "integer",
+            "description" : "本行到账券中，截至所选结束日已核销的张数",
+            "format" : "int64"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "MANUAL", "CAMPAIGN", "MEMBERSHIP_GIFT" ]
+          },
+          "issuedRedemptionPercent" : {
+            "type" : "string",
+            "description" : "本行到账券截至所选结束日的核销百分比，四舍五入到两位；无发放时为 null",
+            "nullable" : true
+          },
+          "discountAmount" : {
+            "type" : "string",
+            "description" : "出账核销券对应的账单原优惠合计（元），不因退款冲减"
+          }
+        }
+      },
+      "StationCouponReport" : {
+        "type" : "object",
+        "properties" : {
+          "stationId" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/CouponFigures"
+          },
+          "sources" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CouponSourceFigures"
+            }
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CouponAnalysisDay"
             }
           }
         }

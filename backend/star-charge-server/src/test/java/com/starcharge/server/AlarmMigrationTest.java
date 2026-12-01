@@ -57,13 +57,13 @@ class AlarmMigrationTest {
         Object ticketsAtV30 = db.queryForList("SELECT * FROM station_fault_ticket ORDER BY id");
         Object alarmsAtV30 = db.queryForList(alarms);
         Object recordsAtV30 = db.queryForList(records);
-        Flyway latest = Flyway.configure().dataSource(source).load();
-        assertEquals(1, latest.migrate().migrationsExecuted);
-        latest.validate();
+        Flyway toV31 = Flyway.configure().dataSource(source).target("31").load();
+        assertEquals(1, toV31.migrate().migrationsExecuted);
+        toV31.validate();
         assertEquals(checksumsAtV30, db.queryForList(checksums + " LIMIT 30"));
         assertEquals(ticketsAtV30, db.queryForList("SELECT * FROM station_fault_ticket ORDER BY id"));
         assertEquals(alarmsAtV30, db.queryForList(alarms));
         assertEquals(recordsAtV30, db.queryForList(records));
-        assertEquals(0, latest.migrate().migrationsExecuted);
+        assertEquals(0, toV31.migrate().migrationsExecuted);
     }
 }

@@ -316,6 +316,15 @@ class AdminAccessTest {
             assertEquals("站点峰谷时段分析", operation.at("/tags/0").asText());
         }
         assertEquals("string", spec.at("/components/schemas/TariffFigures/properties/grossAmount/type").asText());
+        String couponAnalysis = "/api/v1/admin/stations/{stationId}/coupon-analysis";
+        for (String path : Arrays.asList(couponAnalysis, couponAnalysis + "/export")) {
+            JsonNode operation = paths.get(path).get("get");
+            assertTrue(operation.at("/security/0").has("adminBearer"));
+            assertTrue(operation.path("responses").has("404"));
+            assertEquals("站点优惠券使用分析", operation.at("/tags/0").asText());
+        }
+        assertEquals("string", spec.at("/components/schemas/CouponFigures/properties/discountAmount/type").asText());
+        assertTrue(spec.at("/components/schemas/CouponFigures/properties/issuedRedemptionPercent/nullable").asBoolean());
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());
@@ -348,7 +357,7 @@ class AdminAccessTest {
                     assertTrue(tag.asText().matches(".*[\\p{IsHan}].*"), operationId);
                 }
                 if (Arrays.asList("exportFinancialReport", "exportStationOperations", "exportOperatorOperations", "exportStationUtilization",
-                        "exportStationTariffAnalysis").contains(operationId)) {
+                        "exportStationTariffAnalysis", "exportStationCouponAnalysis").contains(operationId)) {
                     JsonNode binary = operation.at("/responses/200/content").path(com.starcharge.server.admin.FinancialReportController.XLSX).path("schema");
                     assertEquals("string", binary.path("type").asText());
                     assertEquals("binary", binary.path("format").asText());

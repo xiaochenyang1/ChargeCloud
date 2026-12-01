@@ -105,6 +105,11 @@ const router = createRouter({
       component: () => import("./StationTariffAnalysisPage.vue"),
       props: true,
     },
+    {
+      path: "/stations/:stationId/coupon-analysis",
+      component: () => import("./StationCouponAnalysisPage.vue"),
+      props: true,
+    },
   ],
 });
 router.beforeEach((to) =>

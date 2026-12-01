@@ -174,6 +174,12 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 2. 在图表切换电量或分段原金额，下方可按峰、平、谷或未分类查看每日明细。统计使用历史账单，不用现行费率重算；跨日会话全部分段归结束日，不按自然日估算拆分。
 3. 点击「导出当前报表 Excel」，按已展示的日期范围重新读取，导出全部时段。分段原金额未按单舍入，也不等于应付或实收。[统计口径与接口](backend/README.md#站点峰谷时段分析)
 
+## 查看站点优惠券使用分析
+
+1. 本地运行 V38 时，先重启业务服务，让 Flyway V32 增加报表索引。运营商管理员或获授权站长进入「站点管理 → 本站更多操作 → 优惠券使用分析」，按北京时间查询最多 31 天。
+2. 按人工发券、活动领取（含等级权益）和套餐赠券查看渠道汇总，可切换每日到账、核销和账单优惠趋势。本批核销率只统计所选期间到账的券，并以所选结束日为截止，不用当期全部核销量除以发券量。
+3. 点击「导出当前报表 Excel」，导出当前显示日期的渠道汇总和每日明细。优惠额取出账时实际抵扣，不是券面额，也不因后续退款冲减。[统计口径与接口](backend/README.md#站点优惠券使用分析)
+
 ## 在本机验证扫码启动充电
 
 1. 在运营后台选一个已发布、营业中且有生效费率的站点，进入「设备与充电枪」。按上一节启动设备服务和持续运行的模拟器，确认目标枪显示「在线」「空闲」。
@@ -318,6 +324,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 ## 在已有 Apifox 项目更新接口
 
 [原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V37。重新导出的 108 个 HTTP 操作、38 个中文分组已与 [V37 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/e0c5223457024b521966e21c104994b07333fa38/backend/docs/openapi.json)按方法、路径和分组名称核对。「站点峰谷时段分析」新增查询与 Excel 导出两个接口，均保留 `adminBearer`。
+
+本地 V38 [OpenAPI](backend/docs/openapi.json)新增「站点优惠券使用分析」查询与导出，共 110 个操作、39 个分组。V38 尚未推送或导入 Apifox。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 

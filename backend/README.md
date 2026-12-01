@@ -216,6 +216,19 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 同前缀 `GET /export` 使用相同参数和权限，生成「时段汇总 / 每日时段明细」工作簿并记录操作审计。Excel 超出 15 位有效数字的值以文本保全精度。查询与导出分别取一致快照，期间新增账单可能改变结果。**无 SQL 变更。** [操作指南](../README.md#查看站点峰谷时段分析) · [OpenAPI](docs/openapi.json)
 
+## 站点优惠券使用分析
+
+运营商管理员或获授权站长使用 `GET /api/v1/admin/stations/{stationId}/coupon-analysis?from=2024-03-02&to=2024-03-04`。未获本站授权返回 404；日期按北京时间，含起止日，范围为 1–31 天。返回区间 `total`、来源 `sources` 和每日 `days`，空白日和无数据来源补零。来源按券本身的记录识别：`MANUAL` 人工、`CAMPAIGN` 活动领取（含等级权益）、`MEMBERSHIP_GIFT` 套餐赠送，不依据活动当前设置重分历史。
+
+| 字段 | 口径 |
+| --- | --- |
+| `issuedCount` | 区间内实际到账券数，按 `issued_ms`；活动配置量或未领库存不计。 |
+| `redeemedCount` | 区间内出账核销券数，按 `used_ms`；允许券在区间前到账。 |
+| `discountAmount` | 核销关联唯一账单的 `discount_amount` 合计，返回两位小数的元金额字符串。不是面额或实收；不关联支付退款流水，部分或全额退款都不冲减此前核销。 |
+| `issuedRedeemedCount` / `issuedRedemptionPercent` | 本行到账券中，截至查询结束日末已核销的数量和百分比。每日行以当天到账为分母，仍统一统计到所选结束日。百分比保留两位、不带 `%`，无到账券时为 `null`。 |
+
+同前缀 `GET /export` 导出「渠道汇总 / 每日明细」并留审计，重取同日期范围的数据快照。Flyway [V32](star-charge-server/src/main/resources/db/migration/V32__station_coupon_usage_analysis.sql)仅在 `charge_owner_coupon` 增加按站点加到账或核销时间的两个索引，不回填或重算历史数据。[操作指南](../README.md#查看站点优惠券使用分析) · [OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)
