@@ -19,6 +19,7 @@ import "../../shared/theme.css";
 import "./style.css";
 const pinia = createPinia(),
   session = useSession(pinia);
+const numericQuery = (value: unknown) => typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value) ? value : undefined;
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
@@ -72,6 +73,21 @@ const router = createRouter({
     {
       path: "/stations/:stationId/equipment",
       component: () => import("./EquipmentPage.vue"),
+      props: true,
+    },
+    {
+      path: "/stations/:stationId/device-alarms",
+      component: () => import("./DeviceAlarmsPage.vue"),
+      props: (route) => ({ stationId: route.params.stationId, alarmId: numericQuery(route.query.alarmId) }),
+    },
+    {
+      path: "/stations/:stationId/fault-tickets",
+      component: () => import("./FaultTicketsPage.vue"),
+      props: (route) => ({ stationId: route.params.stationId, alarmId: numericQuery(route.query.alarmId), ticketId: numericQuery(route.query.ticketId) }),
+    },
+    {
+      path: "/stations/:stationId/operations",
+      component: () => import("./StationOperationsPage.vue"),
       props: true,
     },
   ],

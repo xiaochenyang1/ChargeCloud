@@ -138,6 +138,52 @@ V6 将草稿及发布版本写入 `charge_price_rule`，常规日及节假日的
 
 已登记的设备由运营商管理员签发 32 字节随机密钥。MQTT 消息包含 `report` 字符串和 `signature` 字符串。设备对 UTF-8 的「设备编号、一个换行符、原始 report 字符串」用原始密钥做 HMAC-SHA256，并将签名编码为标准 Base64。网关以 `X-Device-Signature` 转发签名，以原始 report 为 JSON 请求体。`reportedAt` 使用 Unix 毫秒，`online` 为布尔，`guns` 为枪号到状态的映射，下线时传空对象。收取完整快照后，缺席的枪位标为 `UNKNOWN`。重复和乱序报告保持原状态。设备服务暂停期间积压的过期消息不能刷新在线时间。[设备模拟器操作步骤](../README.md#在本机联调设备模拟器与心跳)
 
+## 设备告警管理
+
+功能 V31 使用 [Flyway V28](star-charge-server/src/main/resources/db/migration/V28__device_alarms.sql) 新建 `device_alarm` 与 `device_alarm_record`，不回填历史告警。签名快照上报枪位 `FAULT` 生成严重告警；已上线设备主动下线或心跳超时生成警告，来源分别为 `DEVICE_REPORT` 和 `HEARTBEAT_TIMEOUT`。新建未上报的设备不告警，单独轮换密钥也不触发。恢复和复发按设备及枪位判定；缺报、`UNKNOWN` 或掉线不视为枪故障恢复。
+
+使用后台令牌；所属运营商管理员及获授权的本站站长可读写。前缀为 `/api/v1/admin/stations/{stationId}/device-alarms`：
+
+| 方法和子路径 | 说明 |
+| --- | --- |
+| `GET` | 按告警 ID 倒序；支持 `kind`（`OFFLINE`、`GUN_FAULT`、`START_TIMEOUT`、`STOP_TIMEOUT`、`START_REJECTED`、`CHARGE_FAULT`）、`state`（`OPEN`、`PROCESSING`、`CLOSED`）、`beforeId`、`size`。 |
+| `GET /{alarmId}` | 查看 `alarm` 与按时间顺序保存的人工 `records`。设备类告警的 `recoveredAt` 是实际恢复的 Unix 毫秒，未确认时为 `null`。 |
+| `POST /{alarmId}/actions` | `{"action":"PROCESS","note":"已通知维修"}`；也可用 `CLOSE` 直接关闭待处理告警或关闭处理中告警。说明必填，最多 500 字符；重复或不适用的流转返回 409。 |
+
+V32 扩展原有接口，不增加路径。订单类告警返回 `orderNo`、`sessionId` 和 `commandId`，核实状态为 `PENDING`（待核实）、`STARTED`（供电）、`REJECTED`（确认未启动）、`ENDED`（会话已结束）或 `CONFIRMED`（已确认异常）。`verifiedAt` 是服务端接受核实证据的时间，采用 Unix 毫秒，不表示设备恢复。启动超时等待同一会话的有效启、拒、结束回执；停充超时等到同一会话已结束才核实，确认仍供电只会续期原停充指令。启动明确拒绝、原会话在故障枪位结束分别记录独立异常，不从自由文本推断故障。
+
+[Flyway V29](star-charge-server/src/main/resources/db/migration/V29__charging_session_alarms.sql) 重建告警与记录表的约束并保留既有编号和记录，不回填已结束订单的历史异常。升级前备份数据库并停止旧版业务服务的写入。人工关闭不修改设备、枪或订单状态。没有权限的站点或其告警统一返回 404。本轮不推断过温、电压或电流异常。[操作指南](../README.md#查看和处理站点设备告警) · [OpenAPI](docs/openapi.json)
+
+## 站点故障工单
+
+V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__station_fault_tickets.sql) 新建 `station_fault_ticket` 和 `station_fault_ticket_record`。一条告警只能创建一张工单，不自动给历史告警补单。告警详情新增可空的 `faultTicketId`。工单流转独立于告警恢复、枪位状态和充电订单核实。
+
+前缀为 `/api/v1/admin/stations/{stationId}/fault-tickets`。使用后台令牌，限定所属运营商管理员和获本站授权的站长。非本站的告警、工单或处理人不可引用。
+
+| 方法和子路径 | 说明 |
+| --- | --- |
+| `GET` | 按工单 ID 倒序；可传 `state`、`beforeId`、`size`，用 `nextBeforeId` 续页。 |
+| `POST` | 传 `{"alarmId":"8","note":"检查枪位"}`；重复建单返回原工单，保留原说明。 |
+| `GET /{ticketId}` | 返回 `ticket`、`records`、当前账号的 `availableActions` 及可选 `assignees`。 |
+| `POST /{ticketId}/actions` | 传 `action`、`expectedRevision` 和非空 `note`，分派时还须传字符串 `assigneeId`。版本冲突或动作不适用返回 409。 |
+
+新工单为 `OPEN`。`ASSIGN` 进入 `ASSIGNED`，处理期间可改派。只有当前处理人可 `SUBMIT` 进入 `AWAITING_ACCEPTANCE`；本站管理账号可 `RETURN` 退回原处理人或 `ACCEPT` 进入 `ACCEPTED`。每次操作的说明、经办人和时间同事务留痕。仓库 [OpenAPI](docs/openapi.json) 可导入 Apifox。[后台操作指南](../README.md#从设备告警创建故障工单)
+
+## 站点运营统计
+
+运营商管理员或获授权站长使用 `GET /api/v1/admin/stations/{stationId}/operations?from=2024-02-28&to=2024-03-01`，按北京时间查询含起止日的 1–31 个自然日。接口返回 `total` 区间汇总和升序 `days`，空白日补零。无权读取的站点返回 404。
+
+| 指标 | 统计口径 |
+| --- | --- |
+| `createdOrders` | 按 `charge_order.created_ms` 计数，含未启动、待结算和已取消订单。 |
+| `billedOrders`、`energyKwh` | 唯一账单的已核定电量，含零元账单，整笔按会话结束日归属；无结束时间或未出账不计。不是逐时实时电量。 |
+| `paidAmount`、`refundedAmount`、`netAmount` | 本站成功充电支付和退款流水各按 `recorded_ms` 入账，净收款等于实收减成功退款，可以为负。不含会员、不使用渠道交易日或导入账单日期。 |
+| `alarms`、`faultAlarms` | 所有告警按首次发生日计数，不因关单或恢复减少；故障告警是枪故障与故障停充的记录数，不是设备数。 |
+
+`GET /api/v1/admin/stations/{stationId}/operations/export` 使用相同参数、授权和口径生成 XLSX「运营汇总 / 每日明细」，记录导出人、站点和日期范围。金额与电量在接口中用十进制字符串返回；Excel 中超过 15 位有效数字的值以文本保存以免丢精度。每次查询或导出按自身一致性快照读取，两次请求之间的数据变化可反映在导出中。
+
+[Flyway V31](star-charge-server/src/main/resources/db/migration/V31__station_operations_indexes.sql) 只新增按站点、设备与时间组合的索引，不改历史记录，也不新建物化统计表。[操作指南](../README.md#查看站点运营统计) · [OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

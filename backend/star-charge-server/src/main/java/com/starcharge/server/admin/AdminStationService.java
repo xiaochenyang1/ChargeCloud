@@ -17,11 +17,15 @@ public class AdminStationService {
             "JOIN sys_role r ON r.id = g.role_id " +
             "JOIN operator_tenant t ON t.id = g.tenant_id " +
             "JOIN sys_admin a ON a.id = g.admin_id " +
-            "WHERE g.admin_id = ? AND g.tenant_id = s.tenant_id AND t.enabled = TRUE AND a.enabled = TRUE AND ";
-    private static final String CAN_PUBLISH = GRANTS + "r.role_code = 'OPERATOR_ADMIN')";
-    private static final String CAN_READ = GRANTS + "(r.role_code = 'OPERATOR_ADMIN' OR " +
+            "WHERE g.tenant_id = s.tenant_id AND t.enabled = TRUE AND a.enabled = TRUE AND g.admin_id = ";
+    private static final String CAN_PUBLISH = GRANTS + "? AND r.role_code = 'OPERATOR_ADMIN')";
+    private static final String CAN_READ = equipmentGrant("?");
+
+    static String equipmentGrant(String adminIdExpression) {
+        return GRANTS + adminIdExpression + " AND (r.role_code = 'OPERATOR_ADMIN' OR " +
             "(r.role_code = 'STATION_MANAGER' AND EXISTS (SELECT 1 FROM sys_admin_station x " +
             "WHERE x.admin_id = g.admin_id AND x.tenant_id = g.tenant_id AND x.station_id = s.id))))";
+    }
     private static final RowMapper<AdminStation> STATION = (rs, row) -> new AdminStation(rs.getLong("id"),
             rs.getString("name"), rs.getString("city"), rs.getString("address"), rs.getLong("tenant_id"),
             rs.getString("station_code"), rs.getBoolean("published"), rs.getBigDecimal("longitude"),

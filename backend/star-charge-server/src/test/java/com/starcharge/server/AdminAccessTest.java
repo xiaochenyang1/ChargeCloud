@@ -274,6 +274,24 @@ class AdminAccessTest {
         JsonNode ownerBenefits = paths.get("/api/v1/owners/operators/{tenantId}/level-benefits").get("get");
         assertTrue(ownerBenefits.at("/security/0").has("ownerBearer"));
         assertTrue(ownerBenefits.path("responses").has("400"));
+        String alarms = "/api/v1/admin/stations/{stationId}/device-alarms";
+        assertTrue(paths.get(alarms).at("/get/security/0").has("adminBearer"));
+        assertTrue(paths.get(alarms + "/{alarmId}").at("/get/responses").has("404"));
+        assertTrue(paths.get(alarms + "/{alarmId}/actions").at("/post/security/0").has("adminBearer"));
+        assertTrue(paths.get(alarms + "/{alarmId}/actions").at("/post/responses").has("409"));
+        String tickets = "/api/v1/admin/stations/{stationId}/fault-tickets";
+        assertTrue(paths.get(tickets).at("/get/security/0").has("adminBearer"));
+        assertTrue(paths.get(tickets).at("/post/security/0").has("adminBearer"));
+        assertTrue(paths.get(tickets + "/{ticketId}").at("/get/responses").has("404"));
+        JsonNode ticketActions = paths.get(tickets + "/{ticketId}/actions").get("post");
+        assertTrue(ticketActions.at("/security/0").has("adminBearer"));
+        assertTrue(ticketActions.get("responses").has("403"));
+        assertTrue(ticketActions.get("responses").has("409"));
+        assertTrue(spec.at("/components/schemas/AlarmDetail/properties/faultTicketId/nullable").asBoolean());
+        String operations = "/api/v1/admin/stations/{stationId}/operations";
+        assertTrue(paths.get(operations).at("/get/security/0").has("adminBearer"));
+        assertTrue(paths.get(operations + "/export").at("/get/security/0").has("adminBearer"));
+        assertEquals("string", spec.at("/components/schemas/OperationsFigures/properties/paidAmount/type").asText());
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());
@@ -305,7 +323,7 @@ class AdminAccessTest {
                 for (JsonNode tag : tags) {
                     assertTrue(tag.asText().matches(".*[\\p{IsHan}].*"), operationId);
                 }
-                if ("exportFinancialReport".equals(operationId)) {
+                if ("exportFinancialReport".equals(operationId) || "exportStationOperations".equals(operationId)) {
                     JsonNode binary = operation.at("/responses/200/content").path(com.starcharge.server.admin.FinancialReportController.XLSX).path("schema");
                     assertEquals("string", binary.path("type").asText());
                     assertEquals("binary", binary.path("format").asText());

@@ -30,6 +30,7 @@ public class DeviceHeartbeats {
     private final StartCommands commands;
     private final BillMeterQueries billQueries;
     private final DeviceReportAuth auth;
+    private final DeviceAlarms alarms;
     private final SecureRandom random = new SecureRandom();
 
     DeviceHeartbeats(
@@ -41,6 +42,7 @@ public class DeviceHeartbeats {
             StartCommands commands,
             BillMeterQueries billQueries,
             DeviceReportAuth auth,
+            DeviceAlarms alarms,
             Clock clock,
             @Value("${DEVICE_HEARTBEAT_TIMEOUT_SECONDS:45}") int timeout) {
         this.db = db;
@@ -51,6 +53,7 @@ public class DeviceHeartbeats {
         this.commands = commands;
         this.billQueries = billQueries;
         this.auth = auth;
+        this.alarms = alarms;
         this.clock = clock;
         this.timeout = timeout;
         if (timeout < 1 || timeout > 3600)
@@ -123,6 +126,7 @@ public class DeviceHeartbeats {
                 event.reportedAt,
                 timeout,
                 device.id);
+        alarms.observe(device.id, device.wasMarkedOnline, event.online, event.guns, now);
         if (!device.wasOnline || !event.online) commands.verifyDevice(device.id, "设备连接中断");
         commands.checkDeadline(device.id, now);
         commands.checkGunStates(device.id);
@@ -143,18 +147,7 @@ public class DeviceHeartbeats {
     @Scheduled(fixedDelay = 5000)
     public void expire() {
         long now = clock.millis();
-        List<Long> devices =
-                db.queryForList(
-                        "SELECT id FROM charge_device WHERE connection_status='ONLINE' AND"
-                            + " heartbeat_until<=CURRENT_TIMESTAMP(3) UNION SELECT o.device_id FROM"
-                            + " charge_order o JOIN charge_start_command c ON c.order_no=o.order_no"
-                            + " WHERE o.state='PENDING_START' AND c.expires_ms<=? UNION SELECT"
-                            + " o.device_id FROM charge_order o JOIN charge_stop_command s ON"
-                            + " s.order_no=o.order_no WHERE o.state='STOPPING' AND s.expires_ms<=?",
-                        Long.class,
-                        now,
-                        now);
-        for (long device : devices) commands.expire(device, now);
+        for (long device : commands.expiredDevices(now)) commands.expire(device, now);
     }
 
     private static AdminProblem invalid(String message) {

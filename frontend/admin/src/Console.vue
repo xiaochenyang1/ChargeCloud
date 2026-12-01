@@ -241,6 +241,15 @@ onMounted(init);
                   <el-dropdown-item v-if="canEdit(s)" @click="manageCoupons(s)">
                     站点领券活动
                   </el-dropdown-item>
+                  <el-dropdown-item @click="$router.push(`/stations/${s.id}/device-alarms`)">
+                    设备告警
+                  </el-dropdown-item>
+                  <el-dropdown-item @click="$router.push(`/stations/${s.id}/fault-tickets`)">
+                    故障工单
+                  </el-dropdown-item>
+                  <el-dropdown-item @click="$router.push(`/stations/${s.id}/operations`)">
+                    运营统计
+                  </el-dropdown-item>
                   <el-dropdown-item
                     v-if="canEdit(s)"
                     divided

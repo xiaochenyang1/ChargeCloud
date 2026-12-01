@@ -117,11 +117,15 @@ final class FinancialWorkbook {
     }
 
     private static Object money(BigDecimal value) {
+        return decimalCell(value, "#,##0.00");
+    }
+
+    static Object decimalCell(BigDecimal value, String pattern) {
         // Excel numeric cells only retain 15 significant digits.
         if (value.precision() > 15) return value.toPlainString();
         WriteCellData<BigDecimal> cell = new WriteCellData<>(value);
         DataFormatData format = new DataFormatData();
-        format.setFormat("#,##0.00");
+        format.setFormat(pattern);
         cell.getOrCreateStyle().setDataFormatData(format);
         return cell;
     }

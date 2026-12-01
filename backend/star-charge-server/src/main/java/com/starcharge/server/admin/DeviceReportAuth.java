@@ -31,7 +31,7 @@ class DeviceReportAuth {
         List<Device> devices =
                 db.query(
                         "SELECT d.id,d.heartbeat_key,d.last_report_ms,(d.connection_status='ONLINE'"
-                            + " AND d.heartbeat_until>CURRENT_TIMESTAMP(3)) FROM charge_device d"
+                            + " AND d.heartbeat_until>CURRENT_TIMESTAMP(3)),d.connection_status='ONLINE' FROM charge_device d"
                             + " JOIN operator_tenant t ON t.id=d.tenant_id WHERE d.device_code=?"
                             + " AND t.enabled=TRUE FOR UPDATE",
                         (rs, n) ->
@@ -39,7 +39,8 @@ class DeviceReportAuth {
                                         rs.getLong(1),
                                         rs.getBytes(2),
                                         rs.getLong(3),
-                                        rs.getBoolean(4)),
+                                        rs.getBoolean(4),
+                                        rs.getBoolean(5)),
                         code);
         if (devices.isEmpty()) throw unauthorized();
         Device device = devices.get(0);
@@ -67,9 +68,11 @@ class DeviceReportAuth {
         final long id, lastReport;
         final byte[] key;
         final boolean wasOnline;
+        final boolean wasMarkedOnline;
 
-        Device(long id, byte[] key, long lastReport, boolean wasOnline) {
+        Device(long id, byte[] key, long lastReport, boolean wasOnline, boolean wasMarkedOnline) {
             this.wasOnline = wasOnline;
+            this.wasMarkedOnline = wasMarkedOnline;
             this.id = id;
             this.key = key;
             this.lastReport = lastReport;

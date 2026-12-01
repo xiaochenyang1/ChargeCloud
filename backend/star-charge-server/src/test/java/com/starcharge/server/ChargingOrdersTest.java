@@ -29,19 +29,20 @@ import javax.crypto.spec.SecretKeySpec;
 
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:h2:mem:startorders;MODE=MySQL;DB_CLOSE_DELAY=-1",
-            "spring.datasource.username=sa",
+            "spring.datasource.url=${ORDERS_IT_DB_URL:jdbc:h2:mem:startorders;MODE=MySQL;DB_CLOSE_DELAY=-1}",
+            "spring.datasource.username=${ORDERS_IT_DB_USER:sa}",
             "billing.worker.enabled=false",
-            "spring.datasource.password="
+            "spring.datasource.password=${ORDERS_IT_DB_PASSWORD:}"
         })
 @AutoConfigureMockMvc
-@Sql({"classpath:fixtures/demo.sql", "classpath:fixtures/demo_equipment.sql"})
+@Sql({"classpath:fixtures/demo.sql", "classpath:fixtures/demo_equipment.sql", "classpath:fixtures/demo_admin.sql"})
 class ChargingOrdersTest {
     private static final String ORDERS = "/api/v1/owners/orders", CODE = "DEMO_A-PILE-01";
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
     @Autowired OwnerTokens tokens;
+    @Autowired AdminTokens admins;
     @Autowired DeviceHeartbeats heartbeats;
     @Autowired com.starcharge.server.admin.ChargingBills bills;
     byte[] key = new byte[32];
@@ -52,6 +53,8 @@ class ChargingOrdersTest {
     void fixtures() throws Exception {
         for (String table :
                 Arrays.asList(
+                        "device_alarm_record",
+                        "device_alarm",
                         "charge_owner_coupon",
                         "charge_coupon_campaign",
                         "charge_bill_evidence",
@@ -202,6 +205,23 @@ class ChargingOrdersTest {
         return r;
     }
 
+    private String alarmsPath() {
+        return "/api/v1/admin/stations/" + site + "/device-alarms";
+    }
+
+    private JsonNode alarm(String kind, JsonNode command, String verification) throws Exception {
+        JsonNode items = data(http.perform(get(alarmsPath()).param("kind", kind)
+                .header("Authorization", couponAdmin(admins))).andExpect(status().isOk())).path("items");
+        assertEquals(1, items.size());
+        JsonNode alarm = items.get(0);
+        for (String field : Arrays.asList("gunNo", "orderNo", "sessionId", "commandId"))
+            assertEquals(command.get(field), alarm.get(field));
+        assertEquals(verification, alarm.get("verification").asText());
+        assertEquals("PENDING".equals(verification), alarm.get("verifiedAt").isNull());
+        assertTrue(alarm.get("recoveredAt").isNull());
+        return alarm;
+    }
+
     @Test
     void atomicReservationFreezesPriceAndScopesRetriesAndReads() throws Exception {
         ObjectNode body = request();
@@ -281,6 +301,7 @@ class ChargingOrdersTest {
         db.update("UPDATE charge_start_command SET expires_ms=0");
         heartbeats.expire();
         assertEquals("VERIFYING", detail(number).get("state").asText());
+        alarm("START_TIMEOUT", command, "PENDING");
         ObjectNode started = receipt(command, "STARTED").put("meterKwh", 12.345);
         heartbeat("IDLE", started);
         heartbeat("CHARGING", started.deepCopy().put("sessionId", UUID.randomUUID().toString()));
@@ -289,6 +310,7 @@ class ChargingOrdersTest {
         assertEquals("VERIFYING", detail(number).get("state").asText());
         heartbeat("CHARGING", started);
         assertEquals(12.345, detail(number).get("startMeterKwh").asDouble());
+        alarm("START_TIMEOUT", command, "STARTED");
         heartbeat(null, null);
         assertEquals("VERIFYING", detail(number).get("state").asText());
         heartbeat("CHARGING", started);
@@ -306,7 +328,51 @@ class ChargingOrdersTest {
         JsonNode newCommand = heartbeat("IDLE", null);
         heartbeat("IDLE", receipt(newCommand, "REJECTED").put("reason", "设备已拒绝"));
         assertEquals("CANCELLED", detail(next).get("state").asText());
+        alarm("START_REJECTED", newCommand, "CONFIRMED");
         submit(other, request(), 200);
+    }
+
+    @Test
+    void offlineStartTimeoutStaysUnverifiedAfterClosureUntilAcceptedRejection() throws Exception {
+        String order = submit(owner, request(), 200).path("orderNo").asText();
+        JsonNode start = heartbeat("IDLE", null);
+        heartbeat(null, null);
+        assertEquals("VERIFYING", detail(order).path("state").asText());
+        db.update("UPDATE charge_start_command SET expires_ms=0 WHERE order_no=?", order);
+        heartbeats.expire();
+        JsonNode timeout = alarm("START_TIMEOUT", start, "PENDING");
+        String path = alarmsPath() + "/" + timeout.path("id").asText();
+        String outsider = "Bearer " + admins.issue(db.queryForObject(
+                "SELECT id FROM sys_admin WHERE username='demo_admin_b'", Long.class));
+        http.perform(get(alarmsPath()).param("kind", "START_TIMEOUT").header("Authorization", outsider))
+                .andExpect(status().isNotFound());
+        http.perform(get(path).header("Authorization", outsider)).andExpect(status().isNotFound());
+        http.perform(post(path + "/actions").header("Authorization", outsider).contentType("application/json")
+                .content("{\"action\":\"CLOSE\",\"note\":\"越权\"}")).andExpect(status().isNotFound());
+        http.perform(post(path + "/actions").header("Authorization", couponAdmin(admins))
+                        .contentType("application/json").content("{\"action\":\"CLOSE\",\"note\":\"继续留意\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.alarm.verification").value("PENDING"));
+        heartbeats.expire();
+        heartbeat("CHARGING", receipt(start, "REJECTED"));
+        heartbeat("IDLE", receipt(start, "REJECTED").put("eventAt", 1));
+        heartbeat("IDLE", receipt(start, "REJECTED").put("commandId", UUID.randomUUID().toString()));
+        assertEquals("CLOSED", alarm("START_TIMEOUT", start, "PENDING").path("state").asText());
+        assertEquals("VERIFYING", detail(order).path("state").asText());
+        submit(other, request(), 409);
+        ObjectNode rejected = receipt(start, "REJECTED");
+        heartbeat("IDLE", rejected);
+        heartbeat("IDLE", rejected);
+        assertEquals("CANCELLED", detail(order).path("state").asText());
+        assertEquals("CLOSED", alarm("START_TIMEOUT", start, "REJECTED").path("state").asText());
+        alarm("START_REJECTED", start, "CONFIRMED");
+
+        submit(other, request(), 200);
+        JsonNode next = heartbeat("IDLE", null);
+        db.update("UPDATE charge_start_command SET expires_ms=0 WHERE order_no=?", next.path("orderNo").asText());
+        heartbeat("IDLE", rejected);
+        assertEquals("PENDING", db.queryForObject("SELECT verification FROM device_alarm"
+                + " WHERE order_no=? AND kind='START_TIMEOUT'", String.class, next.path("orderNo").asText()));
     }
 
     private JsonNode runningOrder() throws Exception {
@@ -376,8 +442,11 @@ class ChargingOrdersTest {
         String number = start.get("orderNo").asText();
         heartbeat(null, null);
         assertEquals("VERIFYING", stop(number, owner, 200).get("state").asText());
+        db.update("UPDATE charge_stop_command SET expires_ms=0");
+        heartbeats.expire();
         JsonNode query = heartbeat("IDLE", null);
         assertEquals("QUERY_STOP", query.get("action").asText());
+        JsonNode pending = alarm("STOP_TIMEOUT", query, "PENDING");
         ObjectNode live =
                 receipt(query, "STARTED")
                         .put("eventAt", detail(number).get("startedAt").asLong())
@@ -397,8 +466,16 @@ class ChargingOrdersTest {
         assertEquals(stop.get("commandId"), resumed.get("commandId"));
         assertEquals("STOP", resumed.get("action").asText());
         assertTrue(resumed.get("expiresAt").asLong() > System.currentTimeMillis());
+        assertEquals(pending, alarm("STOP_TIMEOUT", query, "PENDING"));
+        heartbeat("FAULT", null);
+        alarm("STOP_TIMEOUT", query, "PENDING");
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM device_alarm WHERE kind='CHARGE_FAULT'", Integer.class));
+        submit(other, request(), 409);
         ObjectNode fault = receipt(start, "ENDED").put("reason", "设备故障");
         heartbeat("FAULT", fault);
+        heartbeat("FAULT", fault);
+        alarm("STOP_TIMEOUT", query, "ENDED");
+        assertEquals("CRITICAL", alarm("CHARGE_FAULT", start, "CONFIRMED").path("severity").asText());
         JsonNode ended = stop(number, owner, 200);
         assertEquals("AWAITING_REVIEW", ended.get("state").asText());
         assertTrue(ended.get("endMeterKwh").isNull());

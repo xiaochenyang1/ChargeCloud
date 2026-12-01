@@ -3,6 +3,8 @@ package com.starcharge.server.admin;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.starcharge.server.admin.DeviceAlarms.Kind;
+import com.starcharge.server.admin.DeviceAlarms.Verification;
 import com.starcharge.server.admin.DeviceHeartbeatController.*;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -21,13 +23,21 @@ public class StartCommands {
     private static final String VERIFY =
             "UPDATE charge_order SET prior_state=state,state='VERIFYING',reason=? WHERE ";
     private static final String ACTIVE = "state IN ('PENDING_START','CHARGING','STOPPING')";
+    private static final String START_DUE = " FROM charge_order o JOIN charge_start_command c ON c.order_no=o.order_no"
+            + " WHERE o.state IN ('PENDING_START','VERIFYING') AND o.active_gun_id=o.gun_id"
+            + " AND o.started_ms IS NULL AND c.expires_ms<=?";
+    private static final String STOP_DUE = " FROM charge_order o JOIN charge_start_command c ON c.order_no=o.order_no"
+            + " JOIN charge_stop_command s ON s.order_no=o.order_no WHERE o.state IN ('STOPPING','VERIFYING')"
+            + " AND o.active_gun_id=o.gun_id AND s.completed_ms IS NULL AND s.expires_ms<=?";
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
     private final StopCommands stops;
+    private final DeviceAlarms alarms;
 
-    StartCommands(JdbcTemplate db, ObjectMapper json, StopCommands stops) {
+    StartCommands(JdbcTemplate db, ObjectMapper json, StopCommands stops, DeviceAlarms alarms) {
         this.stops = stops;
+        this.alarms = alarms;
         this.db = db;
         this.json = json;
     }
@@ -69,6 +79,29 @@ public class StartCommands {
                 "停充超时，正在核对设备会话",
                 device,
                 now);
+        recordTimeout(device, now, Kind.START_TIMEOUT, START_DUE, "c.command_id");
+        recordTimeout(device, now, Kind.STOP_TIMEOUT, STOP_DUE, "s.command_id");
+    }
+
+    private void recordTimeout(long device, long now, Kind kind, String due, String command) {
+        db.update("INSERT INTO device_alarm(device_id,gun_no,kind,source,opened_ms,order_no,session_id,command_key,verification)"
+                        + " SELECT o.device_id,o.gun_no,?,'COMMAND_TIMEOUT',?,o.order_no,c.session_id," + command
+                        + ",'PENDING'" + due + " AND o.device_id=? AND " + missingTimeout(kind, command),
+                kind.name(), now, now, device);
+    }
+
+    List<Long> expiredDevices(long now) {
+        return db.queryForList("SELECT id FROM charge_device WHERE connection_status='ONLINE'"
+                        + " AND heartbeat_until<=CURRENT_TIMESTAMP(3) UNION SELECT o.device_id" + START_DUE
+                        + " AND (o.state='PENDING_START' OR " + missingTimeout(Kind.START_TIMEOUT, "c.command_id") + ")"
+                        + " UNION SELECT o.device_id" + STOP_DUE
+                        + " AND (o.state='STOPPING' OR " + missingTimeout(Kind.STOP_TIMEOUT, "s.command_id") + ")",
+                Long.class, now, now);
+    }
+
+    private static String missingTimeout(Kind kind, String command) {
+        return "NOT EXISTS (SELECT 1 FROM device_alarm a WHERE a.device_id=o.device_id AND a.active_slot=1"
+                + " AND a.gun_no=o.gun_no AND a.kind='" + kind.name() + "' AND a.command_key=" + command + ")";
     }
 
     @Transactional
@@ -79,7 +112,10 @@ public class StartCommands {
                                 + " connection_status='ONLINE' AND"
                                 + " heartbeat_until<=CURRENT_TIMESTAMP(3)",
                         device)
-                > 0) verifyDevice(device, "设备心跳超时");
+                > 0) {
+            alarms.offline(device, DeviceAlarms.Source.HEARTBEAT_TIMEOUT, now);
+            verifyDevice(device, "设备心跳超时");
+        }
         checkDeadline(device, now);
     }
 
@@ -184,20 +220,30 @@ public class StartCommands {
         }
         switch (r.outcome) {
             case STARTED:
-                running(heartbeat, r, order, now);
+                if (running(heartbeat, r, order, now) && !stop)
+                    alarms.verifyTimeout(device, r, Verification.STARTED, now);
                 break;
             case REJECTED:
                 if (stop) {
                     db.update(VERIFY + "order_no=? AND state='STOPPING'", "设备拒绝停充，正在核对会话", order);
                     return;
                 }
-                db.update(
+                if (heartbeat.guns.get(r.gunNo) == GunState.CHARGING) {
+                    db.update(VERIFY + "order_no=? AND state='PENDING_START' AND started_ms IS NULL",
+                            "启动拒绝与枪位供电状态不符", order);
+                    return;
+                }
+                int rejected = db.update(
                         "UPDATE charge_order SET"
                             + " active_gun_id=NULL,state='CANCELLED',prior_state=NULL,reason=?"
                             + " WHERE order_no=? AND active_gun_id=gun_id AND started_ms IS NULL"
                             + " AND state IN ('PENDING_START','VERIFYING')",
                         r.reason == null ? "设备确认未启动" : r.reason,
                         order);
+                if (rejected == 1) {
+                    alarms.verifyTimeout(device, r, Verification.REJECTED, now);
+                    alarms.confirmAbnormal(device, Kind.START_REJECTED, r, now);
+                }
                 break;
             case ENDED:
                 GunState gun = heartbeat.guns.get(r.gunNo);
@@ -216,23 +262,26 @@ public class StartCommands {
                                 r.reason == null ? "设备确认会话已结束" : r.reason,
                                 order,
                                 r.eventAt);
-                if (ended == 1)
+                if (ended == 1) {
                     db.update(
                             "UPDATE charge_stop_command SET completed_ms=? WHERE order_no=?",
                             r.eventAt,
                             order);
+                    alarms.verifyTimeout(device, r, Verification.ENDED, now);
+                    if (gun == GunState.FAULT) alarms.confirmAbnormal(device, Kind.CHARGE_FAULT, r, now);
+                }
                 break;
             default:
                 break;
         }
     }
 
-    private void running(Heartbeat heartbeat, StartReceipt r, String order, long now) {
+    private boolean running(Heartbeat heartbeat, StartReceipt r, String order, long now) {
         if (r.meterKwh == null
                 || !heartbeat.online
                 || heartbeat.guns.get(r.gunNo) != GunState.CHARGING) {
             db.update(VERIFY + "order_no=? AND " + ACTIVE, "供电回执与枪位或电表读数不符", order);
-            return;
+            return false;
         }
         db.update(
                 VERIFY
@@ -258,6 +307,7 @@ public class StartCommands {
                         r.eventAt,
                         r.meterKwh);
         if (restored == 1) stops.resume(order, now);
+        return restored == 1;
     }
 
     private void archive(StartReceipt r, boolean stop, long now) {
