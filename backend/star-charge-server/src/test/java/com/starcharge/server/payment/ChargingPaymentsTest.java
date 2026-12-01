@@ -21,6 +21,7 @@ import com.starcharge.server.owner.OwnerPoints;
 import com.starcharge.server.owner.OwnerGrowth;
 import com.starcharge.server.owner.OwnerMembershipLevels;
 import com.starcharge.server.owner.OwnerMembershipLevels.LevelProgress;
+import com.starcharge.server.owner.OwnerWallet.MemberSpending;
 import com.starcharge.server.security.OwnerTokens;
 import com.sun.net.httpserver.HttpServer;
 
@@ -566,6 +567,44 @@ class ChargingPaymentsTest {
         memberships.prepare(owner, purchase);
         memberships.apply(memberTrade(purchase, tradeNo + suffix));
         return purchase;
+    }
+
+    @Test
+    void spendingCountsOnlyBookedPaymentsAndRefundsEvenAfterReplay(
+            @Autowired OperatorMembers members) {
+        long tenant =
+                db.queryForObject(
+                        "SELECT tenant_id FROM charge_order WHERE order_no=?", Long.class, order);
+        long actor =
+                db.queryForObject(
+                        "SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        String purchase = memberships.create(owner, plan("DEMO_A", 7)).purchaseNo;
+        memberships.prepare(owner, purchase);
+        assertEquals("0.00", members.spending(actor, tenant, owner).summary.paid.toPlainString());
+        String payment = payBill();
+        ledger.apply(notification(payment, "5.46"));
+        AlipaySandbox.Trade receipt = memberTrade(purchase, tradeNo + "1");
+        memberships.apply(receipt);
+        memberships.apply(receipt);
+        RefundLedger.Work first = pointRefund("2.00");
+        MemberSpending paid = members.spending(actor, tenant, owner);
+        assertEquals(1, paid.chargingCount);
+        assertEquals(1, paid.membershipCount);
+        assertEquals(0, paid.refundCount);
+        assertEquals("25.36", paid.summary.getNetPaid().toPlainString());
+        refunds.settle(first, null);
+        refunds.settle(first, null);
+        MemberSpending partial = members.spending(actor, tenant, owner);
+        assertEquals(1, partial.refundCount);
+        assertEquals("23.36", partial.summary.getNetPaid().toPlainString());
+        refunds.settle(pointRefund("3.46"), null);
+        MemberSpending full = members.spending(actor, tenant, owner);
+        assertEquals(2, full.refundCount);
+        assertEquals("5.46", full.summary.refunded.toPlainString());
+        assertEquals("19.90", full.summary.getNetPaid().toPlainString());
+        assertEquals(
+                wallet.list(owner, tenant, null, null, 1).summary.getNetPaid(),
+                full.summary.getNetPaid());
     }
 
     private MembershipPurchases.PurchaseRequest giftPlan(String tenant, int gift) {

@@ -2,6 +2,8 @@ package com.starcharge.server.admin;
 
 import com.starcharge.server.admin.MembershipLevels.LevelDefinition;
 import com.starcharge.server.admin.MembershipLevels.LevelGuide;
+import com.starcharge.server.owner.OwnerWallet;
+import com.starcharge.server.owner.OwnerWallet.MemberSpending;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigInteger;
 import java.util.Collections;
@@ -15,19 +17,44 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OperatorMembers {
-    private static final String ACTIVITY =
-            "SELECT orders.owner_id, entry.growth_delta AS delta FROM charge_order orders"
-                    + " LEFT JOIN member_growth_entry entry ON entry.tenant_id=orders.tenant_id AND entry.order_no=orders.order_no"
-                    + " WHERE orders.tenant_id=:tenant AND orders.owner_id>:afterId"
-                    + " UNION ALL SELECT owner_id,0 FROM member_purchase WHERE tenant_id=:tenant AND owner_id>:afterId"
-                    + " UNION ALL SELECT coupon.owner_id,0 FROM charge_owner_coupon coupon"
-                    + " JOIN charge_station station ON station.id=coupon.station_id WHERE station.tenant_id=:tenant AND coupon.owner_id>:afterId";
+    private static String activity(boolean singleOwner) {
+        String bound = singleOwner ? "=:owner" : ">:afterId";
+        return "SELECT orders.owner_id, entry.growth_delta AS delta FROM charge_order orders"
+                + " LEFT JOIN member_growth_entry entry ON entry.tenant_id=orders.tenant_id AND entry.order_no=orders.order_no"
+                + " WHERE orders.tenant_id=:tenant AND orders.owner_id"
+                + bound
+                + " UNION ALL SELECT owner_id,0 FROM member_purchase WHERE tenant_id=:tenant AND owner_id"
+                + bound
+                + " UNION ALL SELECT coupon.owner_id,0 FROM charge_owner_coupon coupon"
+                + " JOIN charge_station station ON station.id=coupon.station_id WHERE station.tenant_id=:tenant AND coupon.owner_id"
+                + bound;
+    }
+
+    private final OperatorService operators;
     private final MembershipLevels levels;
+    private final OwnerWallet wallet;
     private final NamedParameterJdbcTemplate db;
 
-    OperatorMembers(MembershipLevels levels, NamedParameterJdbcTemplate db) {
+    OperatorMembers(
+            OperatorService operators,
+            MembershipLevels levels,
+            OwnerWallet wallet,
+            NamedParameterJdbcTemplate db) {
+        this.operators = operators;
         this.levels = levels;
+        this.wallet = wallet;
         this.db = db;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public MemberSpending spending(long actor, long tenant, long owner) {
+        operators.managedName(actor, tenant, false);
+        if (db.queryForList(
+                        "SELECT 1 FROM (" + activity(true) + ") activity LIMIT 1",
+                        new MapSqlParameterSource("tenant", tenant).addValue("owner", owner),
+                        Integer.class)
+                .isEmpty()) throw AdminProblem.notFound();
+        return wallet.spending(owner, tenant);
     }
 
     public static class DirectoryMember {
@@ -90,7 +117,7 @@ public class OperatorMembers {
                 db.query(
                         "SELECT roster.owner_id,CONCAT(LEFT(owner.phone,3),'****',RIGHT(owner.phone,4)) AS masked_phone,roster.balance"
                                 + " FROM (SELECT activity.owner_id,COALESCE(SUM(activity.delta),0) AS balance FROM ("
-                                + ACTIVITY
+                                + activity(false)
                                 + ") activity GROUP BY activity.owner_id) roster JOIN charge_owner owner ON owner.id=roster.owner_id"
                                 + filter
                                 + " ORDER BY roster.owner_id LIMIT :fetch",

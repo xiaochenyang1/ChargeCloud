@@ -4,6 +4,7 @@ import { ElButton } from "element-plus";
 import { onBeforeUnmount, ref, watch } from "vue";
 import { api, errorText, type Page, type ResponseBody } from "../../shared/api";
 import type { LevelGuide } from "../../shared/membershipLevels";
+import MemberSpendingPanel from "./MemberSpendingPanel.vue";
 
 interface MemberRow {
   ownerId: string;
@@ -18,6 +19,7 @@ const props = defineProps<{ tenantId: string }>();
 const guide = ref<LevelGuide | null>(null),
   rows = ref<MemberRow[]>([]),
   cursor = ref<string | null>(null);
+const selectedOwner = ref<string | null>(null);
 const rank = ref(""),
   busy = ref(false),
   error = ref(""),
@@ -28,6 +30,14 @@ function reset() {
   rows.value = [];
   cursor.value = null;
   rank.value = "";
+  selectedOwner.value = null;
+}
+function unavailable(message: string) {
+  request?.abort();
+  reset();
+  busy.value = false;
+  notice.value = "";
+  error.value = message;
 }
 async function load(more = false) {
   if (more && (busy.value || !cursor.value)) return;
@@ -35,6 +45,7 @@ async function load(more = false) {
   const signal = (request = new AbortController()).signal;
   const revision = guide.value?.revision;
   if (!more) {
+    selectedOwner.value = null;
     rows.value = [];
     cursor.value = null;
   }
@@ -127,7 +138,13 @@ onBeforeUnmount(() => request?.abort());
       <select id="directory-rank" :value="rank" @change="selectRank">
         <option value="">全部等级</option>
         <option v-if="!guide.levels.length" value="0">未判级</option>
-        <option v-for="level in guide.levels" :key="level.rank" :value="level.rank">{{ level.name }}</option>
+        <option
+          v-for="level in guide.levels"
+          :key="level.rank"
+          :value="level.rank"
+        >
+          {{ level.name }}
+        </option>
       </select>
       <table v-if="rows.length" aria-label="车主与成长等级">
         <thead>
@@ -136,21 +153,47 @@ onBeforeUnmount(() => request?.abort());
             <th scope="col">手机号</th>
             <th scope="col">成长值</th>
             <th scope="col">当前等级</th>
+            <th scope="col">消费统计</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="member in rows" :key="member.ownerId">
-            <td>{{ member.ownerId }}</td>
-            <td>{{ member.maskedPhone }}</td>
-            <td>{{ member.balance }}</td>
-            <td>
-              {{
-                member.levelRank === null
-                  ? "未判级"
-                  : guide.levels[member.levelRank - 1].name
-              }}
-            </td>
-          </tr>
+          <template v-for="member in rows" :key="member.ownerId">
+            <tr>
+              <td>{{ member.ownerId }}</td>
+              <td>{{ member.maskedPhone }}</td>
+              <td>{{ member.balance }}</td>
+              <td>
+                {{
+                  member.levelRank === null
+                    ? "未判级"
+                    : guide.levels[member.levelRank - 1].name
+                }}
+              </td>
+              <td>
+                <el-button
+                  link
+                  type="primary"
+                  :aria-label="`${selectedOwner === member.ownerId ? '收起' : '查看'}车主 ${member.ownerId} 的消费统计`"
+                  :aria-expanded="selectedOwner === member.ownerId"
+                  @click="
+                    selectedOwner =
+                      selectedOwner === member.ownerId ? null : member.ownerId
+                  "
+                >
+                  {{ selectedOwner === member.ownerId ? "收起" : "查看" }}
+                </el-button>
+              </td>
+            </tr>
+            <tr v-if="selectedOwner === member.ownerId">
+              <td colspan="5">
+                <MemberSpendingPanel
+                  :tenant-id="props.tenantId"
+                  :owner-id="member.ownerId"
+                  @unavailable="unavailable"
+                />
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
       <p v-else-if="!busy && !error">

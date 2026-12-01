@@ -1,6 +1,7 @@
 package com.starcharge.server.admin;
 
 import com.starcharge.server.common.ApiResponse;
+import com.starcharge.server.owner.OwnerWallet.MemberSpending;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -22,6 +23,32 @@ public class OperatorMemberController {
 
     OperatorMemberController(OperatorMembers members) {
         this.members = members;
+    }
+
+    @GetMapping(
+            value = "/api/v1/admin/operators/{tenantId}/members/{ownerId}/spending",
+            produces = "application/json")
+    @Operation(
+            summary = "查看本运营商一位名单车主的累计消费",
+            description = "仅本运营商管理员可读。按已入账充电实付、已付款会员购买和成功退款分别统计金额和笔数。优惠单列，不重复扣减；未付订单不计实付。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "200",
+            description = "本运营商范围的累计金额与笔数，无消费时为零",
+            useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "401",
+            description = "需要有效后台令牌",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
+            responseCode = "404",
+            description = "未获启用运营商的管理授权，或车主不在本运营商名单中",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    public ApiResponse<MemberSpending> getOperatorMemberSpending(
+            @Parameter(hidden = true) Authentication actor,
+            @PathVariable @Min(1) long tenantId,
+            @PathVariable @Min(1) long ownerId) {
+        return ApiResponse.success(
+                members.spending((Long) actor.getPrincipal(), tenantId, ownerId));
     }
 
     @GetMapping(value = "/api/v1/admin/operators/{tenantId}/members", produces = "application/json")

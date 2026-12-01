@@ -11,6 +11,7 @@ import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import { ownerHeaders, ownerTokenKey } from "./orders";
+import type { WalletTotals } from "../../shared/wallet";
 const labels = {
   PAYMENT: "充电实付",
   MEMBERSHIP: "会员实付",
@@ -34,12 +35,7 @@ interface Entry {
   couponNo: string | null;
 }
 interface WalletPage {
-  summary: {
-    paid: string;
-    discounted: string;
-    refunded: string;
-    netPaid: string;
-  };
+  summary: WalletTotals;
   operators: { id: string; name: string }[];
   items: Entry[];
   nextCursor: string | null;

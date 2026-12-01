@@ -25,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -134,12 +135,18 @@ class OperatorMembersTest {
 
     @Test
     void onlyAnEnabledOperatorAdminCanSeeTheRosterOrItsRevision() throws Exception {
+        long member = owner("13829000001");
+        order(member, "DEMO_A-PILE-01");
+        String detail = "/" + member + "/spending";
+        http.perform(get(path + detail)).andExpect(status().isUnauthorized());
+        query(detail, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
         http.perform(get(path)).andExpect(status().isUnauthorized());
         query("", "Bearer " + owners.issue(owner("13828000001")))
                 .andExpect(status().isUnauthorized());
         long outsider = number("SELECT id FROM sys_admin WHERE username='demo_admin_b'");
         String outsiderToken = "Bearer " + admins.issue(outsider);
         query("?revision=99", outsiderToken).andExpect(status().isNotFound());
+        query(detail, outsiderToken).andExpect(status().isNotFound());
         db.update("INSERT INTO sys_admin_tenant(admin_id,tenant_id) VALUES(?,?)", outsider, tenant);
         db.update(
                 "INSERT INTO sys_admin_role(admin_id,tenant_id,role_id) SELECT ?,?,id FROM sys_role WHERE role_code='STATION_MANAGER'",
@@ -151,14 +158,91 @@ class OperatorMembersTest {
                 tenant,
                 site);
         query("?rank=0", outsiderToken).andExpect(status().isNotFound());
+        query(detail, outsiderToken).andExpect(status().isNotFound());
         db.update("INSERT INTO sys_platform_admin(admin_id) VALUES(?)", outsider);
         query("", outsiderToken).andExpect(status().isNotFound());
+        query(detail, outsiderToken).andExpect(status().isNotFound());
         for (String invalid :
                 Arrays.asList(
                         "rank=-1", "rank=21", "revision=-1", "afterId=-1", "size=0", "size=101"))
             query("?" + invalid, auth).andExpect(status().isBadRequest());
         db.update("UPDATE operator_tenant SET enabled=FALSE WHERE id=?", tenant);
         query("?revision=99", auth).andExpect(status().isNotFound());
+        query(detail, auth).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void unpaidOrdersAndUnusedCouponsGiveZeroSpendingButUnrelatedOwnersAreNotVisible()
+            throws Exception {
+        long charging = owner("13829000011"),
+                buying = owner("13829000012"),
+                claiming = owner("13829000013");
+        order(charging, "DEMO_A-PILE-01");
+        purchases.create(buying, plan(tenant));
+        coupons.claim(claiming, campaign(actor, site));
+        for (long member : Arrays.asList(charging, buying, claiming)) {
+            JsonNode data = page("/" + member + "/spending");
+            assertEquals("0.00", data.get("chargingPaid").textValue());
+            assertEquals("0.00", data.get("membershipPaid").textValue());
+            assertEquals(0, data.get("chargingCount").intValue());
+            assertEquals(0, data.get("membershipCount").intValue());
+            assertEquals(0, data.get("refundCount").intValue());
+            for (JsonNode amount : data.get("summary")) assertEquals("0.00", amount.textValue());
+        }
+        long foreign = owner("13829000014"), unrelated = owner("13829000015");
+        order(foreign, "DEMO_B-PILE-01");
+        for (long hidden : Arrays.asList(foreign, unrelated, Long.MAX_VALUE))
+            query("/" + hidden + "/spending", auth)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        query("/0/spending", auth).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Sql({"/finance_fixture.sql", "/wallet_fixture.sql", "/membership_finance_fixture.sql"})
+    void spendingMatchesScopedWalletButNeverReturnsItsOtherOperatorsOrChannelDetails()
+            throws Exception {
+        long member = number("SELECT id FROM charge_owner WHERE phone='13900006543'");
+        String detail = "/" + member + "/spending";
+        JsonNode stats = page(detail);
+        assertEquals(6, stats.size());
+        assertEquals("5.46", stats.get("chargingPaid").textValue());
+        assertEquals("19.90", stats.get("membershipPaid").textValue());
+        assertEquals(1, stats.get("chargingCount").intValue());
+        assertEquals(1, stats.get("membershipCount").intValue());
+        assertEquals(2, stats.get("refundCount").intValue());
+        assertEquals("1.00", stats.at("/summary/discounted").textValue());
+        assertEquals("25.36", stats.at("/summary/paid").textValue());
+        assertEquals("5.46", stats.at("/summary/refunded").textValue());
+        assertEquals("19.90", stats.at("/summary/netPaid").textValue());
+        JsonNode wallet =
+                json.readTree(
+                                http.perform(
+                                                get("/api/v1/owners/wallet")
+                                                        .param("tenantId", String.valueOf(tenant))
+                                                        .param("size", "1")
+                                                        .header(
+                                                                "Authorization",
+                                                                "Bearer " + owners.issue(member)))
+                                        .andExpect(status().isOk())
+                                        .andReturn()
+                                        .getResponse()
+                                        .getContentAsByteArray())
+                        .get("data");
+        assertEquals(2, wallet.get("operators").size());
+        assertEquals(stats.get("summary"), wallet.get("summary"));
+        long other = number("SELECT id FROM operator_tenant WHERE tenant_code='DEMO_B'");
+        String otherToken =
+                "Bearer "
+                        + admins.issue(
+                                number("SELECT id FROM sys_admin WHERE username='demo_admin_b'"));
+        http.perform(
+                        get("/api/v1/admin/operators/" + other + "/members" + detail)
+                                .header("Authorization", otherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.chargingPaid").value("0.00"))
+                .andExpect(jsonPath("$.data.summary.discounted").value("7.00"))
+                .andExpect(jsonPath("$.data.summary.netPaid").value("19.90"));
     }
 
     @Test

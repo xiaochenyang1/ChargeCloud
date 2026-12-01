@@ -7145,6 +7145,98 @@
           "adminBearer" : [ ]
         } ]
       }
+    },
+    "/api/v1/admin/operators/{tenantId}/members/{ownerId}/spending" : {
+      "get" : {
+        "tags" : [ "运营商会员名单" ],
+        "summary" : "查看本运营商一位名单车主的累计消费",
+        "description" : "仅本运营商管理员可读。按已入账充电实付、已付款会员购买和成功退款分别统计金额和笔数。优惠单列，不重复扣减；未付订单不计实付。",
+        "operationId" : "getOperatorMemberSpending",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "ownerId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "本运营商范围的累计金额与笔数，无消费时为零",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMemberSpending"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "未获启用运营商的管理授权，或车主不在本运营商名单中",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -11077,6 +11169,50 @@
           "nextAfterId" : {
             "type" : "string",
             "nullable" : true
+          }
+        }
+      },
+      "ApiResponseMemberSpending" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MemberSpending"
+          }
+        }
+      },
+      "MemberSpending" : {
+        "type" : "object",
+        "properties" : {
+          "summary" : {
+            "$ref" : "#/components/schemas/WalletTotals"
+          },
+          "chargingPaid" : {
+            "type" : "string",
+            "description" : "对应类别的累计实付，人民币元，两位小数",
+            "example" : "5.46"
+          },
+          "membershipPaid" : {
+            "type" : "string",
+            "description" : "对应类别的累计实付，人民币元，两位小数",
+            "example" : "5.46"
+          },
+          "chargingCount" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "membershipCount" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "refundCount" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       }

@@ -51,6 +51,8 @@ public class OwnerWallet {
                     + "p.channel_ms,NULL AS coupon_name,NULL AS coupon_no FROM member_purchase p WHERE p.owner_id=:owner AND p.state='PAID'";
     private static final String LEDGER =
             PAYMENT + " UNION ALL " + DISCOUNT + " UNION ALL " + REFUND + " UNION ALL " + MEMBERSHIP;
+    private static final String FROM_LEDGER =
+            " FROM (" + LEDGER + ") w JOIN operator_tenant t ON t.id=w.tenant_id";
 
     private final NamedParameterJdbcTemplate db;
 
@@ -79,6 +81,55 @@ public class OwnerWallet {
             this.id = id;
             this.name = name;
         }
+    }
+
+    public static class MemberSpending {
+        public final WalletTotals summary = new WalletTotals();
+
+        @Schema(type = "string", example = "5.46", description = "对应类别的累计实付，人民币元，两位小数")
+        @JsonFormat(shape = JsonFormat.Shape.STRING)
+        public BigDecimal chargingPaid = BigDecimal.ZERO.setScale(2),
+                membershipPaid = BigDecimal.ZERO.setScale(2);
+        public long chargingCount, membershipCount, refundCount;
+
+        private void addGroup(ResultSet row) throws SQLException {
+            BigDecimal amount = row.getBigDecimal("total");
+            long count = row.getLong("entries");
+            switch (WalletKind.valueOf(row.getString("kind"))) {
+                case PAYMENT:
+                    chargingPaid = chargingPaid.add(amount);
+                    chargingCount += count;
+                    break;
+                case MEMBERSHIP:
+                    membershipPaid = membershipPaid.add(amount);
+                    membershipCount += count;
+                    break;
+                case REFUND:
+                    summary.refunded = summary.refunded.add(amount);
+                    refundCount += count;
+                    break;
+                case DISCOUNT:
+                    summary.discounted = summary.discounted.add(amount);
+                    break;
+            }
+            summary.paid = chargingPaid.add(membershipPaid);
+        }
+    }
+
+    private static String totalsQuery(boolean oneTenant) {
+        return "SELECT t.id,t.name,w.kind,SUM(w.amount) AS total,COUNT(*) AS entries"
+                + FROM_LEDGER
+                + (oneTenant ? " WHERE w.tenant_id=:tenant" : "")
+                + " GROUP BY t.id,t.name,w.kind ORDER BY t.id,w.kind";
+    }
+
+    public MemberSpending spending(long owner, long tenant) {
+        MemberSpending result = new MemberSpending();
+        db.query(
+                totalsQuery(true),
+                new MapSqlParameterSource("owner", owner).addValue("tenant", tenant),
+                result::addGroup);
+        return result;
     }
 
     public static class WalletEntry {
@@ -119,18 +170,23 @@ public class OwnerWallet {
     }
 
     public static class WalletPage {
-        public final WalletTotals summary = new WalletTotals();
+        public final WalletTotals summary;
         public final List<WalletOperator> operators = new ArrayList<>();
         public List<WalletEntry> items;
 
         @Schema(nullable = true, description = "下一页游标，末页为空")
         public String nextCursor;
+
+        WalletPage(WalletTotals summary) {
+            this.summary = summary;
+        }
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public WalletPage list(long owner, Long tenant, WalletKind kind, String cursor, int size) {
         MapSqlParameterSource params = new MapSqlParameterSource("owner", owner);
-        WalletPage page = new WalletPage();
+        MemberSpending totals = new MemberSpending();
+        WalletPage page = new WalletPage(totals.summary);
         String where = " WHERE 1=1";
         if (tenant != null) {
             where += " AND w.tenant_id=:tenant";
@@ -144,11 +200,8 @@ public class OwnerWallet {
             bindCursor(cursor, params);
             where += " AND (w.booked_at,w.kind,w.source_id)<(:time,:cursorKind,:id)";
         }
-        String from = " FROM (" + LEDGER + ") w JOIN operator_tenant t ON t.id=w.tenant_id";
         db.query(
-                "SELECT t.id,t.name,w.kind,SUM(w.amount) AS total"
-                        + from
-                        + " GROUP BY t.id,t.name,w.kind ORDER BY t.id,w.kind",
+                totalsQuery(false),
                 params,
                 rs -> {
                     String id = rs.getString("id");
@@ -156,25 +209,13 @@ public class OwnerWallet {
                             || !id.equals(page.operators.get(page.operators.size() - 1).id))
                         page.operators.add(new WalletOperator(id, rs.getString("name")));
                     if (tenant != null && tenant.longValue() != rs.getLong("id")) return;
-                    BigDecimal sum = rs.getBigDecimal("total");
-                    switch (WalletKind.valueOf(rs.getString("kind"))) {
-                        case MEMBERSHIP:
-                        case PAYMENT:
-                            page.summary.paid = page.summary.paid.add(sum);
-                            break;
-                        case DISCOUNT:
-                            page.summary.discounted = page.summary.discounted.add(sum);
-                            break;
-                        case REFUND:
-                            page.summary.refunded = page.summary.refunded.add(sum);
-                            break;
-                    }
+                    totals.addGroup(rs);
                 });
         params.addValue("limit", size + 1);
         page.items =
                 db.query(
                         "SELECT w.*,t.name AS operator_name"
-                                + from
+                                + FROM_LEDGER
                                 + where
                                 + " ORDER BY w.booked_at DESC,w.kind DESC,w.source_id DESC LIMIT :limit",
                         params,

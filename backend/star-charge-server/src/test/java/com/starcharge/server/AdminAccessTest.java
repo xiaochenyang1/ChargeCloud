@@ -205,6 +205,16 @@ class AdminAccessTest {
         assertTrue(directory.at("/security/0").has("adminBearer"));
         assertTrue(directory.path("responses").has("404"));
         assertTrue(directory.path("responses").has("409"));
+        JsonNode spending =
+                paths.get("/api/v1/admin/operators/{tenantId}/members/{ownerId}/spending")
+                        .get("get");
+        assertTrue(spending.at("/security/0").has("adminBearer"));
+        assertTrue(spending.path("responses").has("401"));
+        assertTrue(spending.path("responses").has("404"));
+        JsonNode amounts = spec.at("/components/schemas/MemberSpending/properties");
+        assertEquals("string", amounts.at("/chargingPaid/type").asText());
+        assertEquals("string", amounts.at("/membershipPaid/type").asText());
+        assertEquals("#/components/schemas/WalletTotals", amounts.at("/summary/$ref").asText());
         assertEquals(
                 "string",
                 spec.at("/components/schemas/DirectoryMember/properties/balance/type").asText());
