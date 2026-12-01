@@ -8391,6 +8391,205 @@
         } ]
       }
     },
+    "/api/v1/admin/stations/{stationId}/device-utilization" : {
+      "get" : {
+        "tags" : [ "站点设备利用率" ],
+        "summary" : "查询站点设备利用率",
+        "description" : "北京时间 1–31 天，含起止日，跨日按会话时长拆分。分母是已登记枪位时长，含离线；分子是有开始时间的会话占用时长，当日截至统计快照，不等同于实际通电或在线率。",
+        "operationId" : "stationUtilization",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期或站点参数无效，或查询超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "站点汇总、每日利用率和设备明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseStationUtilizationReport"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/device-utilization/export" : {
+      "get" : {
+        "tags" : [ "站点设备利用率" ],
+        "summary" : "导出站点设备利用率 Excel",
+        "description" : "与查询接口使用相同参数、授权和统计口径，导出留审计。",
+        "operationId" : "exportStationUtilization",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期或站点参数无效，或查询超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "站点利用率工作簿",
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/operations" : {
       "get" : {
         "tags" : [ "站点运营统计" ],
@@ -13194,6 +13393,140 @@
           "netAmount" : {
             "type" : "string",
             "description" : "本地实收减成功退款，单位元，可能为负"
+          }
+        }
+      },
+      "ApiResponseStationUtilizationReport" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/StationUtilizationReport"
+          }
+        }
+      },
+      "DeviceUtilization" : {
+        "type" : "object",
+        "properties" : {
+          "capacityMs" : {
+            "type" : "integer",
+            "description" : "各枪位已登记时长之和（毫秒，包含离线枪位）",
+            "format" : "int64"
+          },
+          "occupiedMs" : {
+            "type" : "integer",
+            "description" : "各枪位已知开始时间的充电会话占用时长（毫秒，同枪重叠区间只计一次）",
+            "format" : "int64"
+          },
+          "deviceId" : {
+            "type" : "string"
+          },
+          "deviceCode" : {
+            "type" : "string"
+          },
+          "deviceName" : {
+            "type" : "string"
+          },
+          "gunCount" : {
+            "type" : "integer",
+            "description" : "统计结束前已登记的枪位数",
+            "format" : "int32"
+          },
+          "utilizationPercent" : {
+            "type" : "string",
+            "description" : "占用时长除以登记时长，百分数保留两位且不带百分号；无分母为 null",
+            "nullable" : true,
+            "example" : "12.5"
+          }
+        }
+      },
+      "StationUtilizationReport" : {
+        "type" : "object",
+        "properties" : {
+          "stationId" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "asOfMs" : {
+            "type" : "integer",
+            "description" : "查询时的快照时刻（Unix 毫秒）；当日只累计到该时刻",
+            "format" : "int64"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/UtilizationFigures"
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/UtilizationDay"
+            }
+          },
+          "devices" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DeviceUtilization"
+            }
+          }
+        }
+      },
+      "UtilizationDay" : {
+        "type" : "object",
+        "properties" : {
+          "capacityMs" : {
+            "type" : "integer",
+            "description" : "各枪位已登记时长之和（毫秒，包含离线枪位）",
+            "format" : "int64"
+          },
+          "occupiedMs" : {
+            "type" : "integer",
+            "description" : "各枪位已知开始时间的充电会话占用时长（毫秒，同枪重叠区间只计一次）",
+            "format" : "int64"
+          },
+          "day" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "utilizationPercent" : {
+            "type" : "string",
+            "description" : "占用时长除以登记时长，百分数保留两位且不带百分号；无分母为 null",
+            "nullable" : true,
+            "example" : "12.5"
+          }
+        }
+      },
+      "UtilizationFigures" : {
+        "type" : "object",
+        "properties" : {
+          "capacityMs" : {
+            "type" : "integer",
+            "description" : "各枪位已登记时长之和（毫秒，包含离线枪位）",
+            "format" : "int64"
+          },
+          "occupiedMs" : {
+            "type" : "integer",
+            "description" : "各枪位已知开始时间的充电会话占用时长（毫秒，同枪重叠区间只计一次）",
+            "format" : "int64"
+          },
+          "utilizationPercent" : {
+            "type" : "string",
+            "description" : "占用时长除以登记时长，百分数保留两位且不带百分号；无分母为 null",
+            "nullable" : true,
+            "example" : "12.5"
           }
         }
       },

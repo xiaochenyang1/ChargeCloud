@@ -194,6 +194,18 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 [操作指南](../README.md#查看运营商多站统计) · [OpenAPI](docs/openapi.json)
 
+## 站点设备利用率
+
+运营商管理员或获授权站长使用 `GET /api/v1/admin/stations/{stationId}/device-utilization?from=2024-02-28&to=2024-03-01`；未获本站授权返回 404。返回 `total` 站点汇总、`days` 每日数据、`devices` 逐设备汇总和 `asOfMs` 快照时刻（Unix 毫秒）。日期为北京时间，含起止日，最长 31 天。
+
+| 字段 | 口径 |
+| --- | --- |
+| `capacityMs` | 查询窗口内各枪位已登记时长之和，含离线枪位；不计登记之前、快照之后的时间。`charge_gun.create_time` 按北京时间解释，部署时须确认写入该字段的 MySQL 会话时区为 `+08:00`，且历史数据采用同一时区。 |
+| `occupiedMs` | 有开始时间的会话与该枪已登记区间的交集。未结束且仍占枪的会话算到快照或区间末尾（取较早者）；未知开始、无结束且不占枪、或结束早于开始的记录不计。按北京时间午夜切分，同枪重叠时间只计一次，不代表实际供电或在线。 |
+| `utilizationPercent` | `occupiedMs / capacityMs × 100`，以两位小数的字符串返回，不带 `%`。无登记时长为 `null`，有登记但无占用为 `"0.00"`。汇总按时长加权，不取设备或日期百分比的平均数。 |
+
+同前缀 `GET /export` 使用相同参数和权限，输出「站点汇总 / 每日利用率 / 设备明细」工作簿，记录操作人、站点和日期。各请求使用独立快照，重新导出时活跃会话可能增加。无 SQL 变更。[操作指南](../README.md#查看站点设备利用率) · [OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

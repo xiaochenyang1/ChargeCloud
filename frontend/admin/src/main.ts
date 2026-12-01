@@ -95,6 +95,11 @@ const router = createRouter({
       component: () => import("./StationOperationsPage.vue"),
       props: true,
     },
+    {
+      path: "/stations/:stationId/device-utilization",
+      component: () => import("./StationUtilizationPage.vue"),
+      props: true,
+    },
   ],
 });
 router.beforeEach((to) =>

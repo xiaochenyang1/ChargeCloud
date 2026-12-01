@@ -256,6 +256,9 @@ onMounted(init);
                   <el-dropdown-item @click="$router.push(`/stations/${s.id}/operations`)">
                     运营统计
                   </el-dropdown-item>
+                  <el-dropdown-item @click="$router.push(`/stations/${s.id}/device-utilization`)">
+                    设备利用率
+                  </el-dropdown-item>
                   <el-dropdown-item
                     v-if="canEdit(s)"
                     divided

@@ -300,6 +300,14 @@ class AdminAccessTest {
             assertEquals("运营商运营统计", operation.at("/tags/0").asText());
         }
         assertEquals("string", spec.at("/components/schemas/RankedStation/properties/netAmount/type").asText());
+        String utilization = "/api/v1/admin/stations/{stationId}/device-utilization";
+        for (String path : Arrays.asList(utilization, utilization + "/export")) {
+            JsonNode operation = paths.get(path).get("get");
+            assertTrue(operation.at("/security/0").has("adminBearer"));
+            assertTrue(operation.path("responses").has("404"));
+            assertEquals("站点设备利用率", operation.at("/tags/0").asText());
+        }
+        assertTrue(spec.at("/components/schemas/UtilizationFigures/properties/utilizationPercent/nullable").asBoolean());
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());
@@ -331,7 +339,7 @@ class AdminAccessTest {
                 for (JsonNode tag : tags) {
                     assertTrue(tag.asText().matches(".*[\\p{IsHan}].*"), operationId);
                 }
-                if (Arrays.asList("exportFinancialReport", "exportStationOperations", "exportOperatorOperations").contains(operationId)) {
+                if (Arrays.asList("exportFinancialReport", "exportStationOperations", "exportOperatorOperations", "exportStationUtilization").contains(operationId)) {
                     JsonNode binary = operation.at("/responses/200/content").path(com.starcharge.server.admin.FinancialReportController.XLSX).path("schema");
                     assertEquals("string", binary.path("type").asText());
                     assertEquals("binary", binary.path("format").asText());
