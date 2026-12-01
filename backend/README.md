@@ -229,6 +229,19 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 同前缀 `GET /export` 导出「渠道汇总 / 每日明细」并留审计，重取同日期范围的数据快照。Flyway [V32](star-charge-server/src/main/resources/db/migration/V32__station_coupon_usage_analysis.sql)仅在 `charge_owner_coupon` 增加按站点加到账或核销时间的两个索引，不回填或重算历史数据。[操作指南](../README.md#查看站点优惠券使用分析) · [OpenAPI](docs/openapi.json)
 
+## 运营商会员转化分析
+
+运营商管理员使用 `GET /api/v1/admin/operators/{tenantId}/member-conversion?from=2024-02-29&to=2024-03-02`。站长或其他租户访问返回 404。查询包含起止日，最多 31 个北京时间自然日，返回 `total` 和补齐零值的 `days`。
+
+| 字段 | 口径 |
+| --- | --- |
+| `firstPaidMembers` | 同一运营商中每位车主的首笔 `PAID` 购买，按 `recorded_ms`、购买单 ID 判定先后，再按付款确认日汇总。未下单充电的会员也可计入该指标。 |
+| `renewalOrders` | 同一运营商的非首笔 `PAID` 购买单数，包含到期后再次购买；未支付、已关闭、成长等级变化均不计。 |
+| `eligibleChargingOwners` | 在区间内有本运营商充电实付的车主，按区间内首笔 `payment_record.recorded_ms` 去重并归日。剔除该笔付款前已有本运营商付费会员记录的车主，不因后续充电退款撤销付款事件。 |
+| `convertedChargingOwners`、`conversionPercent` | 上述车主中，在该笔充电付款的同一毫秒或之后、截至所选结束日末首次确认会员付款的人数，以及占符合条件车主数的比例。每日行仍归首笔充电付款日，不等于该日首次付费会员数。百分比四舍五入到两位、不带 `%`，没有分母为 `null`。 |
+
+同前缀 `GET /export` 沿用同一租户权限、日期和统计口径，输出「转化汇总 / 每日明细」并记录导出审计。只复用现有付款数据，**无 SQL 变更**。[操作指南](../README.md#查看运营商会员转化分析) · [OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

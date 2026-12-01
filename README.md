@@ -180,6 +180,12 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 2. 按人工发券、活动领取（含等级权益）和套餐赠券查看渠道汇总，可切换每日到账、核销和账单优惠趋势。本批核销率只统计所选期间到账的券，并以所选结束日为截止，不用当期全部核销量除以发券量。
 3. 点击「导出当前报表 Excel」，导出当前显示日期的渠道汇总和每日明细。优惠额取出账时实际抵扣，不是券面额，也不因后续退款冲减。[统计口径与接口](backend/README.md#站点优惠券使用分析)
 
+## 查看运营商会员转化分析
+
+1. 运营商管理员打开「站点管理 → 运营商卡片 → 会员转化分析」，按北京时间查询最多 31 天。站长账号不能查看运营商全量数据。
+2. 首次付费人数与续费单数按会员付款确认日统计。转化率只看期内有充电实付、且在期内首笔充电付款前没有在本运营商开通过付费会员的车主。每人只计一次，观察其是否在所选结束日前首次付费；成长等级变化不算。
+3. 可切换图表指标、查看每日明细，或按已显示的日期范围导出 Excel。[统计口径与接口](backend/README.md#运营商会员转化分析)
+
 ## 在本机验证扫码启动充电
 
 1. 在运营后台选一个已发布、营业中且有生效费率的站点，进入「设备与充电枪」。按上一节启动设备服务和持续运行的模拟器，确认目标枪显示「在线」「空闲」。
@@ -324,6 +330,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 ## 在已有 Apifox 项目更新接口
 
 [原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V38。全量导出的 110 个 HTTP 操作、39 个分组已与 [V38 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/6f014bbdaddfe74d1fc4d52afe09717ae02a4b42/backend/docs/openapi.json)按方法、路径和分组核对。两条优惠券使用分析接口均保留 `adminBearer`。
+
+本地 V39 [OpenAPI](backend/docs/openapi.json)新增「运营商会员转化分析」查询和导出，共 112 个操作、40 个分组；尚未推送或导入 Apifox。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 

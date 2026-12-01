@@ -9188,6 +9188,206 @@
         } ]
       }
     }
+,
+    "/api/v1/admin/operators/{tenantId}/member-conversion" : {
+      "get" : {
+        "tags" : [ "运营商会员转化分析" ],
+        "summary" : "查询运营商会员转化分析",
+        "description" : "北京时间，含起止日，最多 31 天。首次付费和续费按会员款确认日统计。转化按区间内首次充电实付日归组，排除此前已在本运营商购买的车主，计截至结束日首次购买者。成长等级变动不是付费转化。",
+        "operationId" : "operatorMemberConversion",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期或运营商参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获运营商管理员授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "会员转化区间汇总和每日明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOperatorMemberConversionReport"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/operators/{tenantId}/member-conversion/export" : {
+      "get" : {
+        "tags" : [ "运营商会员转化分析" ],
+        "summary" : "导出运营商会员转化分析 Excel",
+        "description" : "使用相同权限、日期和统计口径，导出区间汇总及每日明细并留审计。",
+        "operationId" : "exportOperatorMemberConversion",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期或运营商参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "会员转化分析工作簿",
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获运营商管理员授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    }
   },
   "components" : {
     "schemas" : {
@@ -14316,6 +14516,113 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/CouponAnalysisDay"
+            }
+          }
+        }
+      }
+,
+      "ApiResponseOperatorMemberConversionReport" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OperatorMemberConversionReport"
+          }
+        }
+      },
+      "MemberConversionDay" : {
+        "type" : "object",
+        "properties" : {
+          "firstPaidMembers" : {
+            "type" : "integer",
+            "description" : "在本运营商首次确认会员付费的车主数，按会员款确认日统计",
+            "format" : "int64"
+          },
+          "renewalOrders" : {
+            "type" : "integer",
+            "description" : "本运营商非首笔的已确认会员购买单数，含到期后再次购买",
+            "format" : "int64"
+          },
+          "eligibleChargingOwners" : {
+            "type" : "integer",
+            "description" : "区间内有充电实付且在该区间首笔充电付款前未付费开通本运营商会员的去重车主数",
+            "format" : "int64"
+          },
+          "convertedChargingOwners" : {
+            "type" : "integer",
+            "description" : "本行符合条件的车主中，于期末前首次确认会员付费的人数，仍按区间首笔充电付款日归组",
+            "format" : "int64"
+          },
+          "day" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "conversionPercent" : {
+            "type" : "string",
+            "description" : "转化人数除以符合条件的车主数，返回两位小数的百分数（不带 %）；无分母为 null",
+            "nullable" : true
+          }
+        }
+      },
+      "MemberConversionFigures" : {
+        "type" : "object",
+        "properties" : {
+          "firstPaidMembers" : {
+            "type" : "integer",
+            "description" : "在本运营商首次确认会员付费的车主数，按会员款确认日统计",
+            "format" : "int64"
+          },
+          "renewalOrders" : {
+            "type" : "integer",
+            "description" : "本运营商非首笔的已确认会员购买单数，含到期后再次购买",
+            "format" : "int64"
+          },
+          "eligibleChargingOwners" : {
+            "type" : "integer",
+            "description" : "区间内有充电实付且在该区间首笔充电付款前未付费开通本运营商会员的去重车主数",
+            "format" : "int64"
+          },
+          "convertedChargingOwners" : {
+            "type" : "integer",
+            "description" : "本行符合条件的车主中，于期末前首次确认会员付费的人数，仍按区间首笔充电付款日归组",
+            "format" : "int64"
+          },
+          "conversionPercent" : {
+            "type" : "string",
+            "description" : "转化人数除以符合条件的车主数，返回两位小数的百分数（不带 %）；无分母为 null",
+            "nullable" : true
+          }
+        }
+      },
+      "OperatorMemberConversionReport" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/MemberConversionFigures"
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MemberConversionDay"
             }
           }
         }
