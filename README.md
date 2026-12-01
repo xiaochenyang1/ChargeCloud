@@ -299,9 +299,7 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在已有 Apifox 项目更新接口
 
-[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V30。云端重新导出的 93 个 HTTP 操作、32 个中文分组已与[仓库 OpenAPI](backend/docs/openapi.json)按方法和路径核对。在「会员等级领券权益」分组可查看后台配置与车主列表两个新接口。
-
-本地 V34 OpenAPI 新增「站点运营统计」的 2 个操作，共 102 个操作、35 个分组；V31–V34 尚未导入 Apifox 云端。
+[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V34。云端重新导出的 102 个 HTTP 操作、35 个中文分组已与 [V34 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/787539273daa22ee20f98573459de03bda42bbc6/backend/docs/openapi.json)按方法、路径和分组名称核对。此次新增 9 个接口，分属「站点设备告警」「站点故障工单」「站点运营统计」。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 
