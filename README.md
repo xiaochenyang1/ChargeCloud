@@ -277,8 +277,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在已有 Apifox 项目更新接口
 
-[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V29。云端重新导出的 91 个 HTTP 操作、31 个中文分组均与[仓库 OpenAPI](backend/docs/openapi.json)逐项核对。要查看 V29，在「运营商会员名单」下打开「查看本运营商一位名单车主的累计消费」；接口使用后台令牌。
+[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V30。云端重新导出的 93 个 HTTP 操作、32 个中文分组已与[仓库 OpenAPI](backend/docs/openapi.json)按方法和路径核对。在「会员等级领券权益」分组可查看后台配置与车主列表两个新接口。
 
-后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的接口与仓库版本一致：本次同步时该地址仍只返回 74 个操作。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
+后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 
 仓库还附有 Postman v2.1 格式的站点权限回归集合，可在 Apifox 导入时选择 Postman 格式。该集合按固定的两家演示运营商和三个示例站点断言，适合只导入 `demo.sql` 和 `demo_admin.sql` 的专用测试库。集合变量 `baseUrl` 默认指向 `http://127.0.0.1:8080`。[接口与演示账号说明](backend/README.md) · [权限回归集合](backend/docs/站点权限回归.postman_collection.json) · [开发进度](backend/docs/后端开发进度.md)
