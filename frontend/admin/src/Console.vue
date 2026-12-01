@@ -190,6 +190,9 @@ onMounted(init);
             <router-link class="action" :to="`/operators/${operator.id}/member-conversion`">
               会员转化分析
             </router-link>
+            <router-link class="action" :to="`/operators/${operator.id}/customer-growth`">
+              用户增长分析
+            </router-link>
           </div>
         </article>
       </section>

@@ -335,6 +335,14 @@ class AdminAccessTest {
         JsonNode rate = spec.at("/components/schemas/MemberConversionFigures/properties/conversionPercent");
         assertEquals("string", rate.path("type").asText());
         assertTrue(rate.path("nullable").asBoolean());
+        String customerGrowth = "/api/v1/admin/operators/{tenantId}/customer-growth";
+        for (String path : Arrays.asList(customerGrowth, customerGrowth + "/export")) {
+            JsonNode operation = paths.get(path).get("get");
+            assertTrue(operation.at("/security/0").has("adminBearer"));
+            assertTrue(operation.path("responses").has("404"));
+            assertEquals("运营商用户增长分析", operation.at("/tags/0").asText());
+        }
+        assertEquals("integer", spec.at("/components/schemas/CustomerGrowthFigures/properties/newlyRegisteredFirstTimeOwners/type").asText());
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());
@@ -367,7 +375,8 @@ class AdminAccessTest {
                     assertTrue(tag.asText().matches(".*[\\p{IsHan}].*"), operationId);
                 }
                 if (Arrays.asList("exportFinancialReport", "exportStationOperations", "exportOperatorOperations", "exportStationUtilization",
-                        "exportStationTariffAnalysis", "exportStationCouponAnalysis", "exportOperatorMemberConversion").contains(operationId)) {
+                        "exportStationTariffAnalysis", "exportStationCouponAnalysis", "exportOperatorMemberConversion",
+                        "exportOperatorCustomerGrowth").contains(operationId)) {
                     JsonNode binary = operation.at("/responses/200/content").path(com.starcharge.server.admin.FinancialReportController.XLSX).path("schema");
                     assertEquals("string", binary.path("type").asText());
                     assertEquals("binary", binary.path("format").asText());

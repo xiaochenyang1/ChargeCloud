@@ -242,6 +242,18 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 同前缀 `GET /export` 沿用同一租户权限、日期和统计口径，输出「转化汇总 / 每日明细」并记录导出审计。只复用现有付款数据，**无 SQL 变更**。[操作指南](../README.md#查看运营商会员转化分析) · [OpenAPI](docs/openapi.json)
 
+## 运营商用户增长分析
+
+运营商管理员使用 `GET /api/v1/admin/operators/{tenantId}/customer-growth?from=2024-02-29&to=2024-03-02`。站长或其他租户访问返回 404。按北京时间查询含起止日的 1–31 天，返回 `total` 和每日 `days`，缺失日期补零。
+
+| 字段 | 口径 |
+| --- | --- |
+| `payingOwners` | 本运营商有已入账充电实付或已确认会员套餐实付的车主数。一个车主跨站点、跨日期和付费类型只计一次，按区间内首笔 `recorded_ms` 归日。每日行不是日活；相加等于区间去重人数。 |
+| `firstTimeOwners` / `returningOwners` | 区间开始前在本运营商没有实付为首消费，有任一种实付为回访；其他租户的付款不影响分类，两类之和等于实付车主数。待付款订单、免付订单、单纯领券不计；后续充电退款不撤销历史实付事件。 |
+| `newlyRegisteredFirstTimeOwners` | 首消费车主中在所选区间内注册的子集，仍按实付日归组；不是全平台注册数，不返回手机号或名单。`charge_owner.created_at` 是无时区的 `DATETIME`，须确认历史值及写入它的 MySQL 会话使用北京时间 `+08:00`。 |
+
+同前缀 `GET /export` 生成「增长汇总 / 每日明细」工作簿并记录导出审计。复用原有数据与索引，**无 SQL 变更**。[操作指南](../README.md#查看运营商用户增长分析) · [OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

@@ -9388,6 +9388,206 @@
         } ]
       }
     }
+,
+    "/api/v1/admin/operators/{tenantId}/customer-growth" : {
+      "get" : {
+        "tags" : [ "运营商用户增长分析" ],
+        "summary" : "查询运营商用户增长分析",
+        "description" : "北京时间，含起止日，最多 31 天。仅统计本运营商已入账的充电实付或会员套餐实付。每位车主按区间内首笔实付日归组；区间前无本运营商实付为首消费，有则为回访。期内注册且首消费为首消费的子集，不是平台总注册量。",
+        "operationId" : "operatorCustomerGrowth",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "日期或运营商参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "用户增长区间汇总和每日明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOperatorCustomerGrowthReport"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获运营商管理员授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/operators/{tenantId}/customer-growth/export" : {
+      "get" : {
+        "tags" : [ "运营商用户增长分析" ],
+        "summary" : "导出运营商用户增长分析 Excel",
+        "description" : "使用相同权限、日期和统计口径，导出区间汇总及每日明细并留审计。",
+        "operationId" : "exportOperatorCustomerGrowth",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "日期或运营商参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获运营商管理员授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "用户增长分析工作簿",
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    }
   },
   "components" : {
     "schemas" : {
@@ -14623,6 +14823,103 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/MemberConversionDay"
+            }
+          }
+        }
+      }
+,
+      "ApiResponseOperatorCustomerGrowthReport" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OperatorCustomerGrowthReport"
+          }
+        }
+      },
+      "CustomerGrowthDay" : {
+        "type" : "object",
+        "properties" : {
+          "payingOwners" : {
+            "type" : "integer",
+            "description" : "本行在所选区间内有实付的去重车主数，按区间内首笔实付日归组",
+            "format" : "int64"
+          },
+          "firstTimeOwners" : {
+            "type" : "integer",
+            "description" : "所选区间前未在本运营商实付、在区间内首次实付的车主数",
+            "format" : "int64"
+          },
+          "returningOwners" : {
+            "type" : "integer",
+            "description" : "所选区间前已有本运营商实付、本区间再次实付的车主数",
+            "format" : "int64"
+          },
+          "newlyRegisteredFirstTimeOwners" : {
+            "type" : "integer",
+            "description" : "本行首消费车主中，账号在所选区间内注册的人数；仍按实付日归组",
+            "format" : "int64"
+          },
+          "day" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }
+      },
+      "CustomerGrowthFigures" : {
+        "type" : "object",
+        "properties" : {
+          "payingOwners" : {
+            "type" : "integer",
+            "description" : "本行在所选区间内有实付的去重车主数，按区间内首笔实付日归组",
+            "format" : "int64"
+          },
+          "firstTimeOwners" : {
+            "type" : "integer",
+            "description" : "所选区间前未在本运营商实付、在区间内首次实付的车主数",
+            "format" : "int64"
+          },
+          "returningOwners" : {
+            "type" : "integer",
+            "description" : "所选区间前已有本运营商实付、本区间再次实付的车主数",
+            "format" : "int64"
+          },
+          "newlyRegisteredFirstTimeOwners" : {
+            "type" : "integer",
+            "description" : "本行首消费车主中，账号在所选区间内注册的人数；仍按实付日归组",
+            "format" : "int64"
+          }
+        }
+      },
+      "OperatorCustomerGrowthReport" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/CustomerGrowthFigures"
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CustomerGrowthDay"
             }
           }
         }
