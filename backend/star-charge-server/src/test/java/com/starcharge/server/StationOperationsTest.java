@@ -30,6 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @SpringBootTest(properties = {
     "spring.datasource.url=${STATION_OPS_IT_DB_URL:jdbc:h2:mem:stationOperations;MODE=MySQL;DB_CLOSE_DELAY=-1}",
@@ -49,6 +50,7 @@ class StationOperationsTest {
     @Autowired StationManagementService managers;
     @Autowired DataSource source;
     private long station, outsiderStation, operator, outsider, manager;
+    private long tenant, outsiderTenant, draft, secondStation;
 
     @BeforeAll
     void seed() {
@@ -61,6 +63,9 @@ class StationOperationsTest {
         long foreignDevice = id("SELECT id FROM charge_device WHERE device_code='DEMO_B-PILE-01'");
         station = id("SELECT station_id FROM charge_device WHERE id=?", localDevice);
         outsiderStation = id("SELECT station_id FROM charge_device WHERE id=?", foreignDevice);
+        tenant = id("SELECT tenant_id FROM charge_device WHERE id=?", localDevice);
+        outsiderTenant = id("SELECT tenant_id FROM charge_device WHERE id=?", foreignDevice);
+        draft = id("SELECT id FROM charge_station WHERE tenant_id=? AND station_code='DRAFT'", tenant);
         operator = id("SELECT id FROM sys_admin WHERE username='demo_admin_a'");
         outsider = id("SELECT id FROM sys_admin WHERE username='demo_admin_b'");
         OperatorController.Credentials credentials = new OperatorController.Credentials();
@@ -91,6 +96,16 @@ class StationOperationsTest {
                         + " (?,'GUN_FAULT','01','DEVICE_REPORT','OPEN',?,NULL,1),"
                         + " (?,'OFFLINE','','HEARTBEAT_TIMEOUT','OPEN',?,NULL,1)",
                 localDevice, ms(FIRST), ms(LEAP), localDevice, ms(LAST), localDevice, ms(NEXT), foreignDevice, ms(FIRST));
+        db.update("INSERT INTO charge_station(tenant_id,station_code,name,city,address,published)"
+                + " VALUES(?,'S02','排行示例站','杭州','示例路 4 号',TRUE)", tenant);
+        secondStation = id("SELECT id FROM charge_station WHERE tenant_id=? AND station_code='S02'", tenant);
+        db.update("INSERT INTO charge_device(tenant_id,station_id,device_code,name) VALUES(?,?,'RANK-PILE','排行示例桩')", tenant, secondStation);
+        long secondDevice = id("SELECT id FROM charge_device WHERE device_code='RANK-PILE'");
+        db.update("INSERT INTO charge_gun(device_id,gun_no,connector_type,max_power_kw,qr_token) VALUES(?,'01','DC',60,?)",
+                secondDevice, UUID.randomUUID().toString());
+        String secondOrder = order(secondDevice, "COMPLETED", ms(FIRST), ms(FIRST) + 10);
+        bill(secondOrder, ms(FIRST) + 50, "3.500", "8.50");
+        payment(secondOrder, ms(FIRST) + 50, "8.50");
     }
 
     @Test
@@ -151,6 +166,80 @@ class StationOperationsTest {
                 + " AND operation='STATION_OPERATIONS_EXPORT' AND reason=?", operator, station, LARGE_DAY + " ~ " + LARGE_DAY));
     }
 
+    @Test
+    void operatorTotalsIncludeHiddenAndZeroActivityStationsAndDoNotDependOnRankingLimit() throws Exception {
+        JsonNode data = payload(operatorQuery(operator, tenant, "", FIRST, FIRST));
+        assertEquals(3, data.path("stationCount").asInt());
+        assertEquals(20, data.path("limit").asInt());
+        assertEquals("NET_AMOUNT", data.path("metric").asText());
+        assertFigures(data.path("total"), null, 2, 1, "3.500", "8.50", "2.00", "6.50", 1, 1);
+        assertRanked(data, 0, secondStation, "8.50");
+        assertRanked(data, 1, draft, "0.00");
+        assertRanked(data, 2, station, "-2.00");
+        JsonNode local = payload(query(station, operator, "", FIRST, FIRST)).path("total");
+        for (String key : new String[] {"createdOrders", "billedOrders", "energyKwh", "paidAmount", "refundedAmount", "netAmount", "alarms", "faultAlarms"}) {
+            assertEquals(local.path(key), data.at("/ranking/2").path(key), key);
+        }
+        JsonNode top = payload(operatorQuery(operator, tenant, "", FIRST, FIRST, "NET_AMOUNT", "1"));
+        assertEquals(data.path("total"), top.path("total"));
+        assertEquals(1, top.path("ranking").size());
+        assertEquals(data.at("/ranking/0"), top.at("/ranking/0"));
+        JsonNode alternate = payload(operatorQuery(operator, tenant, "", FIRST, FIRST, "ALARMS", "100"));
+        assertEquals("ALARMS", alternate.path("metric").asText());
+        assertRanked(alternate, 0, station, "-2.00");
+        assertRanked(alternate, 1, draft, "0.00");
+        assertRanked(alternate, 2, secondStation, "8.50");
+        assertEquals(data.path("total"), alternate.path("total"));
+    }
+
+    @Test
+    void operatorQueryAndExportRequireOwnTenantAndRejectInvalidFilters() throws Exception {
+        for (String suffix : new String[] {"", "/export"}) {
+            http.perform(get(operatorPath(tenant, suffix)).param("from", FIRST).param("to", LAST)).andExpect(status().isUnauthorized());
+            operatorQuery(outsider, tenant, suffix, FIRST, LAST).andExpect(status().isNotFound());
+            operatorQuery(operator, outsiderTenant, suffix, FIRST, LAST).andExpect(status().isNotFound());
+            operatorQuery(manager, tenant, suffix, FIRST, LAST).andExpect(status().isNotFound());
+            operatorQuery(operator, tenant, suffix, LAST, FIRST).andExpect(status().isBadRequest());
+            operatorQuery(operator, tenant, suffix, FIRST, LAST, "UNKNOWN", "20").andExpect(status().isBadRequest());
+            operatorQuery(operator, tenant, suffix, FIRST, LAST, "NET_AMOUNT", "0").andExpect(status().isBadRequest());
+            operatorQuery(operator, tenant, suffix, FIRST, LAST, "NET_AMOUNT", "101").andExpect(status().isBadRequest());
+        }
+        JsonNode foreign = payload(operatorQuery(outsider, outsiderTenant, "", FIRST, LAST));
+        assertEquals(1, foreign.path("stationCount").asInt());
+        assertFigures(foreign.path("total"), null, 1, 1, "99.123", "50.00", "0.00", "50.00", 1, 0);
+        assertRanked(foreign, 0, outsiderStation, "50.00");
+    }
+
+    @Test
+    void operatorWorkbookMatchesApiFiltersAndAuditsSuccessfulExport() throws Exception {
+        JsonNode report = payload(operatorQuery(operator, tenant, "", LARGE_DAY, LARGE_DAY, "PAID_AMOUNT", "1"));
+        assertEquals(LARGE_AMOUNT, report.at("/total/netAmount").textValue());
+        byte[] bytes = operatorQuery(operator, tenant, "/export", LARGE_DAY, LARGE_DAY, "PAID_AMOUNT", "1")
+                .andExpect(status().isOk()).andExpect(content().contentType(FinancialReportController.XLSX))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            Sheet ranking = workbook.getSheet("站点排行"), summary = workbook.getSheet("运营汇总");
+            assertEquals(1, ranking.getLastRowNum());
+            assertEquals(report.at("/ranking/0/rank").asInt(), ranking.getRow(1).getCell(0).getNumericCellValue(), 0.0);
+            assertEquals(report.at("/ranking/0/stationId").textValue(), ranking.getRow(1).getCell(1).getStringCellValue());
+            assertEquals(LARGE_AMOUNT, ranking.getRow(1).getCell(8).getStringCellValue());
+            assertEquals(3.0, summary.getRow(2).getCell(1).getNumericCellValue(), 0.0);
+            assertEquals("本地实收", summary.getRow(2).getCell(5).getStringCellValue());
+            assertEquals(LARGE_AMOUNT, summary.getRow(5).getCell(5).getStringCellValue());
+        }
+        assertEquals(1L, id("SELECT COUNT(*) FROM sys_operation_log WHERE admin_id=? AND tenant_id=? AND station_id IS NULL"
+                + " AND operation='OPERATOR_OPERATIONS_EXPORT' AND reason=?", operator, tenant,
+                LARGE_DAY + " ~ " + LARGE_DAY + " / PAID_AMOUNT / 1"));
+    }
+
+    private static void assertRanked(JsonNode report, int index, long station, String net) {
+        JsonNode row = report.path("ranking").path(index);
+        assertEquals(index + 1, row.path("rank").asInt());
+        assertEquals(Long.toString(station), row.path("stationId").textValue());
+        assertEquals(net, row.path("netAmount").textValue());
+    }
+
     private static void assertFigures(JsonNode item, String day, int created, int billed, String energy,
             String paid, String refunded, String net, int alarms, int faults) {
         if (day != null) assertEquals(day, item.path("day").asText());
@@ -202,6 +291,15 @@ class StationOperationsTest {
     private ResultActions query(long station, long actor, String suffix, String from, String to) throws Exception {
         return http.perform(get(path(station, suffix)).param("from", from).param("to", to)
                 .header("Authorization", "Bearer " + tokens.issue(actor)));
+    }
+
+    private static String operatorPath(long tenant, String suffix) { return "/api/v1/admin/operators/" + tenant + "/operations" + suffix; }
+
+    private ResultActions operatorQuery(long actor, long tenant, String suffix, String from, String to, String... ranking) throws Exception {
+        MockHttpServletRequestBuilder request = get(operatorPath(tenant, suffix)).param("from", from).param("to", to)
+                .header("Authorization", "Bearer " + tokens.issue(actor));
+        if (ranking.length > 0) request.param("metric", ranking[0]).param("limit", ranking[1]);
+        return http.perform(request);
     }
 
     private JsonNode payload(ResultActions response) throws Exception {

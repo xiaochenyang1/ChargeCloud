@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -19,7 +20,30 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class StationOperations {
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
-    private static final String STATION_ORDERS = " FROM charge_order o WHERE o.station_id=?";
+    private static final String ORDER_STATION = "o.station_id", ORDER_TENANT = "o.tenant_id";
+    private static final String ORDERS = " FROM charge_order o";
+    private static final Metric[] METRICS = {
+        new Metric("o.created_ms", "COUNT(*)", ORDERS, ORDER_STATION, ORDER_TENANT,
+                (figures, row) -> figures.createdOrders = row.getLong(2)),
+        new Metric("o.ended_ms", "COUNT(*),SUM(b.energy_kwh)", ORDERS + " JOIN charge_bill b ON b.order_no=o.order_no",
+                ORDER_STATION, ORDER_TENANT, (figures, row) -> {
+                    figures.billedOrders = row.getLong(2);
+                    figures.energy = row.getBigDecimal(3);
+                }),
+        new Metric("p.recorded_ms", "SUM(p.amount)",
+                " FROM payment_record p JOIN charge_order o ON o.order_no=p.order_no AND o.tenant_id=p.tenant_id",
+                ORDER_STATION, "p.tenant_id", (figures, row) -> figures.paid = row.getBigDecimal(2)),
+        new Metric("r.recorded_ms", "SUM(r.amount)",
+                " FROM refund_record r JOIN refund_order f ON f.refund_no=r.refund_no AND f.tenant_id=r.tenant_id"
+                        + " JOIN charge_order o ON o.order_no=f.order_no AND o.tenant_id=f.tenant_id",
+                ORDER_STATION, "r.tenant_id", (figures, row) -> figures.refunded = row.getBigDecimal(2)),
+        new Metric("a.opened_ms", "COUNT(*),SUM(CASE WHEN a.kind IN ('GUN_FAULT','CHARGE_FAULT') THEN 1 ELSE 0 END)",
+                " FROM charge_device d JOIN device_alarm a ON a.device_id=d.id",
+                "d.station_id", "d.tenant_id", (figures, row) -> {
+                    figures.alarms = row.getLong(2);
+                    figures.faultAlarms = row.getLong(3);
+                })
+    };
     private final JdbcTemplate db;
     private final AdminStationService stations;
     private final OperatorService operators;
@@ -101,43 +125,27 @@ public class StationOperations {
     }
 
     private StationOperationsReport summarize(AdminStation station, LocalDate from, LocalDate to) {
-        long span = ChronoUnit.DAYS.between(from, to);
-        if (span < 0 || span >= 31 || from.getYear() < 1 || to.getYear() > 9999) throw new AdminProblem(HttpStatus.BAD_REQUEST,
-                "INVALID_OPERATIONS_RANGE", "请选择有效的日期范围，最多 31 天（含起止日）");
+        validateRange(from, to);
         StationOperationsReport report = new StationOperationsReport(station, from, to);
-        long stationId = station.getId();
-        aggregate(report, "o.created_ms", "COUNT(*)", STATION_ORDERS,
-                Collections.singletonList(stationId), (day, row) -> day.createdOrders = row.getLong(2));
-        aggregate(report, "o.ended_ms", "COUNT(*),SUM(b.energy_kwh)",
-                " FROM charge_order o JOIN charge_bill b ON b.order_no=o.order_no WHERE o.station_id=?",
-                Collections.singletonList(stationId), (day, row) -> {
-                    day.billedOrders = row.getLong(2);
-                    day.energy = row.getBigDecimal(3);
-                });
-        List<Long> ledgerScope = new ArrayList<>();
-        ledgerScope.add(station.tenantId);
-        ledgerScope.add(stationId);
-        aggregate(report, "p.recorded_ms", "SUM(p.amount)",
-                " FROM payment_record p JOIN charge_order o ON o.order_no=p.order_no AND o.tenant_id=p.tenant_id"
-                        + " WHERE p.tenant_id=? AND o.station_id=?",
-                ledgerScope, (day, row) -> day.paid = row.getBigDecimal(2));
-        aggregate(report, "r.recorded_ms", "SUM(r.amount)",
-                " FROM refund_record r JOIN refund_order f ON f.refund_no=r.refund_no AND f.tenant_id=r.tenant_id"
-                        + " JOIN charge_order o ON o.order_no=f.order_no AND o.tenant_id=f.tenant_id"
-                        + " WHERE r.tenant_id=? AND o.station_id=?",
-                ledgerScope, (day, row) -> day.refunded = row.getBigDecimal(2));
-        aggregate(report, "a.opened_ms", "COUNT(*),SUM(CASE WHEN a.kind IN ('GUN_FAULT','CHARGE_FAULT') THEN 1 ELSE 0 END)",
-                " FROM charge_device d JOIN device_alarm a ON a.device_id=d.id WHERE d.station_id=?",
-                Collections.singletonList(stationId), (day, row) -> {
-                    day.alarms = row.getLong(2);
-                    day.faultAlarms = row.getLong(3);
-                });
+        for (Metric metric : METRICS) collectDays(report, station, metric);
         report.days.forEach(report.total::add);
         return report;
     }
 
-    private void aggregate(StationOperationsReport report, String timestamp, String measures, String source,
-            List<Long> scope, DailyValues values) {
+    static void validateRange(LocalDate from, LocalDate to) {
+        long span = ChronoUnit.DAYS.between(from, to);
+        if (span < 0 || span >= 31 || from.getYear() < 1 || to.getYear() > 9999) throw new AdminProblem(HttpStatus.BAD_REQUEST,
+                "INVALID_OPERATIONS_RANGE", "请选择有效的日期范围，最多 31 天（含起止日）");
+    }
+
+    void collectStations(long tenant, LocalDate from, LocalDate to, Map<Long, ? extends OperationsFigures> figures) {
+        if (figures.isEmpty()) return;
+        for (Metric metric : METRICS) {
+            collect(metric, metric.station, Collections.emptyList(), tenant, null, from, to, figures::get);
+        }
+    }
+
+    private void collectDays(StationOperationsReport report, AdminStation station, Metric metric) {
         List<Object> params = new ArrayList<>();
         StringBuilder bucket = new StringBuilder();
         int last = report.days.size() - 1;
@@ -146,21 +154,44 @@ public class StationOperations {
         } else {
             bucket.append("CASE");
             for (int index = 0; index < last; index++) {
-                bucket.append(" WHEN ").append(timestamp).append("<? THEN ").append(index);
+                bucket.append(" WHEN ").append(metric.timestamp).append("<? THEN ").append(index);
                 params.add(midnight(report.days.get(index + 1).day));
             }
             bucket.append(" ELSE ").append(last).append(" END");
         }
-        params.addAll(scope);
-        params.add(midnight(report.from));
-        params.add(midnight(report.to.plusDays(1)));
-        db.query("SELECT " + bucket + " AS day_slot," + measures + source
-                        + " AND " + timestamp + ">=? AND " + timestamp + "<? GROUP BY day_slot",
-                row -> { values.read(report.days.get(row.getInt(1)), row); }, params.toArray());
+        collect(metric, bucket.toString(), params, station.tenantId, station.getId(), report.from, report.to,
+                key -> report.days.get((int) key));
+    }
+
+    private void collect(Metric metric, String bucket, List<Object> bucketParams, long tenant, Long station,
+            LocalDate from, LocalDate to, java.util.function.LongFunction<OperationsFigures> target) {
+        List<Object> params = new ArrayList<>(bucketParams);
+        params.add(tenant);
+        if (station != null) params.add(station);
+        params.add(midnight(from));
+        params.add(midnight(to.plusDays(1)));
+        db.query("SELECT " + bucket + " AS metric_bucket," + metric.measures + metric.source + " WHERE " + metric.tenant
+                        + "=?" + (station == null ? "" : " AND " + metric.station + "=?")
+                        + " AND " + metric.timestamp + ">=? AND " + metric.timestamp + "<? GROUP BY metric_bucket",
+                row -> { metric.read.read(target.apply(row.getLong(1)), row); }, params.toArray());
     }
 
     private static long midnight(LocalDate date) { return date.atStartOfDay(SHANGHAI).toInstant().toEpochMilli(); }
 
+    private static class Metric {
+        final String timestamp, measures, source, station, tenant;
+        final MetricReader read;
+
+        Metric(String timestamp, String measures, String source, String station, String tenant, MetricReader read) {
+            this.timestamp = timestamp;
+            this.measures = measures;
+            this.source = source;
+            this.station = station;
+            this.tenant = tenant;
+            this.read = read;
+        }
+    }
+
     @FunctionalInterface
-    private interface DailyValues { void read(OperationsDay day, ResultSet row) throws SQLException; }
+    private interface MetricReader { void read(OperationsFigures figures, ResultSet row) throws SQLException; }
 }

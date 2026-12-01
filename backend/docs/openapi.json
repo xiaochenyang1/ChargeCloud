@@ -8152,6 +8152,245 @@
         } ]
       }
     },
+    "/api/v1/admin/operators/{tenantId}/operations" : {
+      "get" : {
+        "tags" : [ "运营商运营统计" ],
+        "summary" : "查询运营商多站汇总与站点排行",
+        "description" : "仅本运营商管理员。沿用单站运营统计口径。汇总含所有站点；榜单按指定指标降序，同值按站点编号升序。日期为北京时间，含起止日，最多 31 天。",
+        "operationId" : "operatorOperations",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "metric",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "NET_AMOUNT",
+            "enum" : [ "NET_AMOUNT", "PAID_AMOUNT", "ENERGY_KWH", "CREATED_ORDERS", "ALARMS" ]
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期、排行指标或条数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "全部站点汇总与前 N 站排行",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOperatorOperationsReport"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获运营商管理员授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/operators/{tenantId}/operations/export" : {
+      "get" : {
+        "tags" : [ "运营商运营统计" ],
+        "summary" : "导出运营商运营汇总和站点排行 Excel",
+        "description" : "与查询使用相同权限、统计口径、排行指标和条数。",
+        "operationId" : "exportOperatorOperations",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "metric",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "NET_AMOUNT",
+            "enum" : [ "NET_AMOUNT", "PAID_AMOUNT", "ENERGY_KWH", "CREATED_ORDERS", "ALARMS" ]
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期、排行指标或条数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "运营汇总和站点排行工作簿",
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或未获运营商管理员授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/operations" : {
       "get" : {
         "tags" : [ "站点运营统计" ],
@@ -12849,6 +13088,112 @@
           "nextBeforeId" : {
             "type" : "string",
             "nullable" : true
+          }
+        }
+      },
+      "ApiResponseOperatorOperationsReport" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OperatorOperationsReport"
+          }
+        }
+      },
+      "OperatorOperationsReport" : {
+        "type" : "object",
+        "properties" : {
+          "tenantId" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "metric" : {
+            "type" : "string",
+            "enum" : [ "NET_AMOUNT", "PAID_AMOUNT", "ENERGY_KWH", "CREATED_ORDERS", "ALARMS" ]
+          },
+          "limit" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "stationCount" : {
+            "type" : "integer",
+            "description" : "本运营商全部站点数，包含零活动和未发布站点",
+            "format" : "int32"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/OperationsFigures"
+          },
+          "ranking" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RankedStation"
+            }
+          }
+        }
+      },
+      "RankedStation" : {
+        "type" : "object",
+        "properties" : {
+          "createdOrders" : {
+            "type" : "integer",
+            "description" : "按创建日计数，包含待启动和已取消订单",
+            "format" : "int64"
+          },
+          "billedOrders" : {
+            "type" : "integer",
+            "description" : "已出账且有会话结束时间，按结束日计数",
+            "format" : "int64"
+          },
+          "alarms" : {
+            "type" : "integer",
+            "description" : "按告警发生日计数，不受恢复或处理状态影响",
+            "format" : "int64"
+          },
+          "faultAlarms" : {
+            "type" : "integer",
+            "description" : "告警数的子集：枪故障与故障停充记录数，不等于故障设备数",
+            "format" : "int64"
+          },
+          "stationId" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "rank" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "energyKwh" : {
+            "type" : "string",
+            "description" : "已出账电量，整笔归属会话结束日，单位 kWh"
+          },
+          "paidAmount" : {
+            "type" : "string",
+            "description" : "按本地入账日统计的充电实收，单位元，不含会员流水"
+          },
+          "refundedAmount" : {
+            "type" : "string",
+            "description" : "按本地入账日统计的成功充电退款，单位元"
+          },
+          "netAmount" : {
+            "type" : "string",
+            "description" : "本地实收减成功退款，单位元，可能为负"
           }
         }
       },

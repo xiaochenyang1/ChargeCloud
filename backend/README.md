@@ -184,6 +184,16 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 [Flyway V31](star-charge-server/src/main/resources/db/migration/V31__station_operations_indexes.sql) 只新增按站点、设备与时间组合的索引，不改历史记录，也不新建物化统计表。[操作指南](../README.md#查看站点运营统计) · [OpenAPI](docs/openapi.json)
 
+## 运营商多站运营统计
+
+运营商管理员使用 `GET /api/v1/admin/operators/{tenantId}/operations?from=2024-02-28&to=2024-03-01&metric=NET_AMOUNT&limit=20`。与单站口径一致，按北京时间查询含起止日的 1–31 个自然日。站长、未获该运营商管理员授权的账号访问返回 404。
+
+- `stationCount` 和 `total` 包含运营商全部站点，包括未发布和零活动站点。`ranking` 只返回前 `limit` 名；不传默认 20，范围 1–100，不影响汇总。
+- `metric` 支持 `NET_AMOUNT`（默认，净收款）、`PAID_AMOUNT`（本地实收）、`ENERGY_KWH`（已出账电量）、`CREATED_ORDERS`（创建订单数）及 `ALARMS`（新发告警数）。按指标降序，同值按站点编号数值升序。净收款允许负数；金额和电量以十进制字符串返回。
+- 同前缀 `GET /export` 使用相同参数、权限和统计口径，生成「运营汇总 / 站点排行」XLSX，并记录导出人、运营商、日期、指标和条数。查询和导出各自读取一致快照。无 SQL 变更。
+
+[操作指南](../README.md#查看运营商多站统计) · [OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

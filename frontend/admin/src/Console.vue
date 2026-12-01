@@ -181,6 +181,12 @@ onMounted(init);
             >
               财务报表
             </router-link>
+            <router-link
+              class="action"
+              :to="`/operators/${operator.id}/operations`"
+            >
+              多站运营统计
+            </router-link>
           </div>
         </article>
       </section>

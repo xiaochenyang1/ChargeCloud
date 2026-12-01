@@ -156,6 +156,12 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 2. 创建订单按创建日计数；已出账会话及电量归入会话结束日；成功实收和退款归入各自的本地入账日；告警按发生日计数。站点统计不含会员流水，不等同于渠道对账。
 3. 点击「导出本区间 Excel」重新读取当前展示的日期区间，工作簿包含「运营汇总」和「每日明细」。若两次读取之间有新入账、出账或告警，导出可能反映更新后的数值。[统计口径和接口](backend/README.md#站点运营统计)
 
+## 查看运营商多站统计
+
+1. 运营商管理员打开「站点管理 → 运营商卡片 → 多站运营统计」。统计口径与单站一致，站长账号仍只能查看获授权站点的单站报表。
+2. 选择日期、排行指标和条数后点「查询」。区间汇总包含运营商全部站点，排行只显示前 N 名；点击站名可查看单站运营统计。
+3. 点击「导出当前报表 Excel」按当前已展示的筛选条件重新读取，工作簿包含「运营汇总」和「站点排行」。[排行规则与接口](backend/README.md#运营商多站运营统计)
+
 ## 在本机验证扫码启动充电
 
 1. 在运营后台选一个已发布、营业中且有生效费率的站点，进入「设备与充电枪」。按上一节启动设备服务和持续运行的模拟器，确认目标枪显示「在线」「空闲」。
@@ -300,6 +306,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 ## 在已有 Apifox 项目更新接口
 
 [原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V34。云端重新导出的 102 个 HTTP 操作、35 个中文分组已与 [V34 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/787539273daa22ee20f98573459de03bda42bbc6/backend/docs/openapi.json)按方法、路径和分组名称核对。此次新增 9 个接口，分属「站点设备告警」「站点故障工单」「站点运营统计」。
+
+本地 V35 [OpenAPI](backend/docs/openapi.json)新增「运营商运营统计」的 2 个操作，共 104 个操作、36 个分组；V35 尚未推送或导入 Apifox 云端。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 
