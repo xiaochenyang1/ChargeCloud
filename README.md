@@ -168,6 +168,12 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 2. 利用率按会话占用时长除以已登记枪位时长计算。离线枪位仍计入分母；没有登记时长与已登记但没有使用分别显示「无登记时长」和「0.00%」。这不是在线率或实际通电比例。
 3. 点击「导出当前报表 Excel」，按当前显示的日期范围重新读取，导出站点汇总、每日利用率和设备明细。[统计规则与接口](backend/README.md#站点设备利用率)
 
+## 查看站点峰谷时段分析
+
+1. 运营商管理员或获授权站长打开「站点管理 → 本站更多操作 → 峰谷时段分析」，按北京时间的会话结束日查询，最多 31 天。
+2. 在图表切换电量或分段原金额，下方可按峰、平、谷或未分类查看每日明细。统计使用历史账单，不用现行费率重算；跨日会话全部分段归结束日，不按自然日估算拆分。
+3. 点击「导出当前报表 Excel」，按已展示的日期范围重新读取，导出全部时段。分段原金额未按单舍入，也不等于应付或实收。[统计口径与接口](backend/README.md#站点峰谷时段分析)
+
 ## 在本机验证扫码启动充电
 
 1. 在运营后台选一个已发布、营业中且有生效费率的站点，进入「设备与充电枪」。按上一节启动设备服务和持续运行的模拟器，确认目标枪显示「在线」「空闲」。
@@ -312,6 +318,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 ## 在已有 Apifox 项目更新接口
 
 [原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V36。重新导出的 106 个 HTTP 操作、37 个中文分组已与 [V36 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/bcd2256a234a6d9cecc0adabbd6dac0b303cc980/backend/docs/openapi.json)按方法、路径和分组名称核对。「站点设备利用率」新增查询与 Excel 导出两个接口，均保留 `adminBearer`。
+
+本地 V37 [OpenAPI](backend/docs/openapi.json)新增「站点峰谷时段分析」查询与导出，共 108 个操作、38 个分组；V37 尚未推送或导入 Apifox。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 

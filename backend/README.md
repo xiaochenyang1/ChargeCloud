@@ -206,6 +206,16 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 同前缀 `GET /export` 使用相同参数和权限，输出「站点汇总 / 每日利用率 / 设备明细」工作簿，记录操作人、站点和日期。各请求使用独立快照，重新导出时活跃会话可能增加。无 SQL 变更。[操作指南](../README.md#查看站点设备利用率) · [OpenAPI](docs/openapi.json)
 
+## 站点峰谷时段分析
+
+运营商管理员或获授权的本站站长使用 `GET /api/v1/admin/stations/{stationId}/tariff-analysis?from=2024-09-01&to=2024-09-03`，未获授权返回 404。按北京时间查询含起止日的 1–31 个会话结束日，返回 `total`、区间 `bands` 和每日 `days`；无数据也补齐峰、平、谷、未分类四个时段。
+
+- 复用已出账的 `charge_order_detail`。按订单 `ended_ms` 归集，跨日会话的所有分段随会话归结束日，不对电量做时间比例插值；缺结束记录或无账单分段的订单不计。
+- 时段以历史账单记录为准，非 `PEAK`、`FLAT`、`VALLEY` 的历史值单独归 `OTHER`。不按当前费率、节假日配置或支付状态重算。
+- `segmentCount` 是分段数，不是订单数。`energyKwh` 是分段累计表底差，以三位小数的字符串返回；`electricityAmount`、`serviceAmount`、`grossAmount` 以七位小数的字符串返回，保留按单舍入前的历史金额，不含优惠、停车费、支付或退款。
+
+同前缀 `GET /export` 使用相同参数和权限，生成「时段汇总 / 每日时段明细」工作簿并记录操作审计。Excel 超出 15 位有效数字的值以文本保全精度。查询与导出分别取一致快照，期间新增账单可能改变结果。**无 SQL 变更。** [操作指南](../README.md#查看站点峰谷时段分析) · [OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

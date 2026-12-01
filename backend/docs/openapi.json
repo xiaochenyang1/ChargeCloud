@@ -8391,6 +8391,205 @@
         } ]
       }
     },
+    "/api/v1/admin/stations/{stationId}/tariff-analysis" : {
+      "get" : {
+        "tags" : [ "站点峰谷时段分析" ],
+        "summary" : "查询站点峰谷时段分析",
+        "description" : "按北京时间会话结束日筛选已出账分段（含起止日，最多 31 天），沿用历史账单峰、平、谷及分段金额；跨日不按自然日估算拆分。分段原金额不等于实收。",
+        "operationId" : "stationTariffAnalysis",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "日期或站点参数无效，或区间超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "区间汇总、分时段汇总和每日时段明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseStationTariffReport"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/tariff-analysis/export" : {
+      "get" : {
+        "tags" : [ "站点峰谷时段分析" ],
+        "summary" : "导出站点峰谷时段分析 Excel",
+        "description" : "使用与查询相同的授权、日期和口径，导出时段汇总和每日时段明细并留审计。",
+        "operationId" : "exportStationTariffAnalysis",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "日期或站点参数无效，或区间超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或未获授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "峰谷时段分析工作簿",
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/device-utilization" : {
       "get" : {
         "tags" : [ "站点设备利用率" ],
@@ -13393,6 +13592,125 @@
           "netAmount" : {
             "type" : "string",
             "description" : "本地实收减成功退款，单位元，可能为负"
+          }
+        }
+      },
+      "ApiResponseStationTariffReport" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/StationTariffReport"
+          }
+        }
+      },
+      "StationTariffReport" : {
+        "type" : "object",
+        "properties" : {
+          "stationId" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/TariffFigures"
+          },
+          "bands" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TariffBandFigures"
+            }
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TariffAnalysisDay"
+            }
+          }
+        }
+      },
+      "TariffAnalysisDay" : {
+        "type" : "object",
+        "properties" : {
+          "day" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "bands" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TariffBandFigures"
+            }
+          }
+        }
+      },
+      "TariffBandFigures" : {
+        "type" : "object",
+        "properties" : {
+          "segmentCount" : {
+            "type" : "integer",
+            "description" : "已出账分段数，不是订单数",
+            "format" : "int64"
+          },
+          "band" : {
+            "type" : "string",
+            "enum" : [ "PEAK", "FLAT", "VALLEY", "OTHER" ]
+          },
+          "energyKwh" : {
+            "type" : "string",
+            "description" : "已出账分段电量（kWh），精确至 3 位小数"
+          },
+          "grossAmount" : {
+            "type" : "string",
+            "description" : "分段电费和服务费之和（元），不含优惠、停车费、支付或退款"
+          },
+          "serviceAmount" : {
+            "type" : "string",
+            "description" : "历史分段服务费原金额（元），未按单舍入，保留 7 位小数"
+          },
+          "electricityAmount" : {
+            "type" : "string",
+            "description" : "历史分段电费原金额（元），未按单舍入，保留 7 位小数"
+          }
+        }
+      },
+      "TariffFigures" : {
+        "type" : "object",
+        "properties" : {
+          "segmentCount" : {
+            "type" : "integer",
+            "description" : "已出账分段数，不是订单数",
+            "format" : "int64"
+          },
+          "energyKwh" : {
+            "type" : "string",
+            "description" : "已出账分段电量（kWh），精确至 3 位小数"
+          },
+          "grossAmount" : {
+            "type" : "string",
+            "description" : "分段电费和服务费之和（元），不含优惠、停车费、支付或退款"
+          },
+          "serviceAmount" : {
+            "type" : "string",
+            "description" : "历史分段服务费原金额（元），未按单舍入，保留 7 位小数"
+          },
+          "electricityAmount" : {
+            "type" : "string",
+            "description" : "历史分段电费原金额（元），未按单舍入，保留 7 位小数"
           }
         }
       },

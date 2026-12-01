@@ -43,6 +43,7 @@ class StationOperationsTest {
     private static final String FIRST = "2024-02-28", LEAP = "2024-02-29", LAST = "2024-03-01", NEXT = "2024-03-02";
     private static final String PAID_ORDER = "11111111-0000-0000-0000-000000000001";
     private static final String LARGE_DAY = "2024-04-01", LARGE_AMOUNT = "1543210987654321.23";
+    private static final String TARIFF_FIRST = "2024-09-01", TARIFF_SECOND = "2024-09-02", TARIFF_EMPTY = "2024-09-03";
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
@@ -90,6 +91,7 @@ class StationOperationsTest {
         String large = order(localDevice, "COMPLETED", ms(LARGE_DAY), ms(LARGE_DAY) + 50);
         bill(large, ms(LARGE_DAY) + 100, "9.876", LARGE_AMOUNT);
         payment(large, ms(LARGE_DAY) + 100, LARGE_AMOUNT);
+        seedTariffs(localDevice, foreignDevice);
         db.update("INSERT INTO device_alarm(device_id,kind,gun_no,source,state,opened_ms,recovered_ms,active_slot)"
                         + " VALUES(?,'GUN_FAULT','01','DEVICE_REPORT','CLOSED',?,?,NULL),"
                         + " (?,'OFFLINE','','HEARTBEAT_TIMEOUT','OPEN',?,NULL,1),"
@@ -233,6 +235,91 @@ class StationOperationsTest {
                 LARGE_DAY + " ~ " + LARGE_DAY + " / PAID_AMOUNT / 1"));
     }
 
+    @Test
+    void tariffAnalysisUsesBilledBandAndExactOriginalAmountsOnSessionEndDay() throws Exception {
+        JsonNode report = payload(tariffQuery(station, operator, "", TARIFF_FIRST, TARIFF_EMPTY));
+        assertEquals(3, report.path("days").size());
+        assertTariff(report.path("total"), 4, "6.766", "0.9113533", "0.3144130", "1.2257663");
+        assertEquals("PEAK", report.at("/bands/0/band").textValue());
+        assertTariff(report.at("/days/0/bands/0"), 1, "1.111", "0.1370974", "0.2468642", "0.3839616");
+        assertTariff(report.at("/days/0/bands/1"), 1, "2.222", "0.7405926", "0.0002222", "0.7408148");
+        assertTariff(report.at("/days/1/bands/2"), 1, "3.333", "0.0336633", "0.0673266", "0.1009899");
+        assertEquals("OTHER", report.at("/bands/3/band").textValue());
+        assertTariff(report.at("/days/1/bands/3"), 1, "0.100", "0.0000000", "0.0000000", "0.0000000");
+        assertTariff(report.at("/days/2/bands/0"), 0, "0.000", "0.0000000", "0.0000000", "0.0000000");
+        assertEquals(report.at("/days/0"), payload(tariffQuery(station, operator, "", TARIFF_FIRST, TARIFF_FIRST)).at("/days/0"));
+        assertEquals(0, payload(tariffQuery(station, operator, "", "2024-08-31", "2024-08-31")).at("/total/segmentCount").asInt(-1));
+        assertEquals("50.000", payload(tariffQuery(outsiderStation, outsider, "", TARIFF_FIRST, TARIFF_EMPTY)).at("/total/energyKwh").textValue());
+    }
+
+    @Test
+    void tariffAnalysisQueryAndExportUseSameStationGrantsAndValidateRange() throws Exception {
+        for (String suffix : new String[] {"", "/export"}) {
+            http.perform(get(tariffPath(station, suffix)).param("from", TARIFF_FIRST).param("to", TARIFF_EMPTY)).andExpect(status().isUnauthorized());
+            tariffQuery(station, outsider, suffix, TARIFF_FIRST, TARIFF_EMPTY).andExpect(status().isNotFound());
+            tariffQuery(outsiderStation, operator, suffix, TARIFF_FIRST, TARIFF_EMPTY).andExpect(status().isNotFound());
+            tariffQuery(draft, manager, suffix, TARIFF_FIRST, TARIFF_EMPTY).andExpect(status().isNotFound());
+            tariffQuery(station, manager, suffix, TARIFF_FIRST, TARIFF_EMPTY).andExpect(status().isOk());
+            tariffQuery(station, operator, suffix, TARIFF_EMPTY, TARIFF_FIRST).andExpect(status().isBadRequest());
+            tariffQuery(station, operator, suffix, TARIFF_FIRST, "2024-10-02").andExpect(status().isBadRequest());
+        }
+        assertEquals(31, payload(tariffQuery(draft, operator, "", TARIFF_FIRST, "2024-10-01")).path("days").size());
+    }
+
+    @Test
+    void tariffWorkbookPreservesSubCentValuesAndAuditsExport() throws Exception {
+        byte[] bytes = tariffQuery(station, operator, "/export", TARIFF_FIRST, TARIFF_EMPTY).andExpect(status().isOk())
+                .andExpect(content().contentType(FinancialReportController.XLSX)).andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            Sheet summary = workbook.getSheet("时段汇总"), days = workbook.getSheet("每日时段明细");
+            assertEquals(12, days.getLastRowNum());
+            assertEquals(TARIFF_FIRST, days.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("峰", days.getRow(1).getCell(1).getStringCellValue());
+            assertEquals(0.1370974, days.getRow(1).getCell(4).getNumericCellValue(), 0.00000001);
+            assertEquals("#,##0.0000000", days.getRow(1).getCell(4).getCellStyle().getDataFormatString());
+            assertEquals(1.2257663, summary.getRow(4).getCell(5).getNumericCellValue(), 0.00000001);
+        }
+        assertEquals(1L, id("SELECT COUNT(*) FROM sys_operation_log WHERE admin_id=? AND station_id=?"
+                + " AND operation='STATION_TARIFF_ANALYSIS_EXPORT' AND reason=?", operator, station, TARIFF_FIRST + " ~ " + TARIFF_EMPTY));
+    }
+
+    private static void assertTariff(JsonNode item, int segments, String energy, String electricity, String service, String gross) {
+        assertEquals(segments, item.path("segmentCount").asInt(-1));
+        assertEquals(energy, item.path("energyKwh").textValue());
+        assertEquals(electricity, item.path("electricityAmount").textValue());
+        assertEquals(service, item.path("serviceAmount").textValue());
+        assertEquals(gross, item.path("grossAmount").textValue());
+    }
+
+    private void seedTariffs(long localDevice, long foreignDevice) {
+        long first = ms(TARIFF_FIRST), second = ms(TARIFF_SECOND);
+        String crossDay = order(localDevice, "COMPLETED", first - 1000, first + 1000);
+        bill(crossDay, ms(TARIFF_EMPTY), "3.333", "1.13");
+        db.update("UPDATE charge_bill SET electricity_fee=0.88,service_fee=0.25,discount_amount=1.13,payable=0 WHERE order_no=?", crossDay);
+        tariffSegment(crossDay, first - 1000, first + 500, "PEAK", "0.000", "1.111", "0.1234", "0.2222");
+        tariffSegment(crossDay, first + 500, first + 1000, "FLAT", "1.111", "3.333", "0.3333", "0.0001");
+        String atMidnight = order(localDevice, "PENDING_PAYMENT", second - 500, second);
+        bill(atMidnight, second, "3.433", "0.10");
+        tariffSegment(atMidnight, second - 500, second - 250, "VALLEY", "0.000", "3.333", "0.0101", "0.0202");
+        tariffSegment(atMidnight, second - 250, second, "LEGACY", "3.333", "3.433", "0.0000", "0.0000");
+        order(localDevice, "AWAITING_REVIEW", second, second + 1000);
+        String noDetail = order(localDevice, "COMPLETED", second, second + 500);
+        bill(noDetail, second + 600, "20.000", "10.00");
+        String foreign = order(foreignDevice, "PENDING_PAYMENT", first, first + 500);
+        bill(foreign, first + 600, "50.000", "50.00");
+        tariffSegment(foreign, first, first + 500, "PEAK", "0.000", "50.000", "1.0000", "0.0000");
+    }
+
+    private void tariffSegment(String order, long from, long until, String band, String startKwh, String endKwh,
+            String electricityRate, String serviceRate) {
+        BigDecimal start = new BigDecimal(startKwh), end = new BigDecimal(endKwh), delta = end.subtract(start);
+        BigDecimal electricity = new BigDecimal(electricityRate), service = new BigDecimal(serviceRate);
+        db.update("INSERT INTO charge_order_detail(order_no,from_ms,until_ms,band,start_kwh,end_kwh,electricity_rate,service_rate,electricity_amount,service_amount)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?)", order, from, until, band, start, end, electricity, service,
+                delta.multiply(electricity), delta.multiply(service));
+    }
+
     private static void assertRanked(JsonNode report, int index, long station, String net) {
         JsonNode row = report.path("ranking").path(index);
         assertEquals(index + 1, row.path("rank").asInt());
@@ -290,6 +377,13 @@ class StationOperationsTest {
 
     private ResultActions query(long station, long actor, String suffix, String from, String to) throws Exception {
         return http.perform(get(path(station, suffix)).param("from", from).param("to", to)
+                .header("Authorization", "Bearer " + tokens.issue(actor)));
+    }
+
+    private static String tariffPath(long station, String suffix) { return "/api/v1/admin/stations/" + station + "/tariff-analysis" + suffix; }
+
+    private ResultActions tariffQuery(long station, long actor, String suffix, String from, String to) throws Exception {
+        return http.perform(get(tariffPath(station, suffix)).param("from", from).param("to", to)
                 .header("Authorization", "Bearer " + tokens.issue(actor)));
     }
 

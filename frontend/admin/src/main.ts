@@ -100,6 +100,11 @@ const router = createRouter({
       component: () => import("./StationUtilizationPage.vue"),
       props: true,
     },
+    {
+      path: "/stations/:stationId/tariff-analysis",
+      component: () => import("./StationTariffAnalysisPage.vue"),
+      props: true,
+    },
   ],
 });
 router.beforeEach((to) =>
