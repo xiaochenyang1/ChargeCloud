@@ -317,9 +317,7 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在已有 Apifox 项目更新接口
 
-[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V36。重新导出的 106 个 HTTP 操作、37 个中文分组已与 [V36 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/bcd2256a234a6d9cecc0adabbd6dac0b303cc980/backend/docs/openapi.json)按方法、路径和分组名称核对。「站点设备利用率」新增查询与 Excel 导出两个接口，均保留 `adminBearer`。
-
-本地 V37 [OpenAPI](backend/docs/openapi.json)新增「站点峰谷时段分析」查询与导出，共 108 个操作、38 个分组；V37 尚未推送或导入 Apifox。
+[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支已于 2026-12-01 同步至 V37。重新导出的 108 个 HTTP 操作、38 个中文分组已与 [V37 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/e0c5223457024b521966e21c104994b07333fa38/backend/docs/openapi.json)按方法、路径和分组名称核对。「站点峰谷时段分析」新增查询与 Excel 导出两个接口，均保留 `adminBearer`。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 
