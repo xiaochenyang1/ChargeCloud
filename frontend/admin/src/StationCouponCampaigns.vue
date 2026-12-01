@@ -20,8 +20,9 @@ import {
 } from "../../shared/couponCampaigns";
 import { requestId } from "../../shared/requestId";
 import CouponBenefitFields from "./CouponBenefitFields.vue";
+import LevelBenefitEditor from "./LevelBenefitEditor.vue";
 
-const props = defineProps<{ stationId: string }>();
+const props = defineProps<{ stationId: string; tenantId: string }>();
 const base = `/admin/stations/${props.stationId}/coupon-campaigns`;
 const draftKey = `starcharge:campaign:${props.stationId}`;
 const blank = () => ({
@@ -33,6 +34,7 @@ const blank = () => ({
   quantity: "",
   claimDays: "7",
   validDays: "30",
+  reserveForLevels: false,
   requestId: requestId(),
 });
 const form = ref(restoreCouponDraft(draftKey, blank())),
@@ -42,6 +44,7 @@ const busy = ref(false),
   error = ref(""),
   notice = ref("");
 const pending = ref(!!sessionStorage.getItem(draftKey));
+const editing = ref<string | null>(null);
 const controller = new AbortController();
 const { signal } = controller;
 async function read(more: boolean) {
@@ -70,7 +73,8 @@ async function run(action: () => Promise<void>) {
 }
 function publish() {
   return run(async () => {
-    const body = couponRequest(form.value);
+    const { reserveForLevels, ...terms } = form.value;
+    const body = { ...couponRequest(terms), ...(reserveForLevels ? { reserveForLevels } : {}) };
     sessionStorage.setItem(draftKey, JSON.stringify(body));
     pending.value = true;
     try {
@@ -113,7 +117,17 @@ function closeCampaign(campaign: CouponCampaign) {
 function state(campaign: CouponCampaign) {
   if (campaign.closed) return "已停止";
   if (campaign.claimUntil <= Date.now()) return "领取已截止";
+  if (campaign.benefitRevision > 0 && !campaign.minLevelRank) return "权益未开放";
   return campaign.remaining ? "可领取" : "已领完";
+}
+function configured(campaign: CouponCampaign) {
+  rows.value = rows.value.map((row) => row.id === campaign.id ? campaign : row);
+  editing.value = null;
+  notice.value = campaign.minLevelRank ? `已保存「${campaign.name}」的最低等级。` : `已撤回「${campaign.name}」的权益，已领券保留。`;
+}
+function refreshCampaigns() {
+  editing.value = null;
+  return run(() => read(false));
 }
 onMounted(() => run(() => read(false)));
 onBeforeUnmount(() => controller.abort());
@@ -170,6 +184,7 @@ onBeforeUnmount(() => controller.abort());
             step="1"
         /></el-form-item>
       </div>
+      <label><input v-model="form.reserveForLevels" type="checkbox" /> 预留为等级专属活动（配置最低等级后才能领取）</label>
     </fieldset>
     <p v-if="pending && !busy">
       发布结果尚未确认，请按原内容重试，不会重复发布。
@@ -182,7 +197,7 @@ onBeforeUnmount(() => controller.abort());
   <p v-if="notice" role="status" class="notice">{{ notice }}</p>
   <div class="heading">
     <h3>已发布活动</h3>
-    <el-button :disabled="busy" @click="run(() => read(false))"
+    <el-button :disabled="busy" @click="refreshCampaigns"
       >刷新活动</el-button
     >
   </div>
@@ -201,9 +216,12 @@ onBeforeUnmount(() => controller.abort());
         剩余 {{ campaign.remaining }} / {{ campaign.quantity }} 张 ·
         {{ new Date(campaign.claimUntil).toLocaleString("zh-CN") }} 截止
       </p>
+      <p>{{ campaign.benefitRevision ? (campaign.minLevelRank ? `等级专属 · 最低第 ${campaign.minLevelRank} 级` : '等级专属 · 未开放') : '普通活动' }}</p>
+      <el-button :disabled="busy" @click="editing = editing === campaign.id ? null : campaign.id">{{ editing === campaign.id ? '收起设置' : '设置等级权益' }}</el-button>
+      <LevelBenefitEditor v-if="editing === campaign.id" :key="`${campaign.id}:${campaign.benefitRevision}`" :campaign="campaign" :tenant-id="tenantId" :station-id="stationId" @saved="configured" @refresh="refreshCampaigns" />
     </div>
     <el-popconfirm
-      v-if="state(campaign) === '可领取'"
+      v-if="!campaign.closed && campaign.remaining > 0 && campaign.claimUntil > Date.now()"
       title="停止新领取？已领券不受影响。"
       confirm-button-text="确认停止"
       cancel-button-text="取消"

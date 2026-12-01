@@ -6,6 +6,7 @@ import { useRoute } from "vue-router";
 import { api, errorText, type Page, type ResponseBody } from "../../shared/api";
 import type { MembershipLevel } from "../../shared/membershipLevels";
 import GuestLoginLink from "./GuestLoginLink.vue";
+import LevelBenefitsPanel from "./LevelBenefitsPanel.vue";
 import { ownerHeaders, ownerTokenKey } from "./orders";
 
 interface LevelProgress {
@@ -37,10 +38,19 @@ const rows = ref<LevelProgress[]>([]),
 const busy = ref(false),
   error = ref("");
 let request: AbortController | undefined;
+const expanded = ref<string | null>(null);
 
 function clear() {
+  expanded.value = null;
   rows.value = [];
   cursor.value = null;
+}
+function expired() {
+  request?.abort();
+  sessionStorage.removeItem(ownerTokenKey);
+  signedIn.value = false;
+  busy.value = false;
+  clear();
 }
 async function load(more = false) {
   if (more && (busy.value || !cursor.value)) return;
@@ -66,9 +76,7 @@ async function load(more = false) {
   } catch (cause) {
     if (signal.aborted) return;
     if (axios.isAxiosError(cause) && cause.response?.status === 401) {
-      sessionStorage.removeItem(ownerTokenKey);
-      signedIn.value = false;
-      clear();
+      expired();
     } else error.value = errorText(cause);
   } finally {
     if (!signal.aborted) busy.value = false;
@@ -156,6 +164,8 @@ onBeforeUnmount(() => request?.abort());
             >只看本运营商</router-link
           >
         </nav>
+        <van-button size="small" :aria-expanded="expanded === row.tenantId" @click="expanded = expanded === row.tenantId ? null : row.tenantId">{{ expanded === row.tenantId ? '收起等级权益' : '查看等级权益' }}</van-button>
+        <LevelBenefitsPanel v-if="expanded === row.tenantId" :tenant-id="row.tenantId" @expired="expired" />
       </article>
       <van-button v-if="cursor" block :disabled="busy" @click="load(true)"
         >加载更多运营商</van-button

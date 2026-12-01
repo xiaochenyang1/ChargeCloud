@@ -268,6 +268,12 @@ class AdminAccessTest {
         assertFalse(claim.has("requestBody"));
         assertTrue(claim.path("responses").has("401") && claim.path("responses").has("404") && claim.path("responses").has("409"));
         assertTrue(paths.get("/api/v1/admin/stations/{stationId}/coupon-campaigns").at("/post/security/0").has("adminBearer"));
+        JsonNode configureBenefit = paths.get("/api/v1/admin/stations/{stationId}/coupon-campaigns/{campaignId}/level-benefit").get("put");
+        assertTrue(configureBenefit.at("/security/0").has("adminBearer"));
+        assertTrue(configureBenefit.path("responses").has("409"));
+        JsonNode ownerBenefits = paths.get("/api/v1/owners/operators/{tenantId}/level-benefits").get("get");
+        assertTrue(ownerBenefits.at("/security/0").has("ownerBearer"));
+        assertTrue(ownerBenefits.path("responses").has("400"));
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());

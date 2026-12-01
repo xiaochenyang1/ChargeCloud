@@ -2,11 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import OwnerCoupons from "../h5/src/OwnerCoupons.vue";
+import LevelBenefitsPanel from "../h5/src/LevelBenefitsPanel.vue";
+import LevelBenefitEditor from "../admin/src/LevelBenefitEditor.vue";
 import StationCouponCampaigns from "../admin/src/StationCouponCampaigns.vue";
 import IssueCoupon from "../admin/src/IssueCoupon.vue";
 import { ownerTokenKey } from "../h5/src/orders";
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock("../shared/api", async (original) => ({
   ...(await original<typeof import("../shared/api")>()),
   api,
@@ -23,6 +25,10 @@ const offer = {
   quantity: 2,
   remaining: 1,
   closed: false,
+  couponType: "FIXED" as const,
+  payPercent: null,
+  benefitRevision: 0,
+  minLevelRank: null,
   claimUntil: Date.now() + 86400000,
 };
 const page = (items: unknown[]) => ({
@@ -96,7 +102,7 @@ it("restores the operator's submitted terms and request ID after an unconfirmed 
     .mockRejectedValueOnce(new Error("connection lost"))
     .mockResolvedValueOnce({ data: { data: offer } });
   const open = () =>
-    mount(StationCouponCampaigns, { props: { stationId: "1" } });
+    mount(StationCouponCampaigns, { props: { stationId: "1", tenantId: "2" } });
   view = open();
   await flushPromises();
   const fields = view.findAll("input:not([type=radio])");
@@ -109,6 +115,7 @@ it("restores the operator's submitted terms and request ID after an unconfirmed 
     "30",
   ].entries())
     await fields[index].setValue(value);
+  await view.get('input[type="checkbox"]').setValue(true);
   await view.get("form").trigger("submit");
   await flushPromises();
   const submitted = JSON.parse(
@@ -116,6 +123,7 @@ it("restores the operator's submitted terms and request ID after an unconfirmed 
   );
   expect(submitted.requestId).toBeTruthy();
   expect(submitted.couponType).toBe("FIXED");
+  expect(submitted.reserveForLevels).toBe(true);
   expect(submitted).not.toHaveProperty("payPercent");
   view.unmount();
   view = open();
@@ -155,7 +163,7 @@ it.each(["/coupons?tab=claim", "/coupons"])(
 
 function openOperatorForm(mode: string) {
   return mode === "campaign"
-    ? mount(StationCouponCampaigns, { props: { stationId: "1" } })
+    ? mount(StationCouponCampaigns, { props: { stationId: "1", tenantId: "2" } })
     : mount(IssueCoupon, {
         props: { stationId: "1", orderNo: "source-order" },
       });
@@ -193,6 +201,43 @@ it.each(["campaign", "manual"])(
     expect(api.post.mock.calls[1][1]).toEqual(api.post.mock.calls[0][1]);
   },
 );
+
+it("saves a level benefit against the activity and guide revisions", async () => {
+  api.get.mockResolvedValue({ data: { data: { revision: 4, levels: [
+    { rank: 1, name: "普通", minGrowth: 0 }, { rank: 2, name: "银卡", minGrowth: 10 },
+  ] } } });
+  const saved = { ...offer, benefitRevision: 2, minLevelRank: 2 };
+  api.put.mockResolvedValue({ data: { data: saved } });
+  view = mount(LevelBenefitEditor, { props: {
+    stationId: "1", tenantId: "2", campaign: { ...offer, benefitRevision: 1 },
+  } });
+  await flushPromises();
+  expect(api.get.mock.calls[0][0]).toBe("/admin/operators/2/membership-levels");
+  await view.get("select").setValue("2");
+  await view.get("button").trigger("click");
+  await flushPromises();
+  expect(api.put.mock.calls[0].slice(0, 2)).toEqual([
+    "/admin/stations/1/coupon-campaigns/13/level-benefit",
+    { expectedRevision: 1, guideRevision: 4, minRank: 2 },
+  ]);
+  expect(view.emitted("saved")).toEqual([[saved]]);
+});
+
+it("refreshes the level benefit after a rejected claim and hides the claim button", async () => {
+  const benefit = { ...offer, benefitRevision: 2, minLevelRank: 2, minLevelName: "银卡" };
+  sessionStorage.setItem(ownerTokenKey, "owner");
+  api.get.mockResolvedValueOnce(page([{ ...benefit, status: "AVAILABLE" }]))
+    .mockResolvedValueOnce(page([{ ...benefit, status: "LEVEL_REQUIRED" }]));
+  api.post.mockRejectedValue({ isAxiosError: true, response: { status: 409, data: { message: "等级不足" } } });
+  view = mount(LevelBenefitsPanel, { props: { tenantId: "2" }, global: { stubs: { RouterLink: true } } });
+  await flushPromises();
+  await view.get("li button").trigger("click");
+  await flushPromises();
+  expect(api.get.mock.calls.map(([url]) => url)).toEqual(Array(2).fill("/owners/operators/2/level-benefits"));
+  expect(api.post.mock.calls[0].slice(0, 2)).toEqual(["/owners/coupon-campaigns/13/claim", null]);
+  expect(view.get('[role="alert"]').text()).toBe("等级不足");
+  expect(view.find("li button").exists()).toBe(false);
+});
 
 it.each(["campaign", "manual"])(
   "retries a V19 %s draft with the original request ID and fixed amount",

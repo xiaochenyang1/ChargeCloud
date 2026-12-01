@@ -288,6 +288,7 @@ onMounted(init);
         v-if="couponDialog && selected"
         :key="selected.id"
         :station-id="selected.id"
+        :tenant-id="selected.tenantId"
       />
     </el-dialog>
     <el-dialog

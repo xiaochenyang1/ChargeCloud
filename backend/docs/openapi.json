@@ -106,7 +106,7 @@
       "post" : {
         "tags" : [ "站点充电优惠券" ],
         "summary" : "领取站点充电券",
-        "description" : "无需提交车主、金额或站点。重复领取返回本人原券，不重复占用名额。",
+        "description" : "普通券和等级券共用此入口。首次领等级券按本站运营商最新公开等级及本人实时成长值校验，不要求购买套餐。重复领取返回本人原券，降级或权益撤回也不重复扣库存。",
         "operationId" : "claimChargingCoupon",
         "parameters" : [ {
           "name" : "campaignId",
@@ -140,7 +140,7 @@
             }
           },
           "409" : {
-            "description" : "活动已领完、已停止或不在领取期内",
+            "description" : "活动已领完、已停止、不在领取期内、等级权益不可用或本人等级不足",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -290,7 +290,7 @@
       "post" : {
         "tags" : [ "站点充电优惠券" ],
         "summary" : "发布本站领券活动",
-        "description" : "立即发布，每人限领一张。同一管理员在本站使用相同 requestId 和条款重试只发布一次。",
+        "description" : "每人限领一张。普通活动立即开放；等级专属活动可先预留再配置。同一管理员在本站使用相同 requestId 和原始条款重试只发布一次。",
         "operationId" : "publishCouponCampaign",
         "parameters" : [ {
           "name" : "stationId",
@@ -475,7 +475,7 @@
       "get" : {
         "tags" : [ "站点充电优惠券" ],
         "summary" : "查询我可领取的站点充电券",
-        "description" : "仅列出公开营业站点有余量、在领取期内且本人尚未领取的活动。",
+        "description" : "仅列出公开营业站点有余量、在领取期内且本人尚未领取的普通活动；等级专属券见我的等级权益。",
         "operationId" : "availableCouponCampaigns",
         "parameters" : [ {
           "name" : "beforeId",
@@ -7237,6 +7237,201 @@
           "adminBearer" : [ ]
         } ]
       }
+    },
+    "/api/v1/admin/stations/{stationId}/coupon-campaigns/{campaignId}/level-benefit" : {
+      "put" : {
+        "tags" : [ "会员等级领券权益" ],
+        "summary" : "设置站点活动的等级领券权益",
+        "description" : "仅所属运营商管理员。启用时须为公开营业站点的开放活动，并基于最新等级说明。之后跟随该运营商同序号的最新门槛；撤回只停止新领。普通活动绑定后不再公开领取。",
+        "operationId" : "configureLevelBenefit",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "campaignId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfigureLevelBenefit"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "操作成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseCampaign"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "路径、分页或权益配置参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要对应身份的有效令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点或活动不存在或未授权",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "配置版本、等级说明或活动状态不允许此次操作",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/operators/{tenantId}/level-benefits" : {
+      "get" : {
+        "tags" : [ "会员等级领券权益" ],
+        "summary" : "查询我在该运营商的等级领券权益",
+        "description" : "按活动编号倒序分页，仅含在领取期内且最低等级仍公开的权益。标明已领、已领完、等级不足或可领取；使用现有站点券领取接口领取。",
+        "operationId" : "ownerLevelBenefits",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "操作成功",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLevelOfferPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "路径、分页或权益配置参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要对应身份的有效令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -7413,6 +7608,11 @@
             "type" : "integer",
             "description" : "每张券从领取起可使用的天数",
             "format" : "int32"
+          },
+          "reserveForLevels" : {
+            "type" : "boolean",
+            "description" : "预留为等级专属活动，配置最低等级前不可领取；省略为普通活动",
+            "default" : false
           }
         }
       },
@@ -7488,6 +7688,17 @@
           },
           "closed" : {
             "type" : "boolean"
+          },
+          "benefitRevision" : {
+            "type" : "integer",
+            "description" : "0 为普通活动；大于 0 为等级专属配置版本",
+            "format" : "int32"
+          },
+          "minLevelRank" : {
+            "type" : "integer",
+            "description" : "可领取的最低等级序号，专属活动未启用或已撤回时为空",
+            "format" : "int32",
+            "nullable" : true
           }
         }
       },
@@ -11213,6 +11424,141 @@
           "refundCount" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "ConfigureLevelBenefit" : {
+        "required" : [ "expectedRevision", "guideRevision", "minRank" ],
+        "type" : "object",
+        "properties" : {
+          "expectedRevision" : {
+            "maximum" : 2147483646,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "站点活动列表中的 benefitRevision",
+            "format" : "int32"
+          },
+          "guideRevision" : {
+            "maximum" : 2147483647,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "所选等级说明版本；撤回时不校验",
+            "format" : "int32"
+          },
+          "minRank" : {
+            "maximum" : 20,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "1–20 为最低等级序号；0 撤回且不会转回普通活动",
+            "format" : "int32"
+          }
+        }
+      },
+      "ApiResponseLevelOfferPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/LevelOfferPage"
+          }
+        }
+      },
+      "LevelOffer" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "stationId" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "operatorName" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "amount" : {
+            "type" : "string",
+            "nullable" : true,
+            "example" : "1.0"
+          },
+          "minimumAmount" : {
+            "type" : "string",
+            "example" : "5.0"
+          },
+          "couponType" : {
+            "type" : "string",
+            "enum" : [ "FIXED", "DISCOUNT" ]
+          },
+          "payPercent" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "validDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "remaining" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "publishedAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "claimUntil" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "closed" : {
+            "type" : "boolean"
+          },
+          "benefitRevision" : {
+            "type" : "integer",
+            "description" : "0 为普通活动；大于 0 为等级专属配置版本",
+            "format" : "int32"
+          },
+          "minLevelRank" : {
+            "type" : "integer",
+            "description" : "可领取的最低等级序号，专属活动未启用或已撤回时为空",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "minLevelName" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "AVAILABLE", "LEVEL_REQUIRED", "CLAIMED", "SOLD_OUT" ]
+          }
+        }
+      },
+      "LevelOfferPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LevelOffer"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string",
+            "nullable" : true
           }
         }
       }

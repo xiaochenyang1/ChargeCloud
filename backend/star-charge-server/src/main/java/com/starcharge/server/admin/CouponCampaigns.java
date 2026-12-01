@@ -23,24 +23,24 @@ import java.util.UUID;
 @Service
 public class CouponCampaigns {
     private static final long DAY_MS = 86400000L;
-    private static final String VISIBLE =
+    static final String VISIBLE =
             "t.enabled=TRUE AND s.published=TRUE AND s.operating_status='OPEN'";
-    private static final String VIEW =
-            "SELECT c.*,s.name AS station_name,t.name AS operator_name,("
-                    + VISIBLE
-                    + ") AS site_visible FROM charge_coupon_campaign c JOIN charge_station s ON"
-                    + " s.id=c.station_id JOIN operator_tenant t ON t.id=c.tenant_id WHERE ";
-    private static final RowMapper<Campaign> CAMPAIGN = (row, index) -> new Campaign(row);
+    static final String COLUMNS = "c.*,s.name AS station_name,t.name AS operator_name,(" + VISIBLE + ") AS site_visible";
+    static final String TABLES = " FROM charge_coupon_campaign c JOIN charge_station s ON s.id=c.station_id JOIN operator_tenant t ON t.id=c.tenant_id";
+    static final String VIEW = "SELECT " + COLUMNS + TABLES + " WHERE ";
+    static final RowMapper<Campaign> CAMPAIGN = (row, index) -> new Campaign(row);
     private final JdbcTemplate db;
     private final AdminStationService stations;
     private final ChargingCoupons coupons;
+    private final LevelCouponBenefits levelBenefits;
     private final Clock clock;
 
     CouponCampaigns(
-            JdbcTemplate db, AdminStationService stations, ChargingCoupons coupons, Clock clock) {
+            JdbcTemplate db, AdminStationService stations, ChargingCoupons coupons, LevelCouponBenefits levelBenefits, Clock clock) {
         this.db = db;
         this.stations = stations;
         this.coupons = coupons;
+        this.levelBenefits = levelBenefits;
         this.clock = clock;
     }
 
@@ -63,6 +63,13 @@ public class CouponCampaigns {
         public final int validDays, quantity, remaining;
         public final long publishedAt, claimUntil;
         public final boolean closed;
+        @Schema(description = "0 为普通活动；大于 0 为等级专属配置版本")
+        public final int benefitRevision;
+
+        @Schema(nullable = true, description = "可领取的最低等级序号，专属活动未启用或已撤回时为空")
+        public final Integer minLevelRank;
+
+        private final boolean levelReserved;
         private final boolean siteVisible;
         private final long tenantId;
 
@@ -82,6 +89,9 @@ public class CouponCampaigns {
             publishedAt = row.getLong("published_ms");
             claimUntil = row.getLong("claim_until_ms");
             closed = row.getBoolean("closed");
+            levelReserved = row.getBoolean("level_reserved");
+            benefitRevision = row.getInt("benefit_revision");
+            minLevelRank = row.getObject("min_level_rank", Integer.class);
             siteVisible = row.getBoolean("site_visible");
             tenantId = row.getLong("tenant_id");
         }
@@ -91,8 +101,13 @@ public class CouponCampaigns {
                     && body.matchesBenefit(amount, payPercent)
                     && minimumAmount.compareTo(body.minimumAmount) == 0
                     && quantity == body.quantity.intValueExact()
+                    && levelReserved == body.reserveForLevels
                     && validDays == body.validDays.intValueExact()
                     && claimUntil - publishedAt == body.claimDays.intValueExact() * DAY_MS;
+        }
+
+        boolean openAt(long now) {
+            return siteVisible && !closed && remaining > 0 && publishedAt <= now && now < claimUntil;
         }
     }
 
@@ -128,7 +143,7 @@ public class CouponCampaigns {
                 db.query(
                         VIEW
                                 + VISIBLE
-                                + " AND c.closed=FALSE AND c.remaining>0 AND c.published_ms<=? AND"
+                                + " AND c.benefit_revision=0 AND c.closed=FALSE AND c.remaining>0 AND c.published_ms<=? AND"
                                 + " c.claim_until_ms>? AND c.id<? AND NOT EXISTS (SELECT 1 FROM"
                                 + " charge_owner_coupon held WHERE held.campaign_id=c.id AND"
                                 + " held.owner_id=?) ORDER BY c.id DESC LIMIT ?",
@@ -158,8 +173,8 @@ public class CouponCampaigns {
         int quantity = body.quantity.intValueExact();
         db.update(
                 "INSERT INTO"
-                        + " charge_coupon_campaign(tenant_id,station_id,published_by,request_id,name,amount,pay_percent,minimum_amount,valid_days,quantity,remaining,published_ms,claim_until_ms)"
-                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        + " charge_coupon_campaign(tenant_id,station_id,published_by,request_id,name,amount,pay_percent,minimum_amount,valid_days,quantity,remaining,published_ms,claim_until_ms,level_reserved,benefit_revision)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 site.tenantId,
                 station,
                 actor,
@@ -172,7 +187,9 @@ public class CouponCampaigns {
                 quantity,
                 quantity,
                 now,
-                now + body.claimDays.intValueExact() * DAY_MS);
+                now + body.claimDays.intValueExact() * DAY_MS,
+                body.reserveForLevels,
+                body.reserveForLevels ? 1 : 0);
         Campaign created = db.queryForObject(byRequest, CAMPAIGN, station, actor, request);
         audit(actor, created, "COUPON_CAMPAIGN_PUBLISH");
         return created;
@@ -217,11 +234,10 @@ public class CouponCampaigns {
         if (original != null) return original;
         Campaign campaign = db.queryForObject(VIEW + "c.id=?", CAMPAIGN, campaignId);
         if (!campaign.siteVisible) throw AdminProblem.notFound();
-        if (campaign.closed
-                || now < campaign.publishedAt
-                || now >= campaign.claimUntil
-                || campaign.remaining == 0)
+        if (!campaign.openAt(now))
             throw new AdminProblem(HttpStatus.CONFLICT, "COUPON_UNAVAILABLE", "活动已停止、已领完或不在领取期内");
+        if (campaign.benefitRevision > 0)
+            levelBenefits.requireEligible(owner, campaign.tenantId, campaignId, now);
         db.update("UPDATE charge_coupon_campaign SET remaining=remaining-1 WHERE id=?", campaignId);
         db.update(
                 "INSERT INTO"

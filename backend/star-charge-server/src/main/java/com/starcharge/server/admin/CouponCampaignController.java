@@ -35,6 +35,9 @@ public class CouponCampaignController {
     }
 
     public static class PublishCouponCampaign extends CouponController.CouponTerms {
+        @Schema(description = "预留为等级专属活动，配置最低等级前不可领取；省略为普通活动", defaultValue = "false")
+        public boolean reserveForLevels;
+
         @NotNull
         @Min(1)
         @Max(100000)
@@ -75,7 +78,7 @@ public class CouponCampaignController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "站点不存在或未获运营商授权",
             content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
     @SecurityRequirement(name = "adminBearer")
-    @Operation(summary = "发布本站领券活动", description = "立即发布，每人限领一张。同一管理员在本站使用相同 requestId 和条款重试只发布一次。")
+    @Operation(summary = "发布本站领券活动", description = "每人限领一张。普通活动立即开放；等级专属活动可先预留再配置。同一管理员在本站使用相同 requestId 和原始条款重试只发布一次。")
     public ApiResponse<CouponCampaigns.Campaign> publishCouponCampaign(
             @Parameter(hidden = true) Authentication actor,
             @PathVariable @Min(1) long stationId,
@@ -98,7 +101,7 @@ public class CouponCampaignController {
 
     @GetMapping(OWNER)
     @SecurityRequirement(name = "ownerBearer")
-    @Operation(summary = "查询我可领取的站点充电券", description = "仅列出公开营业站点有余量、在领取期内且本人尚未领取的活动。")
+    @Operation(summary = "查询我可领取的站点充电券", description = "仅列出公开营业站点有余量、在领取期内且本人尚未领取的普通活动；等级专属券见我的等级权益。")
     public ApiResponse<CouponCampaigns.CampaignPage> availableCouponCampaigns(
             @Parameter(hidden = true) Authentication actor,
             @RequestParam(required = false) @Min(1) Long beforeId,
@@ -110,10 +113,10 @@ public class CouponCampaignController {
     @PostMapping(OWNER + "/{campaignId}/claim")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "活动不存在或站点不可见",
             content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "活动已领完、已停止或不在领取期内",
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "活动已领完、已停止、不在领取期内、等级权益不可用或本人等级不足",
             content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
     @SecurityRequirement(name = "ownerBearer")
-    @Operation(summary = "领取站点充电券", description = "无需提交车主、金额或站点。重复领取返回本人原券，不重复占用名额。")
+    @Operation(summary = "领取站点充电券", description = "普通券和等级券共用此入口。首次领等级券按本站运营商最新公开等级及本人实时成长值校验，不要求购买套餐。重复领取返回本人原券，降级或权益撤回也不重复扣库存。")
     public ApiResponse<ChargingCoupons.Coupon> claimChargingCoupon(
             @Parameter(hidden = true) Authentication actor, @PathVariable @Min(1) long campaignId) {
         return ApiResponse.success(campaigns.claim((Long) actor.getPrincipal(), campaignId));

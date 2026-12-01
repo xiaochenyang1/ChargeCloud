@@ -56,6 +56,13 @@ export interface CouponCampaign extends CouponBenefit {
   remaining: number;
   claimUntil: number;
   closed: boolean;
+  benefitRevision: number;
+  minLevelRank: number | null;
+}
+
+export interface LevelOffer extends CouponCampaign {
+  minLevelName: string;
+  status: "AVAILABLE" | "LEVEL_REQUIRED" | "CLAIMED" | "SOLD_OUT";
 }
 
 export interface CouponPage<T> {

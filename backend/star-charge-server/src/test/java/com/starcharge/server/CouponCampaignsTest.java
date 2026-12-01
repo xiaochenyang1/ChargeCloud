@@ -17,11 +17,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.servlet.*;
 
+import java.sql.SQLException;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -29,9 +31,9 @@ import javax.sql.DataSource;
 
 @SpringBootTest(
         properties = {
-            "spring.datasource.url=jdbc:h2:mem:couponCampaigns;MODE=MySQL;DB_CLOSE_DELAY=-1",
-            "spring.datasource.username=sa",
-            "spring.datasource.password=",
+            "spring.datasource.url=${COUPONS_IT_DB_URL:jdbc:h2:mem:couponCampaigns;MODE=MySQL;DB_CLOSE_DELAY=-1}",
+            "spring.datasource.username=${COUPONS_IT_DB_USER:sa}",
+            "spring.datasource.password=${COUPONS_IT_DB_PASSWORD:}",
             "billing.worker.enabled=false"
         })
 @AutoConfigureMockMvc
@@ -98,6 +100,10 @@ class CouponCampaignsTest {
 
     @BeforeEach
     void reset() {
+        db.update("DELETE FROM member_growth_entry");
+        db.update("DELETE FROM member_growth_rule");
+        db.update("DELETE FROM member_level_definition");
+        db.update("DELETE FROM member_level_version");
         db.update("DELETE FROM charge_owner_coupon");
         db.update("DELETE FROM charge_coupon_campaign");
         db.update("DELETE FROM sys_operation_log");
@@ -142,6 +148,114 @@ class CouponCampaignsTest {
 
     private JsonNode list(String query) throws Exception {
         return ok(http.perform(get(CATALOG + query).header("Authorization", owner)));
+    }
+
+    private long tenant(long station) {
+        return number("SELECT tenant_id FROM charge_station WHERE id=?", station);
+    }
+
+    private String levelOffers(long tenant) {
+        return "/api/v1/owners/operators/" + tenant + "/level-benefits";
+    }
+
+    private void guide(long tenant, String token, int previous, int silverThreshold) throws Exception {
+        ObjectNode request = json.createObjectNode()
+                .put("requestId", UUID.randomUUID().toString()).put("expectedRevision", previous);
+        request.putArray("levels")
+                .add(json.createObjectNode().put("name", "普通").put("minGrowth", 0).put("description", "普通车主"))
+                .add(json.createObjectNode().put("name", "银卡").put("minGrowth", silverThreshold).put("description", "银卡车主"));
+        http.perform(put("/api/v1/admin/operators/" + tenant + "/membership-levels")
+                        .header("Authorization", token).contentType("application/json").content(request.toString()))
+                .andExpect(status().isOk());
+    }
+
+    private ResultActions configure(long station, long campaign, String token, int expected, int guide, int rank)
+            throws Exception {
+        return http.perform(put(managed(station) + "/" + campaign + "/level-benefit")
+                .header("Authorization", token).contentType("application/json")
+                .content(json.createObjectNode().put("expectedRevision", expected)
+                        .put("guideRevision", guide).put("minRank", rank).toString()));
+    }
+
+    @Test
+    void reservedBenefitsArePrivateAndConfigurationChecksScopeAndVersions() throws Exception {
+        long tenant = tenant(site);
+        guide(tenant, operator, 0, 10);
+        long campaign = ok(publish(site, operator, terms().put("reserveForLevels", true))).get("id").asLong();
+        assertTrue(list("").get("items").isEmpty());
+        claim(campaign, owner).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LEVEL_BENEFIT_UNAVAILABLE"));
+        configure(site, campaign, otherOperator, 1, 1, 2).andExpect(status().isNotFound());
+        configure(site, campaign, manager, 1, 1, 2).andExpect(status().isNotFound());
+        configure(site, campaign, operator, 0, 1, 2).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BENEFIT_REVISION_CHANGED"));
+        configure(site, campaign, operator, 1, 0, 2).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LEVEL_GUIDE_CHANGED"));
+        configure(site, campaign, operator, 1, 1, 2).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.benefitRevision").value(2));
+        http.perform(get(levelOffers(tenant))).andExpect(status().isUnauthorized());
+        http.perform(get(levelOffers(tenant)).header("Authorization", owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].status").value("LEVEL_REQUIRED"));
+        http.perform(get(levelOffers(tenant(otherSite))).header("Authorization", owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        claim(campaign, owner).andExpect(status().isConflict());
+        assertEquals(2, number("SELECT remaining FROM charge_coupon_campaign WHERE id=?", campaign));
+    }
+
+    @Test
+    void withdrawnBenefitsDoNotReturnToPublicCatalogAndPreserveOriginalClaim() throws Exception {
+        long tenant = tenant(site);
+        guide(tenant, operator, 0, 10);
+        long campaign = ok(publish(site, operator, terms())).get("id").asLong();
+        configure(site, campaign, operator, 0, 1, 1).andExpect(status().isOk());
+        assertTrue(list("").get("items").isEmpty());
+        String coupon = ok(claim(campaign, owner)).get("couponNo").asText();
+        assertEquals(coupon, ok(claim(campaign, owner)).get("couponNo").asText());
+        http.perform(get(levelOffers(tenant)).header("Authorization", owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].status").value("CLAIMED"));
+        guide(tenant, operator, 1, 20);
+        configure(site, campaign, operator, 1, 1, 0).andExpect(status().isOk());
+        assertTrue(list("").get("items").isEmpty());
+        http.perform(get(levelOffers(tenant)).header("Authorization", owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        claim(campaign, otherOwner).andExpect(status().isConflict());
+        assertEquals(coupon, ok(claim(campaign, owner)).get("couponNo").asText());
+        assertEquals(1, number("SELECT remaining FROM charge_coupon_campaign WHERE id=?", campaign));
+        assertEquals(1, number("SELECT COUNT(*) FROM sys_operation_log WHERE operation='COUPON_LEVEL_WITHDRAW'"));
+    }
+
+    @Test
+    void refundDowngradeUsesCurrentGrowthAndDoesNotTakeBackAnIssuedCoupon(@Autowired DataSource source) throws Exception {
+        new ResourceDatabasePopulator(new ClassPathResource("fixtures/demo_equipment.sql"),
+                new ClassPathResource("finance_fixture.sql")).execute(source);
+        long tenant = tenant(site), otherTenant = tenant(otherSite);
+        String member = "Bearer " + owners.issue(number("SELECT id FROM charge_owner WHERE phone='13900006543'"));
+        guide(tenant, operator, 0, 10);
+        guide(otherTenant, otherOperator, 0, 10);
+        db.update("UPDATE charge_station SET published=TRUE WHERE id=?", otherSite);
+        db.update("INSERT INTO member_growth_rule VALUES(?,1,?,3,1)", tenant, UUID.randomUUID().toString());
+        db.update("INSERT INTO member_growth_entry(tenant_id,order_no,payment_no,earn_payment_no,rule_version,growth_delta,recorded_ms)"
+                + " SELECT tenant_id,order_no,payment_no,payment_no,1,15,1 FROM payment_record WHERE tenant_id=?", tenant);
+        long first = ok(publish(site, operator, terms())).get("id").asLong();
+        long next = ok(publish(site, operator, terms())).get("id").asLong();
+        long foreign = ok(publish(otherSite, otherOperator, terms())).get("id").asLong();
+        configure(site, first, operator, 0, 1, 2).andExpect(status().isOk());
+        configure(site, next, operator, 0, 1, 2).andExpect(status().isOk());
+        configure(otherSite, foreign, otherOperator, 0, 1, 2).andExpect(status().isOk());
+        http.perform(get(levelOffers(otherTenant)).header("Authorization", member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].status").value("LEVEL_REQUIRED"));
+        claim(foreign, member).andExpect(status().isConflict());
+        http.perform(get(levelOffers(tenant) + "?size=1").header("Authorization", member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.data.nextBeforeId").value(Long.toString(next)));
+        String coupon = ok(claim(first, member)).get("couponNo").asText();
+        guide(tenant, operator, 1, 12);
+        db.update("INSERT INTO member_growth_entry(tenant_id,order_no,payment_no,refund_no,rule_version,growth_delta,recorded_ms)"
+                + " SELECT r.tenant_id,p.order_no,p.payment_no,r.refund_no,1,-6,2 FROM refund_record r"
+                + " JOIN payment_record p ON p.payment_no=r.payment_no WHERE r.refund_no='22222222222222222222222222222222'");
+        http.perform(get(levelOffers(tenant) + "?beforeId=" + next).header("Authorization", member))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].status").value("CLAIMED"));
+        claim(next, member).andExpect(status().isConflict());
+        assertEquals(coupon, ok(claim(first, member)).get("couponNo").asText());
     }
 
     @Test
@@ -284,11 +398,11 @@ class CouponCampaignsTest {
         assertEquals(85, held.get("payPercent").asInt());
         assertTrue(held.get("amount").isNull());
         assertEquals(held, ok(claim(id, owner)));
-        assertThrows(
-                DataIntegrityViolationException.class,
+        assertCheckViolation(
+                "ck_owner_coupon_benefit",
                 () -> db.update("UPDATE charge_owner_coupon SET amount=5 WHERE campaign_id=?", id));
-        assertThrows(
-                DataIntegrityViolationException.class,
+        assertCheckViolation(
+                "ck_campaign_benefit",
                 () ->
                         db.update(
                                 "UPDATE charge_coupon_campaign SET pay_percent=NULL WHERE id=?",
@@ -296,6 +410,14 @@ class CouponCampaignsTest {
         db.update("UPDATE charge_coupon_campaign SET pay_percent=70 WHERE id=?", id);
         assertEquals(held, ok(claim(id, owner)));
         assertEquals(70, ok(claim(id, otherOwner)).get("payPercent").asInt());
+    }
+
+    private void assertCheckViolation(String constraint, Runnable update) {
+        Throwable cause = assertThrows(DataAccessException.class, update::run).getMostSpecificCause();
+        assertTrue(cause instanceof SQLException);
+        SQLException sql = (SQLException) cause;
+        assertTrue("23513".equals(sql.getSQLState()) || sql.getErrorCode() == 3819, sql.getMessage());
+        assertTrue(sql.getMessage().toLowerCase(Locale.ROOT).contains(constraint), sql.getMessage());
     }
 
     @Test
@@ -308,7 +430,7 @@ class CouponCampaignsTest {
                 2, number("SELECT remaining FROM charge_coupon_campaign WHERE id=?", campaign));
         List<Long> contenders =
                 db.queryForList(
-                        "SELECT id FROM charge_owner WHERE id<>? ORDER BY id", Long.class, ownerId);
+                        "SELECT id FROM charge_owner WHERE phone IN ('13912000002','13912000003') ORDER BY id", Long.class);
         ExecutorService pool = Executors.newFixedThreadPool(8);
         try {
             CountDownLatch start = new CountDownLatch(1);

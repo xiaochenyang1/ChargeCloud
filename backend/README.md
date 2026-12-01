@@ -189,6 +189,18 @@ V20 不增加路由。两种发券方式均支持以下条款，活动、领券�
 
 结算先按原费率得到电费与服务费合计，再从本站、本人、达到门槛且在停充时刻有效的未用券中择优。满减不超过合计；折扣按 `应付 = 合计 × payPercent ÷ 100` 四舍五入到分，`抵扣 = 合计 − 应付`。实际抵扣大者优先，再比到期时间、车主券 ID（均升序），抵扣为零不耗券。核销一张券和生成唯一账单在同一事务提交。账单、钱包和后续支付继续使用已记录金额，不重算历史订单。
 
+## 会员等级领券权益
+
+功能 V30 使用 [Flyway V27](star-charge-server/src/main/resources/db/migration/V27__level_coupon_benefits.sql) 为站点领券活动增加预留标志、配置版本及最低等级。历史活动仍为普通活动，已领券与库存不变。普通发布请求可继续省略 `reserveForLevels`；传 `true` 时先预留，配置最低等级前不可领取。
+
+| 方法和路径 | 权限与用途 |
+| --- | --- |
+| `PUT /api/v1/admin/stations/{stationId}/coupon-campaigns/{campaignId}/level-benefit` | 所属运营商管理员；提交 `expectedRevision`、`guideRevision`、`minRank`。`minRank=0` 撤回；启用时按最新指南确认等级，版本不一致返回 409。 |
+| `GET /api/v1/owners/operators/{tenantId}/level-benefits` | 车主本人；支持 `beforeId`、`size`，返回 `AVAILABLE`、`LEVEL_REQUIRED`、`CLAIMED` 或 `SOLD_OUT`。仅列指定运营商可见站点仍在领取期内的活动。 |
+| `POST /api/v1/owners/coupon-campaigns/{campaignId}/claim` | 复用无请求体的原接口。首次领取按该运营商最新同序号等级及本人当前成长值校验；已领重试返回原券，不重复扣库存。 |
+
+活动绑定后不再转回公开领取。等级说明撤回或相同序号不再存在时，该权益暂停新领。已发出的券继续按原条款和使用期限核销；付费会员套餐赠券是独立流程。[操作指南](../README.md#配置和领取会员等级券) · [OpenAPI](docs/openapi.json)
+
 ## 充电账单支付宝沙箱支付
 
 车主以 Bearer 身份调用 `POST /api/v1/owners/orders/{orderNo}/payment` 获取已签名的手机网站收银台地址。服务读取已结算账单的应付金额，待付期间复用商户支付单号。`POST /api/v1/owners/orders/{orderNo}/payment/query` 返回 `NOT_STARTED`、`PENDING`、`CLOSED` 或 `PAID`。当前统一使用一个沙箱商户收款，支付单与流水保留原充电订单的运营商归属。[IDEA 沙箱配置与操作](../README.md#在-idea-配置支付宝沙箱支付)

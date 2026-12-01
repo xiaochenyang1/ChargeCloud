@@ -11,6 +11,8 @@ import com.starcharge.server.security.AdminTokens;
 import com.starcharge.server.security.OwnerTokens;
 
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -608,13 +610,14 @@ class ChargingOrdersTest {
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM charge_bill", Integer.class));
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     @Sql({
         "classpath:fixtures/demo.sql",
         "classpath:fixtures/demo_equipment.sql",
         "classpath:fixtures/demo_admin.sql"
     })
-    void selfClaimedCouponSettlesOnceAndRemainsTraceableAfterClosure(@Autowired AdminTokens admins)
+    void selfClaimedCouponSettlesOnceAndRemainsTraceableAfterClosure(boolean levelBenefit, @Autowired AdminTokens admins)
             throws Exception {
         String admin =
                 "Bearer "
@@ -631,7 +634,8 @@ class ChargingOrdersTest {
                         .put("minimumAmount", "1.50")
                         .put("quantity", 1)
                         .put("claimDays", 7)
-                        .put("validDays", 1);
+                        .put("validDays", 1)
+                        .put("reserveForLevels", levelBenefit);
         String campaign =
                 data(http.perform(
                                         post(base)
@@ -641,14 +645,29 @@ class ChargingOrdersTest {
                                 .andExpect(status().isOk()))
                         .get("id")
                         .asText();
+        if (levelBenefit) {
+            Long tenant = db.queryForObject("SELECT tenant_id FROM charge_station WHERE id=?", Long.class, site);
+            ObjectNode guide = json.createObjectNode().put("requestId", UUID.randomUUID().toString()).put("expectedRevision", 0);
+            guide.putArray("levels").add(json.createObjectNode().put("name", "普通").put("minGrowth", 0).put("description", "普通车主"));
+            http.perform(put("/api/v1/admin/operators/" + tenant + "/membership-levels").header("Authorization", admin)
+                            .contentType("application/json").content(guide.toString())).andExpect(status().isOk());
+            http.perform(put(base + "/" + campaign + "/level-benefit").header("Authorization", admin)
+                            .contentType("application/json").content("{\"expectedRevision\":1,\"guideRevision\":1,\"minRank\":1}"))
+                    .andExpect(status().isOk());
+        }
         String claimPath = "/api/v1/owners/coupon-campaigns/" + campaign + "/claim";
         String coupon =
                 data(http.perform(post(claimPath).header("Authorization", owner))
                                 .andExpect(status().isOk()))
                         .get("couponNo")
                         .asText();
-        http.perform(post(base + "/" + campaign + "/close").header("Authorization", admin))
-                .andExpect(status().isOk());
+        if (levelBenefit) {
+            http.perform(put(base + "/" + campaign + "/level-benefit").header("Authorization", admin)
+                            .contentType("application/json").content("{\"expectedRevision\":2,\"guideRevision\":1,\"minRank\":0}"))
+                    .andExpect(status().isOk());
+        } else {
+            http.perform(post(base + "/" + campaign + "/close").header("Authorization", admin)).andExpect(status().isOk());
+        }
         String usedOrder = null;
         for (int session = 0; session < 3; session++) {
             JsonNode command = runningOrder();
