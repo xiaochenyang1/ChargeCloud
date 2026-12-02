@@ -120,6 +120,11 @@ const router = createRouter({
       component: () => import("./StationCouponAnalysisPage.vue"),
       props: true,
     },
+    {
+      path: "/stations/:stationId/fault-statistics",
+      component: () => import("./StationFaultStatisticsPage.vue"),
+      props: true,
+    },
   ],
 });
 router.beforeEach((to) =>

@@ -254,6 +254,19 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 同前缀 `GET /export` 生成「增长汇总 / 每日明细」工作簿并记录导出审计。复用原有数据与索引，**无 SQL 变更**。[操作指南](../README.md#查看运营商用户增长分析) · [OpenAPI](docs/openapi.json)
 
+## 站点设备故障统计
+
+运营商管理员和受本站授权的站长可查询 `GET /api/v1/admin/stations/{stationId}/fault-statistics?from=2024-02-29&to=2024-03-02`。区间含起止日，按北京时间统计 1–31 天。返回 `total`、按告警类型汇总的 `kinds` 和补零的每日 `days`；没有本站权限返回 404。
+
+| 字段 | 口径 |
+| --- | --- |
+| `openedAlarms` | 按 `device_alarm.opened_ms` 计告警事件，不按设备去重，不受后续状态影响。 |
+| `recoveredAlarms` | 仅对离线和枪故障按设备恢复证据 `recovered_ms` 计数。人工关闭、指令核实和工单验收都不计为设备恢复。 |
+| `verifiedTimeouts` | 启动或停充超时被后续设备证据核实，按其核实记录时间 `recovered_ms` 计数。 |
+| `acceptedTickets` | 按关联工单最终 `ACCEPT` 操作的 `recorded_ms` 计数，归属原告警类型；提交或退回不计。 |
+
+每类事件按自身时间归档，期内恢复、核实或验收可属于期前告警。独立计数不是恢复率。同前缀 `GET /export` 生成「故障汇总 / 按类型汇总 / 每日明细」并保留导出审计。复用现有告警与工单数据，**无 SQL 变更**。[操作指南](../README.md#查看站点设备故障统计) · [OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

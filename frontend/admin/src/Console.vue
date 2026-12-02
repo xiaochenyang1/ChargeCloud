@@ -271,6 +271,9 @@ onMounted(init);
                   <el-dropdown-item @click="$router.push(`/stations/${s.id}/coupon-analysis`)">
                     优惠券使用分析
                   </el-dropdown-item>
+                  <el-dropdown-item @click="$router.push(`/stations/${s.id}/fault-statistics`)">
+                    设备故障统计
+                  </el-dropdown-item>
                   <el-dropdown-item
                     v-if="canEdit(s)"
                     divided

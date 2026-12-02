@@ -343,6 +343,14 @@ class AdminAccessTest {
             assertEquals("运营商用户增长分析", operation.at("/tags/0").asText());
         }
         assertEquals("integer", spec.at("/components/schemas/CustomerGrowthFigures/properties/newlyRegisteredFirstTimeOwners/type").asText());
+        String faultStatistics = "/api/v1/admin/stations/{stationId}/fault-statistics";
+        for (String path : Arrays.asList(faultStatistics, faultStatistics + "/export")) {
+            JsonNode operation = paths.get(path).get("get");
+            assertTrue(operation.at("/security/0").has("adminBearer"));
+            assertTrue(operation.path("responses").has("404"));
+            assertEquals("站点设备故障统计", operation.at("/tags/0").asText());
+        }
+        assertEquals("integer", spec.at("/components/schemas/FaultFigures/properties/verifiedTimeouts/type").asText());
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());
@@ -376,7 +384,7 @@ class AdminAccessTest {
                 }
                 if (Arrays.asList("exportFinancialReport", "exportStationOperations", "exportOperatorOperations", "exportStationUtilization",
                         "exportStationTariffAnalysis", "exportStationCouponAnalysis", "exportOperatorMemberConversion",
-                        "exportOperatorCustomerGrowth").contains(operationId)) {
+                        "exportOperatorCustomerGrowth", "exportStationFaultStatistics").contains(operationId)) {
                     JsonNode binary = operation.at("/responses/200/content").path(com.starcharge.server.admin.FinancialReportController.XLSX).path("schema");
                     assertEquals("string", binary.path("type").asText());
                     assertEquals("binary", binary.path("format").asText());

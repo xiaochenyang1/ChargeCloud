@@ -9587,6 +9587,205 @@
           "adminBearer" : [ ]
         } ]
       }
+    },
+    "/api/v1/admin/stations/{stationId}/fault-statistics" : {
+      "get" : {
+        "tags" : [ "站点设备故障统计" ],
+        "summary" : "查询站点设备故障统计",
+        "description" : "按北京时间分别统计告警发生、设备或枪恢复、启停超时核实和工单验收。恢复、核实或验收可以对应区间前发生的告警。人工关闭告警不等于设备恢复；工单验收不等于设备恢复。",
+        "operationId" : "stationFaultStatistics",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期或站点参数无效，或区间超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "区间汇总、按告警类型汇总及每日明细",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseStationFaultReport"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或无本站权限",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/admin/stations/{stationId}/fault-statistics/export" : {
+      "get" : {
+        "tags" : [ "站点设备故障统计" ],
+        "summary" : "导出站点设备故障统计 Excel",
+        "description" : "导出故障汇总、按类型汇总及每日明细，并记录导出审计。",
+        "operationId" : "exportStationFaultStatistics",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期或站点参数无效，或区间超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或无本站权限",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "设备故障统计工作簿",
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -14920,6 +15119,137 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/CustomerGrowthDay"
+            }
+          }
+        }
+      },
+      "ApiResponseStationFaultReport" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/StationFaultReport"
+          }
+        }
+      },
+      "FaultFigures" : {
+        "type" : "object",
+        "properties" : {
+          "openedAlarms" : {
+            "type" : "integer",
+            "description" : "按发生日计数的告警事件数，不按设备去重",
+            "format" : "int64"
+          },
+          "recoveredAlarms" : {
+            "type" : "integer",
+            "description" : "按恢复证据记录日统计设备离线、充电枪故障的恢复数",
+            "format" : "int64"
+          },
+          "verifiedTimeouts" : {
+            "type" : "integer",
+            "description" : "按核实证据记录日统计已核实的启停超时告警数，不代表设备恢复",
+            "format" : "int64"
+          },
+          "acceptedTickets" : {
+            "type" : "integer",
+            "description" : "按验收日统计验收通过的工单数，归到关联告警的类型",
+            "format" : "int64"
+          }
+        }
+      },
+      "FaultKindFigures" : {
+        "type" : "object",
+        "properties" : {
+          "openedAlarms" : {
+            "type" : "integer",
+            "description" : "按发生日计数的告警事件数，不按设备去重",
+            "format" : "int64"
+          },
+          "recoveredAlarms" : {
+            "type" : "integer",
+            "description" : "按恢复证据记录日统计设备离线、充电枪故障的恢复数",
+            "format" : "int64"
+          },
+          "verifiedTimeouts" : {
+            "type" : "integer",
+            "description" : "按核实证据记录日统计已核实的启停超时告警数，不代表设备恢复",
+            "format" : "int64"
+          },
+          "acceptedTickets" : {
+            "type" : "integer",
+            "description" : "按验收日统计验收通过的工单数，归到关联告警的类型",
+            "format" : "int64"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "OFFLINE", "GUN_FAULT", "START_TIMEOUT", "STOP_TIMEOUT", "START_REJECTED", "CHARGE_FAULT" ]
+          }
+        }
+      },
+      "FaultStatisticsDay" : {
+        "type" : "object",
+        "properties" : {
+          "openedAlarms" : {
+            "type" : "integer",
+            "description" : "按发生日计数的告警事件数，不按设备去重",
+            "format" : "int64"
+          },
+          "recoveredAlarms" : {
+            "type" : "integer",
+            "description" : "按恢复证据记录日统计设备离线、充电枪故障的恢复数",
+            "format" : "int64"
+          },
+          "verifiedTimeouts" : {
+            "type" : "integer",
+            "description" : "按核实证据记录日统计已核实的启停超时告警数，不代表设备恢复",
+            "format" : "int64"
+          },
+          "acceptedTickets" : {
+            "type" : "integer",
+            "description" : "按验收日统计验收通过的工单数，归到关联告警的类型",
+            "format" : "int64"
+          },
+          "day" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }
+      },
+      "StationFaultReport" : {
+        "type" : "object",
+        "properties" : {
+          "stationId" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/FaultFigures"
+          },
+          "kinds" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FaultKindFigures"
+            }
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FaultStatisticsDay"
             }
           }
         }
