@@ -3,6 +3,8 @@ package com.starcharge.server.admin;
 import com.starcharge.server.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import javax.validation.Valid;
@@ -47,6 +49,21 @@ public class DeviceRegistryController {
     public ApiResponse<EquipmentRegistry.Device> updateDevice(@Parameter(hidden = true) Authentication user,
             @PathVariable @Min(1) long stationId, @PathVariable @Min(1) long deviceId, @RequestBody @Valid DeviceDetails body) {
         return ApiResponse.success(registry.editDevice((Long) user.getPrincipal(), stationId, deviceId, body));
+    }
+
+    @PutMapping("/{deviceId}/maintenance")
+    @Operation(summary = "设置设备维护模式", description = "本运营商管理员及获授权站长可设置。维护开始后不接受新订单，已有订单继续原流程；重复设置相同状态不重复写操作审计。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新后的设备", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "维护开关必填或请求参数无效", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "未登录或登录失效", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "设备不存在、不属于本站或无本站权限", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    public ApiResponse<EquipmentRegistry.Device> setDeviceMaintenance(@Parameter(hidden = true) Authentication user,
+            @PathVariable @Min(1) long stationId, @PathVariable @Min(1) long deviceId, @RequestBody @Valid DeviceMaintenance body) {
+        return ApiResponse.success(registry.setMaintenance((Long) user.getPrincipal(), stationId, deviceId, body.enabled));
+    }
+
+    public static class DeviceMaintenance {
+        @NotNull @Schema(description = "开启维护为 true，解除维护为 false") public Boolean enabled;
     }
 
     public static class DeviceDetails {

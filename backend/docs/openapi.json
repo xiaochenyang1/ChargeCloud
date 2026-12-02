@@ -1812,6 +1812,108 @@
         } ]
       }
     },
+    "/api/v1/admin/stations/{stationId}/devices/{deviceId}/maintenance" : {
+      "put" : {
+        "tags" : [ "充电设备" ],
+        "summary" : "设置设备维护模式",
+        "description" : "本运营商管理员及获授权站长可设置。维护开始后不接受新订单，已有订单继续原流程；重复设置相同状态不重复写操作审计。",
+        "operationId" : "setDeviceMaintenance",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "deviceId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeviceMaintenance"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "维护开关必填或请求参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "更新后的设备",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDevice"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "设备不存在、不属于本站或无本站权限",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/devices/{deviceId}/runtime-history" : {
       "get" : {
         "tags" : [ "站点设备运行历史" ],
@@ -2777,7 +2879,7 @@
       "post" : {
         "tags" : [ "车主充电订单" ],
         "summary" : "扫码建单并请求启动充电",
-        "description" : "传入扫码页展示的费率和本次请求的 UUID。同一车主重试同一请求返回原单。",
+        "description" : "传入扫码页展示的费率和本次请求的 UUID。同一车主重试同一请求返回原单。维护期间新建订单返回 409（DEVICE_MAINTENANCE）。",
         "operationId" : "startCharging",
         "requestBody" : {
           "content" : {
@@ -12022,6 +12124,16 @@
           }
         }
       },
+      "DeviceMaintenance" : {
+        "required" : [ "enabled" ],
+        "type" : "object",
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean",
+            "description" : "开启维护为 true，解除维护为 false"
+          }
+        }
+      },
       "Device" : {
         "type" : "object",
         "properties" : {
@@ -12045,6 +12157,10 @@
           },
           "connectionStatus" : {
             "type" : "string"
+          },
+          "maintenanceEnabled" : {
+            "type" : "boolean",
+            "description" : "维护模式；与设备连接状态分开"
           },
           "lastHeartbeatAt" : {
             "type" : "string",
@@ -13611,6 +13727,10 @@
           },
           "occupied" : {
             "type" : "boolean"
+          },
+          "maintenanceEnabled" : {
+            "type" : "boolean",
+            "description" : "维护期间不接受新的充电订单"
           },
           "currentPrice" : {
             "$ref" : "#/components/schemas/CurrentPrice"

@@ -9,6 +9,7 @@ export interface Device {
   model: string | null;
   manufacturer: string | null;
   connectionStatus: string;
+  maintenanceEnabled: boolean;
 }
 export interface GunDetails {
   gunNo: string;
@@ -24,6 +25,7 @@ export interface Gun extends GunDetails {
 }
 export interface ScannedGun extends GunDetails {
   occupied: boolean;
+  maintenanceEnabled: boolean;
   currentPrice: CurrentPrice | null;
   stationName: string;
   address: string;

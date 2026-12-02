@@ -323,6 +323,14 @@ V47 新增 `GET /api/v1/admin/stations/{stationId}/devices/{deviceId}/runtime-hi
 - 会话起止取订单已记录的事件时间；计量只显示有效采样和累计表读数、功率、电压、电流；告警以已记录的发生、恢复或超时核实为准。人工关闭不产生恢复事件，超时核实不代表硬件恢复，未采集时段不推断在线状态。
 - 只读复用 V9/V10/V29 已有记录，不新增 SQL 或采集，不返回车主信息、枪二维码、计价小计、回执正文或告警处理备注。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询站点设备运行历史)
 
+## 设备维护模式
+
+V48 新增 `PUT /api/v1/admin/stations/{stationId}/devices/{deviceId}/maintenance`，使用 `adminBearer`，提交 `{"enabled":true}` 开启或 `{"enabled":false}` 解除。仅本运营商管理员或本站获授权站长可操作。设备列表、详情及扫码响应新增 `maintenanceEnabled`，与 `connectionStatus` 和 `gunStatus` 独立。重复设置相同状态不重复记操作审计；变更记录 `DEVICE_MAINTENANCE_ENABLE` 或 `DEVICE_MAINTENANCE_DISABLE`，可按编码查询，记录包含操作人、站点和设备编号。
+
+维护开启后，新建充电订单返回 `409 DEVICE_MAINTENANCE`。同一车主以原参数重试已建请求仍返回原单；已建的待启动和在充订单、心跳、计量、停充及核账不改。维护开关不用于断电或现场安全隔离。
+
+[Flyway V37](star-charge-server/src/main/resources/db/migration/V37__device_maintenance.sql) 为 `charge_device` 新增默认关闭的开关，不改变旧设备的连接状态或枪位。多实例部署先迁移、再升级全部可接单实例，完成后再开放维护开关。[接口契约](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

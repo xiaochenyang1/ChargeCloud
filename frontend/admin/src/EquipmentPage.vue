@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElButton, ElDialog, ElForm, ElFormItem, ElInput } from "element-plus";
+import { ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessageBox } from "element-plus";
 import { onMounted, reactive, ref } from "vue";
 import {
   api,
@@ -61,6 +61,29 @@ const form = reactive({
   manufacturer: "",
   model: "",
 });
+const changingMaintenance = ref(false);
+
+async function changeMaintenance(device: Device) {
+  if (changingMaintenance.value) return;
+  const enabled = !device.maintenanceEnabled;
+  const title = enabled ? "开启维护" : "解除维护";
+  changingMaintenance.value = true;
+  try {
+    await ElMessageBox.confirm(
+      enabled ? `${device.deviceCode} 将暂停接收新订单，已有订单不受影响。`
+        : `${device.deviceCode} 将恢复接单，仍须满足在线、空闲和费率条件。`,
+      title, { confirmButtonText: title, cancelButtonText: "取消", type: "warning" },
+    );
+    error.value = "";
+    const { data } = await api.put<ResponseBody<Device>>(`${endpoint}/devices/${device.id}/maintenance`, { enabled });
+    devices.value = devices.value.map(item => item.id === device.id ? data.data : item);
+    if (selected.value?.id === device.id) selected.value = data.data;
+  } catch (cause) {
+    if (cause !== "cancel" && cause !== "close") error.value = errorText(cause);
+  } finally {
+    changingMaintenance.value = false;
+  }
+}
 async function load(more = false) {
   if (busy.value) return;
   busy.value = true;
@@ -149,8 +172,8 @@ onMounted(() => load());
     <div class="heading">
       <h1>设备与充电枪</h1>
       <div class="actions">
-        <el-button :disabled="busy" @click="load()">刷新</el-button>
-        <el-button v-if="station" type="primary" @click="open(null)">
+        <el-button :disabled="busy || changingMaintenance" @click="load()">刷新</el-button>
+        <el-button v-if="station" type="primary" :disabled="changingMaintenance" @click="open(null)">
           登记设备
         </el-button>
       </div>
@@ -172,9 +195,10 @@ onMounted(() => load());
           <strong>{{ d.name }}</strong>
           <span>
             {{ d.deviceCode }} · {{ connectionLabel(d.connectionStatus) }}
+            <span v-if="d.maintenanceEnabled"> · 维护中</span>
           </span>
         </el-button>
-        <el-button v-if="cursor" :disabled="busy" @click="load(true)">
+        <el-button v-if="cursor" :disabled="busy || changingMaintenance" @click="load(true)">
           加载更多设备
         </el-button>
       </section>
@@ -185,12 +209,16 @@ onMounted(() => load());
             <p class="muted">
               {{ selected.deviceCode }} ·
               {{ connectionLabel(selected.connectionStatus) }}
+              <span v-if="selected.maintenanceEnabled"> · 维护中</span>
             </p>
           </div>
           <div class="actions">
             <el-button @click="$router.push(`/stations/${stationId}/devices/${selected.id}/runtime-history`)">运行历史</el-button>
-            <el-button @click="open(selected)">编辑设备</el-button>
-            <el-button v-if="canIssueKey" @click="showKeyDialog(selected)">
+            <el-button :disabled="busy || changingMaintenance" @click="changeMaintenance(selected)">
+              {{ selected.maintenanceEnabled ? "解除维护" : "开启维护" }}
+            </el-button>
+            <el-button :disabled="changingMaintenance" @click="open(selected)">编辑设备</el-button>
+            <el-button v-if="canIssueKey" :disabled="changingMaintenance" @click="showKeyDialog(selected)">
               设备心跳密钥
             </el-button>
           </div>

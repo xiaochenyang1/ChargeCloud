@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.starcharge.server.admin.DeviceHeartbeats;
+import com.starcharge.server.admin.OperatorController;
+import com.starcharge.server.admin.StationManagementService;
 import com.starcharge.server.security.AdminTokens;
 import com.starcharge.server.security.OwnerTokens;
 
@@ -44,6 +46,7 @@ class ChargingOrdersTest {
     @Autowired OwnerTokens tokens;
     @Autowired AdminTokens admins;
     @Autowired DeviceHeartbeats heartbeats;
+    @Autowired StationManagementService stationManagers;
     @Autowired com.starcharge.server.admin.ChargingBills bills;
     byte[] key = new byte[32];
     String owner, other, gun;
@@ -75,6 +78,7 @@ class ChargingOrdersTest {
                         "SELECT station_id FROM charge_device WHERE device_code=?",
                         Long.class,
                         CODE);
+        db.update("DELETE FROM sys_operation_log WHERE station_id=? AND operation IN ('DEVICE_MAINTENANCE_ENABLE','DEVICE_MAINTENANCE_DISABLE')", site);
         db.update(
                 "UPDATE charge_station SET published=TRUE,operating_status='OPEN' WHERE id=?",
                 site);
@@ -87,7 +91,7 @@ class ChargingOrdersTest {
         owner = account("13910000001");
         other = account("13910000002");
         db.update(
-                "UPDATE charge_device SET heartbeat_key=?,last_report_ms=NULL WHERE device_code=?",
+                "UPDATE charge_device SET heartbeat_key=?,last_report_ms=NULL,maintenance_enabled=FALSE WHERE device_code=?",
                 key,
                 CODE);
         heartbeat("IDLE", null);
@@ -380,6 +384,118 @@ class ChargingOrdersTest {
         JsonNode cmd = heartbeat("IDLE", null);
         heartbeat("CHARGING", receipt(cmd, "STARTED").put("meterKwh", 100));
         return cmd;
+    }
+
+    @Test
+    void maintenanceBlocksNewOrdersWithoutInterruptingExistingCommandsAndMetering() throws Exception {
+        ObjectNode original = request();
+        String order = submit(owner, original, 200).path("orderNo").asText();
+        String path = maintenancePath();
+        String admin = couponAdmin(admins);
+        setMaintenance(path, admin, true).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.maintenanceEnabled").value(true))
+                .andExpect(jsonPath("$.data.connectionStatus").value("ONLINE"));
+        setMaintenance(path, admin, true).andExpect(status().isOk());
+        assertEquals(1, countMaintenanceAudit("DEVICE_MAINTENANCE_ENABLE"));
+        assertEquals(order, submit(owner, original, 200).path("orderNo").asText());
+        assertMaintenanceBlocked(other, request());
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM charge_start_command", Integer.class));
+        http.perform(get("/api/v1/scan/guns/" + gun)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.maintenanceEnabled").value(true));
+
+        JsonNode start = heartbeat("IDLE", null);
+        assertEquals("START", start.path("action").asText());
+        ObjectNode started = receipt(start, "STARTED").put("meterKwh", 100);
+        heartbeat("CHARGING", started);
+        assertEquals("CHARGING", detail(order).path("state").asText());
+        assertEquals("ACCEPTED", sendSample(sample(start, started.path("eventAt").asLong() + 1, 100.1)));
+        assertEquals("STOPPING", stop(order, owner, 200).path("state").asText());
+        JsonNode stopCommand = heartbeat("CHARGING", null);
+        assertEquals("STOP", stopCommand.path("action").asText());
+        heartbeat("IDLE", receipt(stopCommand, "ENDED").put("meterKwh", 101), "stopReceipt");
+        assertEquals("AWAITING_REVIEW", detail(order).path("state").asText());
+        assertMaintenanceBlocked(other, request());
+        setMaintenance(path, admin, false).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.maintenanceEnabled").value(false));
+        assertEquals(1, countMaintenanceAudit("DEVICE_MAINTENANCE_DISABLE"));
+        assertNotEquals(order, submit(other, request(), 200).path("orderNo").asText());
+    }
+
+    @Test
+    void maintenanceRequiresStationGrantMatchingDeviceAndExplicitState() throws Exception {
+        String path = maintenancePath();
+        String admin = couponAdmin(admins);
+        String outsider = "Bearer " + admins.issue(db.queryForObject(
+                "SELECT id FROM sys_admin WHERE username='demo_admin_b'", Long.class));
+        long foreignDevice = db.queryForObject("SELECT id FROM charge_device WHERE device_code='DEMO_B-PILE-01'", Long.class);
+        http.perform(put(path).contentType("application/json").content("{\"enabled\":true}")).andExpect(status().isUnauthorized());
+        setMaintenance(path, outsider, true).andExpect(status().isNotFound());
+        setMaintenance("/api/v1/admin/stations/" + site + "/devices/" + foreignDevice + "/maintenance", admin, true)
+                .andExpect(status().isNotFound());
+        http.perform(put(path).header("Authorization", admin).contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
+        assertFalse(db.queryForObject("SELECT maintenance_enabled FROM charge_device WHERE device_code=?", Boolean.class, CODE));
+
+        long adminId = db.queryForObject("SELECT id FROM sys_admin WHERE username='demo_admin_a'", Long.class);
+        OperatorController.Credentials credentials = new OperatorController.Credentials();
+        credentials.username = "maintenance_test_manager";
+        credentials.password = "Maintenance-Test-2026";
+        stationManagers.createManager(adminId, site, credentials);
+        long managerId = db.queryForObject("SELECT id FROM sys_admin WHERE username=?", Long.class, credentials.username);
+        setMaintenance(path, "Bearer " + admins.issue(managerId), true).andExpect(status().isOk());
+        assertEquals(managerId, db.queryForObject("SELECT admin_id FROM sys_operation_log WHERE station_id=? AND operation=? AND reason=?",
+                Long.class, site, "DEVICE_MAINTENANCE_ENABLE", CODE));
+    }
+
+    @Test
+    void maintenanceAndNewOrderSerializeOnTheSameStationAndDevice() throws Exception {
+        final String path = maintenancePath(), admin = couponAdmin(admins);
+        final ObjectNode body = request();
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> toggle = pool.submit(() -> {
+                assertTrue(go.await(5, TimeUnit.SECONDS));
+                setMaintenance(path, admin, true).andExpect(status().isOk());
+                return null;
+            });
+            Future<MvcResult> start = pool.submit(() -> {
+                assertTrue(go.await(5, TimeUnit.SECONDS));
+                return http.perform(post(ORDERS).header("Authorization", owner).contentType("application/json").content(body.toString())).andReturn();
+            });
+            go.countDown();
+            toggle.get(10, TimeUnit.SECONDS);
+            MvcResult result = start.get(10, TimeUnit.SECONDS);
+            int code = result.getResponse().getStatus();
+            assertTrue(code == 200 || code == 409);
+            if (code == 409) {
+                assertEquals("DEVICE_MAINTENANCE", json.readTree(result.getResponse().getContentAsByteArray()).path("code").asText());
+            }
+            assertMaintenanceBlocked(other, request());
+            assertEquals(code == 200 ? 1 : 0, db.queryForObject("SELECT COUNT(*) FROM charge_order", Integer.class));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private String maintenancePath() {
+        long device = db.queryForObject("SELECT id FROM charge_device WHERE device_code=?", Long.class, CODE);
+        return "/api/v1/admin/stations/" + site + "/devices/" + device + "/maintenance";
+    }
+
+    private ResultActions setMaintenance(String path, String admin, boolean enabled) throws Exception {
+        return http.perform(put(path).header("Authorization", admin).contentType("application/json")
+                .content(json.createObjectNode().put("enabled", enabled).toString()));
+    }
+
+    private int countMaintenanceAudit(String operation) {
+        return db.queryForObject("SELECT COUNT(*) FROM sys_operation_log WHERE station_id=? AND operation=? AND reason=?",
+                Integer.class, site, operation, CODE);
+    }
+
+    private void assertMaintenanceBlocked(String bearer, ObjectNode body) throws Exception {
+        http.perform(post(ORDERS).header("Authorization", bearer).contentType("application/json").content(body.toString()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DEVICE_MAINTENANCE"));
     }
 
     private JsonNode stop(String number, String token, int expected) throws Exception {

@@ -53,6 +53,7 @@ const canStart = computed(
   () =>
     gun.value?.connectionStatus === "ONLINE" &&
     gun.value.gunStatus === "IDLE" &&
+    !gun.value.maintenanceEnabled &&
     !gun.value.occupied &&
     !!gun.value.currentPrice,
 );
@@ -153,15 +154,16 @@ watch(
       </dl>
       <h2>当前费率</h2>
       <PriceQuote :price="gun.currentPrice" />
+      <p v-if="gun.maintenanceEnabled" role="status">设备维护中，暂不接受新订单。</p>
       <p v-if="gun.occupied">该枪已有订单占用。</p>
       <router-link
-        v-if="!signedIn"
+        v-if="!signedIn && !gun.maintenanceEnabled"
         :to="{ path: '/account', query: { gun: token } }"
       >
         登录后启动充电
       </router-link>
       <van-button
-        v-else
+        v-if="signedIn"
         class="start"
         type="primary"
         block
@@ -177,7 +179,7 @@ watch(
         }}
       </van-button>
       <p
-        v-if="signedIn && !canStart && !pending && !gun.occupied"
+        v-if="signedIn && !canStart && !pending && !gun.occupied && !gun.maintenanceEnabled"
         class="muted"
       >
         启动需要设备在线、枪位空闲且有生效费率。

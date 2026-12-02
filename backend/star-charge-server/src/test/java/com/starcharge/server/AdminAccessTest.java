@@ -396,6 +396,13 @@ class AdminAccessTest {
         assertEquals("#/components/schemas/RuntimeMeter", runtimeEvent.at("/meter/$ref").asText());
         assertTrue(spec.at("/components/schemas/RuntimeMeter/nullable").asBoolean());
         assertFalse(runtimeEvent.has("sourceId"));
+        JsonNode maintenance = paths.get("/api/v1/admin/stations/{stationId}/devices/{deviceId}/maintenance").get("put");
+        assertTrue(maintenance.at("/security/0").has("adminBearer"));
+        assertTrue(maintenance.path("responses").has("404"));
+        assertEquals("enabled", spec.at("/components/schemas/DeviceMaintenance/required/0").asText());
+        for (String model : Arrays.asList("Device", "ScannedGun")) {
+            assertEquals("boolean", spec.at("/components/schemas/" + model + "/properties/maintenanceEnabled/type").asText());
+        }
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());

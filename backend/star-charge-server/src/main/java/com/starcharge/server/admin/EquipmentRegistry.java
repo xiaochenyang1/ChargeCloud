@@ -1,5 +1,6 @@
 package com.starcharge.server.admin;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -17,7 +18,7 @@ public class EquipmentRegistry {
     private static final String ONLINE = "d.connection_status='ONLINE' AND d.heartbeat_until>CURRENT_TIMESTAMP(3)";
     private static final String CONNECTION = "CASE WHEN " + ONLINE + " THEN 'ONLINE' ELSE 'OFFLINE' END AS connection_status";
     private static final String GUN_STATE = "CASE WHEN " + ONLINE + " THEN g.gun_status ELSE 'UNKNOWN' END AS gun_status";
-    private static final String DEVICES = "SELECT d.id,station_id,device_code,name,manufacturer,model,last_heartbeat_at," + CONNECTION + " FROM charge_device d ";
+    private static final String DEVICES = "SELECT d.id,station_id,device_code,name,manufacturer,model,last_heartbeat_at,maintenance_enabled," + CONNECTION + " FROM charge_device d ";
     private static final String GUNS = "SELECT (SELECT o.state FROM charge_order o WHERE o.active_gun_id=g.id) AS active_order_state,g.id,g.device_id,g.gun_no,g.connector_type,g.max_power_kw,g.qr_token," + GUN_STATE +
             " FROM charge_gun g JOIN charge_device d ON d.id=g.device_id ";
     private final JdbcTemplate db;
@@ -71,6 +72,20 @@ public class EquipmentRegistry {
         return deviceAt(stationId, deviceId);
     }
 
+    @Transactional
+    public Device setMaintenance(long actor, long stationId, long deviceId, boolean enabled) {
+        AdminStation station = stations.equipmentStation(actor, stationId, true);
+        List<Device> rows = db.query(DEVICES + "WHERE station_id=? AND tenant_id=? AND id=? FOR UPDATE",
+                (row, index) -> new Device(row), stationId, station.tenantId, deviceId);
+        if (rows.isEmpty()) throw AdminProblem.notFound();
+        Device current = rows.get(0);
+        if (current.maintenanceEnabled == enabled) return current;
+        db.update("UPDATE charge_device SET maintenance_enabled=? WHERE id=?", enabled, deviceId);
+        operators.audit(actor, station.tenantId, stationId,
+                enabled ? "DEVICE_MAINTENANCE_ENABLE" : "DEVICE_MAINTENANCE_DISABLE", null, current.deviceCode);
+        return deviceAt(stationId, deviceId);
+    }
+
     public Page<Gun> guns(long actor, long stationId, long deviceId, long after, int size) {
         detail(actor, stationId, deviceId);
         List<Gun> rows = db.query(GUNS + "WHERE g.device_id=? AND g.id>? ORDER BY g.id LIMIT ?",
@@ -104,7 +119,7 @@ public class EquipmentRegistry {
 
     public ScannedGun scan(String token) {
         List<ScannedGun> rows = db.query("SELECT EXISTS(SELECT 1 FROM charge_order o WHERE o.active_gun_id=g.id) AS occupied, s.id AS station_id, s.name AS station_name, s.address, d.device_code, " + CONNECTION + ", " +
-                "g.gun_no, g.connector_type, g.max_power_kw, " + GUN_STATE + " FROM charge_gun g " +
+                "d.maintenance_enabled, g.gun_no, g.connector_type, g.max_power_kw, " + GUN_STATE + " FROM charge_gun g " +
                 "JOIN charge_device d ON d.id=g.device_id JOIN charge_station s ON s.id=d.station_id " +
                 "JOIN operator_tenant t ON t.id=s.tenant_id WHERE g.qr_token=? AND t.enabled=TRUE AND s.published=TRUE " +
                 "AND s.operating_status='OPEN'", (rs, n) -> new ScannedGun(rs), token);
@@ -126,6 +141,8 @@ public class EquipmentRegistry {
 
     public static class Device {
         public final String id, stationId, deviceCode, name, manufacturer, model, connectionStatus;
+        @Schema(description = "维护模式；与设备连接状态分开")
+        public final boolean maintenanceEnabled;
         public final java.time.Instant lastHeartbeatAt;
         Device(ResultSet rs) throws SQLException {
             java.sql.Timestamp seen = rs.getTimestamp("last_heartbeat_at");
@@ -133,6 +150,7 @@ public class EquipmentRegistry {
             id = rs.getString("id"); stationId = rs.getString("station_id"); deviceCode = rs.getString("device_code");
             name = rs.getString("name"); manufacturer = rs.getString("manufacturer"); model = rs.getString("model");
             connectionStatus = rs.getString("connection_status");
+            maintenanceEnabled = rs.getBoolean("maintenance_enabled");
         }
     }
 
@@ -151,10 +169,13 @@ public class EquipmentRegistry {
         public final String stationName, address, deviceCode, connectionStatus, gunNo, connectorType, gunStatus;
         public final BigDecimal maxPowerKw;
         public final boolean occupied;
+        @Schema(description = "维护期间不接受新的充电订单")
+        public final boolean maintenanceEnabled;
         private final long stationId;
         public StationPricing.CurrentPrice currentPrice;
         ScannedGun(ResultSet rs) throws SQLException {
             occupied=rs.getBoolean("occupied");
+            maintenanceEnabled = rs.getBoolean("maintenance_enabled");
             stationId = rs.getLong("station_id");
             stationName = rs.getString("station_name"); address = rs.getString("address"); deviceCode = rs.getString("device_code");
             connectionStatus = rs.getString("connection_status"); gunNo = rs.getString("gun_no");

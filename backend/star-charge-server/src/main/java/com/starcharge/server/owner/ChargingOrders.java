@@ -79,23 +79,25 @@ public class ChargingOrders {
                         String.class,
                         site);
         if (names.isEmpty()) throw missing();
-        List<Long> devices =
-                db.queryForList(
-                        "SELECT d.id FROM charge_device d JOIN operator_tenant t ON"
+        // 与维护开关按相同顺序锁定站点和设备。
+        List<StartDevice> devices =
+                db.query(
+                        "SELECT d.id,d.maintenance_enabled FROM charge_device d JOIN operator_tenant t ON"
                                 + " t.id=d.tenant_id WHERE d.station_id=? AND t.enabled=TRUE AND"
                                 + " d.id=(SELECT device_id FROM charge_gun WHERE qr_token=?) FOR"
                                 + " UPDATE",
-                        Long.class,
+                        (row, index) -> new StartDevice(row.getLong("id"), row.getBoolean("maintenance_enabled")),
                         site,
                         body.gunToken);
         if (devices.isEmpty()) throw missing();
-        long device = devices.get(0);
+        StartDevice device = devices.get(0);
+        if (device.maintenanceEnabled) throw conflict("DEVICE_MAINTENANCE", "设备维护中，暂不接受新订单");
         List<Long> guns =
                 db.queryForList(
                         "SELECT id FROM charge_gun WHERE device_id=? AND qr_token=? AND"
                                 + " gun_status='IDLE' FOR UPDATE",
                         Long.class,
-                        device,
+                        device.id,
                         body.gunToken);
         if (guns.isEmpty()) throw conflict("GUN_UNAVAILABLE", "充电枪当前不可启动");
         long gun = guns.get(0);
@@ -150,6 +152,16 @@ public class ChargingOrders {
                 UUID.randomUUID().toString(),
                 now + timeout * 1000L);
         return detail(owner, number);
+    }
+
+    private static class StartDevice {
+        final long id;
+        final boolean maintenanceEnabled;
+
+        StartDevice(long id, boolean maintenanceEnabled) {
+            this.id = id;
+            this.maintenanceEnabled = maintenanceEnabled;
+        }
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

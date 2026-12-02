@@ -35,7 +35,7 @@ public class OwnerOrderController {
     }
 
     @PostMapping
-    @Operation(summary = "扫码建单并请求启动充电", description = "传入扫码页展示的费率和本次请求的 UUID。同一车主重试同一请求返回原单。")
+    @Operation(summary = "扫码建单并请求启动充电", description = "传入扫码页展示的费率和本次请求的 UUID。同一车主重试同一请求返回原单。维护期间新建订单返回 409（DEVICE_MAINTENANCE）。")
     public ApiResponse<ChargingOrders.OrderView> startCharging(
             @Parameter(hidden = true) Authentication actor,
             @RequestBody @Valid StartCharging body) {
