@@ -3,6 +3,7 @@ package com.starcharge.server.station;
 import com.starcharge.server.common.ApiResponse;
 import com.starcharge.server.admin.StationPricing;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.math.BigDecimal;
@@ -28,6 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @Tag(name = "公开站点")
 public class StationController {
+    private static final String GUN_FILTER = "最少空闲枪数，0 表示不限制；同时填功率时，只有达到该功率的空闲枪计数。";
+    private static final String POWER_FILTER = "空闲枪最低额定功率（kW，最多两位小数），0 表示不限制。只填功率时至少须有 1 把空闲枪达标。";
     private final StationService service;
 
     private final StationPricing pricing;
@@ -44,19 +47,24 @@ public class StationController {
     }
 
     @GetMapping(value = "/api/v1/stations", produces = "application/json")
-    @Operation(operationId = "listPublicStations", summary = "浏览公开站点", description = "匿名访问。仅展示已启用运营商下已发布且营业的站点。")
-    public ApiResponse<StationPage<PublicStation>> list(
+    @Operation(operationId = "listPublicStations", summary = "浏览公开站点",
+            description = "匿名访问。仅展示已启用运营商下已发布且营业的站点。枪位概况为查询时的全站状态，不预留枪位；筛选先于分页。")
+    public ApiResponse<StationPage<ListedStation>> list(
             @RequestParam(name = "afterId", defaultValue = "0") @Min(0) long afterId,
-            @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ApiResponse.success(service.list(afterId, size));
+            @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size,
+            @Parameter(description = GUN_FILTER) @RequestParam(name = "minAvailableGuns", defaultValue = "0") @Min(0) @Max(100) int minAvailableGuns,
+            @Parameter(description = POWER_FILTER) @RequestParam(name = "minPowerKw", defaultValue = "0")
+            @DecimalMin("0") @DecimalMax("99999.99") @Digits(integer = 5, fraction = 2) BigDecimal minPowerKw) {
+        return ApiResponse.success(service.list(afterId, size, minAvailableGuns, minPowerKw));
     }
 
     @PostMapping(value = "/api/v1/stations/nearby", consumes = "application/json", produces = "application/json")
     @Operation(operationId = "findNearbyStations", summary = "查询附近公开站点",
-            description = "匿名只读查询。使用 WGS84 坐标，返回 20 公里内最多 20 个有有效坐标的公开营业站点，按直线距离、站点编号排序。查询坐标不保存，响应不缓存。")
+            description = "匿名只读查询。使用 WGS84 坐标，返回 20 公里内最多 20 个有有效坐标且符合筛选的公开营业站点，按直线距离、站点编号排序。枪位概况不预留枪位。查询坐标不保存，响应不缓存。")
     public ResponseEntity<ApiResponse<List<NearbyStation>>> nearby(@RequestBody @Valid NearbyStationQuery query) {
+        Integer minAvailableGuns = query.minAvailableGuns == null ? null : query.minAvailableGuns.intValueExact();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success(service.nearby(query.longitude, query.latitude)));
+                .body(ApiResponse.success(service.nearby(query.longitude, query.latitude, minAvailableGuns, query.minPowerKw)));
     }
 
     public static class NearbyStationQuery {
@@ -67,5 +75,13 @@ public class StationController {
         @NotNull @DecimalMin("-90") @DecimalMax("90") @Digits(integer = 2, fraction = 6)
         @Schema(description = "WGS84 纬度，最多 6 位小数", example = "30.27408")
         public BigDecimal latitude;
+
+        @Min(0) @Max(100) @Digits(integer = 3, fraction = 0)
+        @Schema(description = GUN_FILTER, type = "integer", format = "int32", defaultValue = "0")
+        public BigDecimal minAvailableGuns;
+
+        @DecimalMin("0") @DecimalMax("99999.99") @Digits(integer = 5, fraction = 2)
+        @Schema(description = POWER_FILTER, defaultValue = "0")
+        public BigDecimal minPowerKw;
     }
 }

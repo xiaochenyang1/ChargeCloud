@@ -1,6 +1,9 @@
 package com.starcharge.server;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -126,6 +129,105 @@ class StationDirectoryTest {
             nearby(body).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
         }
+    }
+
+    @Test
+    void countsOnlyReadyUnoccupiedGunsAndFiltersBeforeCursorPagination() throws Exception {
+        device(101, 11, "ONLINE", 3600, false);
+        device(102, 11, "ONLINE", -3600, false);
+        device(103, 11, "OFFLINE", 3600, false);
+        device(104, 11, "ONLINE", 3600, true);
+        device(105, 11, "ONLINE", null, false);
+        device(106, 11, "ONLINE", 3600, false);
+        gun(1001, 101, 120, "IDLE");
+        gun(1002, 101, 60, "IDLE");
+        gun(1003, 101, 500, "IDLE");
+        occupy(1003);
+        gun(1004, 101, 500, "CHARGING");
+        gun(1005, 101, 500, "FAULT");
+        gun(1006, 101, 500, "UNKNOWN");
+        for (int deviceId = 102; deviceId <= 105; deviceId++) gun(1006 + deviceId, deviceId, 500, "IDLE");
+
+        http.perform(get("/api/v1/stations"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id", contains("11", "14")))
+                .andExpect(jsonPath("$.data.items[0].availability.deviceCount").value(6))
+                .andExpect(jsonPath("$.data.items[0].availability.gunCount").value(10))
+                .andExpect(jsonPath("$.data.items[0].availability.availableGunCount").value(2))
+                .andExpect(jsonPath("$.data.items[0].availability.maxAvailablePowerKw").value(120))
+                .andExpect(jsonPath("$.data.items[0].availability.qrToken").doesNotExist())
+                .andExpect(jsonPath("$.data.items[1].availability.deviceCount").value(0))
+                .andExpect(jsonPath("$.data.items[1].availability.availableGunCount").value(0))
+                .andExpect(jsonPath("$.data.items[1].availability.maxAvailablePowerKw").value(nullValue()));
+
+        addStation(15, "120", "30", "OPEN");
+        for (int stationId = 12; stationId <= 15; stationId++) {
+            device(stationId, stationId, "ONLINE", 3600, false);
+            gun(stationId * 10, stationId, 120, "IDLE");
+            gun(stationId * 10 + 1, stationId, 180, "IDLE");
+        }
+        http.perform(get("/api/v1/stations").param("minPowerKw", "120").param("minAvailableGuns", "2").param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id", contains("14")))
+                .andExpect(jsonPath("$.data.nextAfterId").value("14"));
+        http.perform(get("/api/v1/stations").param("minPowerKw", "120").param("minAvailableGuns", "2").param("afterId", "14"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id", contains("15")))
+                .andExpect(jsonPath("$.data.nextAfterId").value(nullValue()));
+        http.perform(get("/api/v1/stations").param("minPowerKw", "121"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id", contains("14", "15")));
+    }
+
+    @Test
+    void filtersNearbyBeforeTheDistanceLimitAndReturnsWholeStationTotals() throws Exception {
+        db.update("UPDATE charge_station SET latitude=30, longitude=120");
+        for (int stationId = 20; stationId <= 40; stationId++) addStation(stationId, "120", "30", "OPEN");
+        addStation(41, "120", "30.05", "OPEN");
+        device(41, 41, "ONLINE", 3600, false);
+        gun(411, 41, 100, "IDLE");
+        gun(412, 41, 120, "IDLE");
+
+        nearby("{\"longitude\":120,\"latitude\":30,\"minPowerKw\":120}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].id", contains("41")))
+                .andExpect(jsonPath("$.data[0].distanceMeters").value(5560))
+                .andExpect(jsonPath("$.data[0].availability.availableGunCount").value(2));
+        nearby("{\"longitude\":120,\"latitude\":30,\"minPowerKw\":120,\"minAvailableGuns\":2}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(0)));
+    }
+
+    @Test
+    void rejectsInvalidAvailabilityFiltersOnBothEndpoints() throws Exception {
+        for (String[] filter : new String[][]{{"minAvailableGuns", "-1"}, {"minAvailableGuns", "101"}, {"minAvailableGuns", "1.5"},
+                {"minPowerKw", "-1"}, {"minPowerKw", "100000"}, {"minPowerKw", "7.001"}}) {
+            http.perform(get("/api/v1/stations").param(filter[0], filter[1]))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+            nearby("{\"longitude\":120,\"latitude\":30,\"" + filter[0] + "\":" + filter[1] + "}")
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+    }
+
+    private void device(int id, int stationId, String status, Integer heartbeatSeconds, boolean maintenance) {
+        Timestamp until = heartbeatSeconds == null ? null : Timestamp.from(Instant.now().plusSeconds(heartbeatSeconds));
+        db.update("INSERT INTO charge_device(id,tenant_id,station_id,device_code,name,connection_status,heartbeat_until,maintenance_enabled) " +
+                        "SELECT ?,tenant_id,id,?,'测试设备',?,?,? FROM charge_station WHERE id=?",
+                id, "D" + id, status, until, maintenance, stationId);
+    }
+
+    private void gun(int id, int deviceId, int power, String state) {
+        db.update("INSERT INTO charge_gun(id,device_id,gun_no,connector_type,max_power_kw,gun_status,qr_token) VALUES(?,?,?,'DC',?,?,?)",
+                id, deviceId, "G" + id, power, state, UUID.randomUUID().toString());
+    }
+
+    private void occupy(int gunId) {
+        db.update("INSERT INTO charge_owner(id,phone,password_hash) VALUES(91,'13900006543','test-only')");
+        db.update("INSERT INTO charge_order(order_no,owner_id,client_request_id,station_id,tenant_id,device_id,gun_id,active_gun_id,"
+                        + "station_name,device_code,gun_no,qr_token,price_version,band,electricity_rate,service_rate,state,created_ms)"
+                        + " SELECT ?,91,?,d.station_id,d.tenant_id,d.id,g.id,g.id,'测试站',d.device_code,g.gun_no,g.qr_token,"
+                        + "1,'FLAT',1,0,'PENDING_START',0 FROM charge_gun g JOIN charge_device d ON d.id=g.device_id WHERE g.id=?",
+                UUID.randomUUID().toString(), UUID.randomUUID().toString(), gunId);
     }
 
     private ResultActions nearby(String body) throws Exception {

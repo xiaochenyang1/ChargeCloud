@@ -6178,7 +6178,7 @@
       "get" : {
         "tags" : [ "公开站点" ],
         "summary" : "浏览公开站点",
-        "description" : "匿名访问。仅展示已启用运营商下已发布且营业的站点。",
+        "description" : "匿名访问。仅展示已启用运营商下已发布且营业的站点。枪位概况为查询时的全站状态，不预留枪位；筛选先于分页。",
         "operationId" : "listPublicStations",
         "parameters" : [ {
           "name" : "afterId",
@@ -6201,20 +6201,45 @@
             "format" : "int32",
             "default" : 20
           }
+        }, {
+          "name" : "minAvailableGuns",
+          "in" : "query",
+          "description" : "最少空闲枪数，0 表示不限制；同时填功率时，只有达到该功率的空闲枪计数。",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 0
+          }
+        }, {
+          "name" : "minPowerKw",
+          "in" : "query",
+          "description" : "空闲枪最低额定功率（kW，最多两位小数），0 表示不限制。只填功率时至少须有 1 把空闲枪达标。",
+          "required" : false,
+          "schema" : {
+            "maximum" : 99999.99,
+            "exclusiveMaximum" : false,
+            "minimum" : 0.0,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "default" : 0
+          }
         } ],
         "responses" : {
-          "200" : {
-            "description" : "OK",
+          "400" : {
+            "description" : "Bad Request",
             "content" : {
-              "application/json" : {
+              "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseStationPagePublicStation"
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
                 }
               }
             }
           },
-          "400" : {
-            "description" : "Bad Request",
+          "500" : {
+            "description" : "Internal Server Error",
             "content" : {
               "*/*" : {
                 "schema" : {
@@ -6233,12 +6258,12 @@
               }
             }
           },
-          "500" : {
-            "description" : "Internal Server Error",
+          "200" : {
+            "description" : "OK",
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                  "$ref" : "#/components/schemas/ApiResponseStationPageListedStation"
                 }
               }
             }
@@ -6250,7 +6275,7 @@
       "post" : {
         "tags" : [ "公开站点" ],
         "summary" : "查询附近公开站点",
-        "description" : "匿名只读查询。使用 WGS84 坐标，返回 20 公里内最多 20 个有有效坐标的公开营业站点，按直线距离、站点编号排序。查询坐标不保存，响应不缓存。",
+        "description" : "匿名只读查询。使用 WGS84 坐标，返回 20 公里内最多 20 个有有效坐标且符合筛选的公开营业站点，按直线距离、站点编号排序。枪位概况不预留枪位。查询坐标不保存，响应不缓存。",
         "operationId" : "findNearbyStations",
         "requestBody" : {
           "content" : {
@@ -15093,7 +15118,7 @@
           }
         }
       },
-      "ApiResponseStationPagePublicStation" : {
+      "ApiResponseStationPageListedStation" : {
         "type" : "object",
         "properties" : {
           "code" : {
@@ -15103,7 +15128,7 @@
             "type" : "string"
           },
           "data" : {
-            "$ref" : "#/components/schemas/StationPagePublicStation"
+            "$ref" : "#/components/schemas/StationPageListedStation"
           }
         }
       },
@@ -15128,6 +15153,23 @@
             "type" : "number",
             "description" : "WGS84 纬度，最多 6 位小数",
             "example" : 30.27408
+          },
+          "minAvailableGuns" : {
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "integer",
+            "description" : "最少空闲枪数，0 表示不限制；同时填功率时，只有达到该功率的空闲枪计数。",
+            "format" : "int32",
+            "default" : 0
+          },
+          "minPowerKw" : {
+            "maximum" : 99999.99,
+            "exclusiveMaximum" : false,
+            "minimum" : 0,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "description" : "空闲枪最低额定功率（kW，最多两位小数），0 表示不限制。只填功率时至少须有 1 把空闲枪达标。",
+            "default" : 0
           }
         }
       },
@@ -15179,6 +15221,9 @@
           "address" : {
             "type" : "string"
           },
+          "availability" : {
+            "$ref" : "#/components/schemas/Availability"
+          },
           "distanceMeters" : {
             "type" : "integer",
             "description" : "球面直线距离，四舍五入到米",
@@ -15187,7 +15232,32 @@
           }
         }
       },
-      "PublicStation" : {
+      "Availability" : {
+        "type" : "object",
+        "properties" : {
+          "deviceCount" : {
+            "type" : "integer",
+            "description" : "已登记的充电设备数量",
+            "format" : "int64"
+          },
+          "gunCount" : {
+            "type" : "integer",
+            "description" : "已登记的枪位总数",
+            "format" : "int64"
+          },
+          "availableGunCount" : {
+            "type" : "integer",
+            "description" : "设备在线且未维护、上报空闲且未被订单占用的枪位数",
+            "format" : "int64"
+          },
+          "maxAvailablePowerKw" : {
+            "type" : "number",
+            "description" : "空闲枪中的最高额定功率（kW），无空闲枪时为 null",
+            "nullable" : true
+          }
+        }
+      },
+      "ListedStation" : {
         "type" : "object",
         "properties" : {
           "longitude" : {
@@ -15217,16 +15287,19 @@
           },
           "address" : {
             "type" : "string"
+          },
+          "availability" : {
+            "$ref" : "#/components/schemas/Availability"
           }
         }
       },
-      "StationPagePublicStation" : {
+      "StationPageListedStation" : {
         "type" : "object",
         "properties" : {
           "items" : {
             "type" : "array",
             "items" : {
-              "$ref" : "#/components/schemas/PublicStation"
+              "$ref" : "#/components/schemas/ListedStation"
             }
           },
           "nextAfterId" : {

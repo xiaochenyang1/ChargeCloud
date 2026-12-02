@@ -10,21 +10,39 @@ import {
   type Station,
   type ResponseBody,
 } from "../../shared/api";
-type NearbyStation = Station & { distanceMeters: number };
-const directoryRows = ref<Station[]>([]),
+type ListedStation = Station & {
+  availability: { deviceCount: number; gunCount: number; availableGunCount: number; maxAvailablePowerKw: number | null };
+  distanceMeters?: number;
+};
+type Filters = { minAvailableGuns: number; minPowerKw: number };
+type Position = { longitude: number; latitude: number };
+const noFilters: Filters = { minAvailableGuns: 0, minPowerKw: 0 };
+const gunOptions = [1, 2, 3, 5];
+const powerOptions = [7, 30, 60, 120, 180];
+const draft = ref({ ...noFilters });
+const directoryFilters = ref(noFilters), nearbyFilters = ref(noFilters);
+const directoryRows = ref<ListedStation[]>([]),
   cursor = ref<string | null>(null),
   busy = ref(false),
   error = ref("");
-const nearbyRows = ref<NearbyStation[] | null>(null),
+const nearbyRows = ref<ListedStation[] | null>(null),
   locating = ref(false),
   locationError = ref("");
-const rows = computed<(Station & { distanceMeters?: number })[]>(() => nearbyRows.value ?? directoryRows.value);
+const rows = computed(() => nearbyRows.value ?? directoryRows.value);
+const appliedFilters = computed(() => nearbyRows.value === null ? directoryFilters.value : nearbyFilters.value);
+const filtered = computed(() => !!(appliedFilters.value.minAvailableGuns || appliedFilters.value.minPowerKw));
+const filterChanged = computed(() => draft.value.minAvailableGuns !== appliedFilters.value.minAvailableGuns ||
+  draft.value.minPowerKw !== appliedFilters.value.minPowerKw);
 const priceStation = ref(""),
   price = ref<CurrentPrice | null>(null),
   priceBusy = ref(false),
   priceError = ref("");
 let priceRequest = 0;
 let active = true;
+let nearbyPosition: Position | null = null;
+function requestFilters({ minAvailableGuns, minPowerKw }: Filters) {
+  return { ...(minAvailableGuns ? { minAvailableGuns } : {}), ...(minPowerKw ? { minPowerKw } : {}) };
+}
 function clearPrice() {
   priceRequest++;
   priceStation.value = "";
@@ -45,17 +63,18 @@ async function lookupPrice(id: string) {
     if (request === priceRequest) priceBusy.value = false;
   }
 }
-async function load(more = false) {
-  if (busy.value) return;
+async function load(more = false, filters = directoryFilters.value) {
+  if (busy.value || locating.value) return;
   busy.value = true;
   error.value = "";
   try {
-    const { data } = await api.get<ResponseBody<Page<Station>>>("/stations", {
-      params: { afterId: more ? cursor.value : "0" },
+    const { data } = await api.get<ResponseBody<Page<ListedStation>>>("/stations", {
+      params: { afterId: more ? cursor.value : "0", ...requestFilters(filters) },
     });
     if (!more && nearbyRows.value === null) clearPrice();
     directoryRows.value = more ? [...directoryRows.value, ...data.data.items] : data.data.items;
     cursor.value = data.data.nextAfterId;
+    directoryFilters.value = filters;
   } catch (e) {
     error.value = errorText(e);
   } finally {
@@ -81,25 +100,40 @@ function position() {
 function showDirectory() {
   if (nearbyRows.value !== null) clearPrice();
   nearbyRows.value = null;
+  nearbyPosition = null;
+  draft.value = { ...directoryFilters.value };
   locationError.value = "";
 }
-async function findNearby() {
-  if (locating.value) return;
+function applyFilters() {
+  const filters = { ...draft.value };
+  return nearbyRows.value === null ? load(false, filters) : loadNearby(filters, false);
+}
+async function loadNearby(filters: Filters, relocate: boolean) {
+  if (locating.value || busy.value) return;
   locating.value = true;
   locationError.value = "";
   try {
-    const coords = await position();
+    let queryPosition = nearbyPosition;
+    if (relocate || !queryPosition) {
+      const coords = await position();
+      queryPosition = {
+        longitude: Number(coords.longitude.toFixed(5)),
+        latitude: Number(coords.latitude.toFixed(5)),
+      };
+    }
     if (!active) return;
-    const { data } = await api.post<ResponseBody<NearbyStation[]>>("/stations/nearby", {
-      longitude: Number(coords.longitude.toFixed(5)),
-      latitude: Number(coords.latitude.toFixed(5)),
+    const { data } = await api.post<ResponseBody<ListedStation[]>>("/stations/nearby", {
+      ...queryPosition, ...requestFilters(filters),
     });
     if (!active) return;
     clearPrice();
     nearbyRows.value = data.data;
+    nearbyPosition = queryPosition;
+    nearbyFilters.value = filters;
+    draft.value = { ...filters };
   } catch (cause) {
     if (!active) return;
-    showDirectory();
+    if (relocate) showDirectory();
     locationError.value = cause instanceof LocationError
       ? cause.message : `附近站点查询失败：${errorText(cause)}。`;
   } finally {
@@ -111,7 +145,7 @@ function distanceLabel(meters: number) {
   return meters < 1000 ? `${meters} 米` : `${(meters / 1000).toFixed(1)} 公里`;
 }
 onMounted(() => load());
-onBeforeUnmount(() => { active = false; });
+onBeforeUnmount(() => { active = false; nearbyPosition = null; });
 </script>
 <template>
   <main class="directory">
@@ -145,13 +179,15 @@ onBeforeUnmount(() => { active = false; });
         aria-label="刷新站点"
         size="small"
         :loading="busy"
+        :disabled="locating"
         @click="load()"
       >
         刷新站点
       </van-button>
     </div>
     <div class="nearby-actions">
-      <van-button size="small" round plain icon="location-o" :loading="locating" @click="findNearby">
+      <van-button size="small" round plain icon="location-o" :loading="locating" :disabled="busy"
+        @click="loadNearby(appliedFilters, true)">
         {{ nearbyRows === null ? "查找附近站点" : "重新定位" }}
       </van-button>
       <van-button v-if="nearbyRows !== null" size="small" round plain :disabled="locating" @click="showDirectory">
@@ -159,13 +195,32 @@ onBeforeUnmount(() => { active = false; });
       </van-button>
       <small v-else>点按后使用定位</small>
     </div>
-    <p v-if="locationError" class="state error" role="alert">{{ locationError }}可继续浏览站点列表。</p>
+    <form class="station-filters" @submit.prevent="applyFilters">
+      <label>
+        最少空闲枪数
+        <select v-model.number="draft.minAvailableGuns" :disabled="busy || locating">
+          <option :value="0">不限</option>
+          <option v-for="count in gunOptions" :key="count" :value="count">{{ count }} 把及以上</option>
+        </select>
+      </label>
+      <label>
+        空闲枪最低功率
+        <select v-model.number="draft.minPowerKw" :disabled="busy || locating">
+          <option :value="0">不限</option>
+          <option v-for="power in powerOptions" :key="power" :value="power">{{ power }} kW 及以上</option>
+        </select>
+      </label>
+      <van-button round plain size="small" native-type="submit" :disabled="busy || locating || !filterChanged">应用筛选</van-button>
+      <small>同时筛选时，只统计达到所选功率的空闲枪。空闲状态可能变化，不预留枪位。</small>
+    </form>
+    <p v-if="locationError" class="state error" role="alert">{{ locationError }}{{ nearbyRows === null ? "可继续浏览站点列表。" : "已保留上次查询结果。" }}</p>
     <p v-if="nearbyRows === null && error" role="alert" class="state error">{{ error }}</p>
     <p v-else-if="nearbyRows === null && busy && !rows.length" class="state" role="status">
       正在查询站点…
     </p>
     <p v-else-if="!rows.length" class="state" role="status">
-      {{ nearbyRows === null ? "当前还没有公开站点。" : "20 公里内未找到有坐标的营业站点。" }}
+      {{ filtered ? "当前没有符合筛选条件的站点，可调整条件后重试。" :
+        nearbyRows === null ? "当前还没有公开站点。" : "20 公里内未找到有坐标的营业站点。" }}
     </p>
     <article v-for="s in rows" :key="s.id" class="station">
       <header>
@@ -181,6 +236,13 @@ onBeforeUnmount(() => { active = false; });
         <span>营业时间 · {{ s.openingHours }}</span>
       </p>
       <p v-if="s.distanceMeters !== undefined">直线距离 · {{ distanceLabel(s.distanceMeters) }}</p>
+      <p v-if="s.availability" class="availability">
+        <strong>空闲枪 {{ s.availability.availableGunCount }} / {{ s.availability.gunCount }} 把</strong>
+        <span>· {{ s.availability.deviceCount }} 台设备</span>
+      </p>
+      <p v-if="s.availability?.maxAvailablePowerKw != null">
+        空闲枪最高额定功率 · {{ s.availability.maxAvailablePowerKw }} kW
+      </p>
       <div class="station-actions">
         <a
           v-if="s.contactPhone"
@@ -210,7 +272,7 @@ onBeforeUnmount(() => { active = false; });
         <PriceQuote v-else :price="price" />
       </div>
     </article>
-    <van-button v-if="nearbyRows === null && cursor" block plain :loading="busy" @click="load(true)">
+    <van-button v-if="nearbyRows === null && cursor" block plain :loading="busy" :disabled="locating" @click="load(true)">
       加载更多站点
     </van-button>
   </main>
@@ -314,6 +376,43 @@ onBeforeUnmount(() => { active = false; });
   color: var(--muted);
 }
 .nearby-actions .van-button {
+  color: var(--brand);
+}
+.station-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  color: var(--muted);
+  font-size: 13px;
+}
+.station-filters label {
+  flex: 1 1 105px;
+  display: grid;
+  gap: 4px;
+}
+.station-filters select {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 6px;
+  color: inherit;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}
+.station-filters .van-button {
+  color: var(--brand);
+}
+.station-filters small {
+  flex-basis: 100%;
+}
+.availability strong {
   color: var(--brand);
 }
 .station,

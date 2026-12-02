@@ -15,14 +15,25 @@ public class StationService {
         this.mapper = mapper;
     }
 
-    public StationPage<PublicStation> list(long afterId, int size) {
-        List<PublicStation> stations = mapper.findPublicStations(afterId, size + 1);
+    public StationPage<ListedStation> list(long afterId, int size, int minAvailableGuns, BigDecimal minPowerKw) {
+        List<ListedStation> stations = mapper.findPublicStations(afterId, size + 1, new Filter(minAvailableGuns, minPowerKw));
         return StationPage.from(stations, size);
     }
 
-    public List<NearbyStation> nearby(BigDecimal longitude, BigDecimal latitude) {
+    public List<NearbyStation> nearby(BigDecimal longitude, BigDecimal latitude, Integer minAvailableGuns, BigDecimal minPowerKw) {
         double latitudeSpan = Math.toDegrees(NEARBY_RADIUS_METERS / EARTH_RADIUS_METERS);
         return mapper.findNearbyStations(longitude, latitude, latitude.doubleValue() - latitudeSpan,
-                latitude.doubleValue() + latitudeSpan, EARTH_RADIUS_METERS, NEARBY_RADIUS_METERS, NEARBY_LIMIT);
+                latitude.doubleValue() + latitudeSpan, EARTH_RADIUS_METERS, NEARBY_RADIUS_METERS, NEARBY_LIMIT,
+                new Filter(minAvailableGuns, minPowerKw));
+    }
+
+    static class Filter {
+        final int minimum;
+        final BigDecimal power;
+
+        Filter(Integer minAvailableGuns, BigDecimal minPowerKw) {
+            power = minPowerKw == null ? BigDecimal.ZERO : minPowerKw;
+            minimum = Math.max(minAvailableGuns == null ? 0 : minAvailableGuns, power.signum());
+        }
     }
 }

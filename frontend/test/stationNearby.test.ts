@@ -6,10 +6,11 @@ import type { Station } from "../shared/api";
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("../shared/api", async (load) => ({ ...await load<typeof import("../shared/api")>(), api }));
 const locate = vi.fn();
-const ordinary: Station = {
+const ordinary = {
   id: "11", name: "目录站", city: "杭州", address: "甲路", latitude: null,
   longitude: null, openingHours: null, contactPhone: null, operatingStatus: "OPEN",
-};
+  availability: { deviceCount: 1, gunCount: 3, availableGunCount: 2, maxAvailablePowerKw: 120 },
+} satisfies Station & { availability: object };
 const nearer = { ...ordinary, id: "14", name: "最近站", distanceMeters: 92 };
 const farther = { ...ordinary, id: "15", name: "次近站", distanceMeters: 2400 };
 const reply = (value: unknown) => ({ data: { data: value } });
@@ -110,4 +111,45 @@ it("does not send coordinates if the user leaves before permission resolves", as
   locate.mock.calls[0][0]({ coords });
   await flushPromises();
   expect(api.post).not.toHaveBeenCalled();
+});
+
+it("displays observed availability and carries applied filters across directory pages", async () => {
+  const page = await open();
+  expect(page.text()).toContain("空闲枪 2 / 3 把");
+  expect(page.text()).toContain("1 台设备");
+  expect(page.text()).toContain("空闲枪最高额定功率 · 120 kW");
+  const [guns, power] = page.findAll("select");
+  await guns.setValue("2");
+  await power.setValue("120");
+  expect(api.get).toHaveBeenCalledTimes(1);
+  api.get.mockResolvedValueOnce(reply({ items: [nearer], nextAfterId: "14" }));
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  expect(api.get).toHaveBeenLastCalledWith("/stations", { params: { afterId: "0", minAvailableGuns: 2, minPowerKw: 120 } });
+  expect(page.findAll("h3").map(node => node.text())).toEqual([nearer.name]);
+
+  api.get.mockResolvedValueOnce(reply({ items: [farther], nextAfterId: null }));
+  await click("加载更多站点");
+  expect(api.get).toHaveBeenLastCalledWith("/stations", { params: { afterId: "14", minAvailableGuns: 2, minPowerKw: 120 } });
+  expect(page.findAll("h3").map(node => node.text())).toEqual([nearer.name, farther.name]);
+});
+
+it("reuses rounded coordinates only while filtering the nearby list", async () => {
+  locate.mockImplementation((success: PositionCallback) => success({ coords } as GeolocationPosition));
+  api.post.mockResolvedValueOnce(reply([nearer])).mockResolvedValueOnce(reply([]));
+  const page = await open();
+  await click("查找附近站点");
+  await page.findAll("select")[1].setValue("180");
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  expect(locate).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenLastCalledWith("/stations/nearby", { longitude: 120.12346, latitude: 30.98765, minPowerKw: 180 });
+  expect(page.get('[role="status"]').text()).toContain("当前没有符合筛选条件的站点");
+  await click("查看全部站点");
+  expect((page.findAll("select")[1].element as HTMLSelectElement).value).toBe("0");
+  expect(page.text()).toContain(ordinary.name);
+  api.post.mockResolvedValueOnce(reply([nearer]));
+  await click("查找附近站点");
+  expect(locate).toHaveBeenCalledTimes(2);
+  expect(api.post).toHaveBeenLastCalledWith("/stations/nearby", { longitude: 120.12346, latitude: 30.98765 });
 });
