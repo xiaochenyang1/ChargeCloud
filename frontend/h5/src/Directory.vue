@@ -7,13 +7,10 @@ import {
   api,
   errorText,
   type Page,
-  type Station,
+  type ListedStation,
   type ResponseBody,
 } from "../../shared/api";
-type ListedStation = Station & {
-  availability: { deviceCount: number; gunCount: number; availableGunCount: number; maxAvailablePowerKw: number | null };
-  distanceMeters?: number;
-};
+type DirectoryStation = ListedStation & { distanceMeters?: number };
 type Filters = { minAvailableGuns: number; minPowerKw: number };
 type Position = { longitude: number; latitude: number };
 const noFilters: Filters = { minAvailableGuns: 0, minPowerKw: 0 };
@@ -25,10 +22,10 @@ const directoryRows = ref<ListedStation[]>([]),
   cursor = ref<string | null>(null),
   busy = ref(false),
   error = ref("");
-const nearbyRows = ref<ListedStation[] | null>(null),
+const nearbyRows = ref<DirectoryStation[] | null>(null),
   locating = ref(false),
   locationError = ref("");
-const rows = computed(() => nearbyRows.value ?? directoryRows.value);
+const rows = computed<DirectoryStation[]>(() => nearbyRows.value ?? directoryRows.value);
 const appliedFilters = computed(() => nearbyRows.value === null ? directoryFilters.value : nearbyFilters.value);
 const filtered = computed(() => !!(appliedFilters.value.minAvailableGuns || appliedFilters.value.minPowerKw));
 const filterChanged = computed(() => draft.value.minAvailableGuns !== appliedFilters.value.minAvailableGuns ||
@@ -122,7 +119,7 @@ async function loadNearby(filters: Filters, relocate: boolean) {
       };
     }
     if (!active) return;
-    const { data } = await api.post<ResponseBody<ListedStation[]>>("/stations/nearby", {
+    const { data } = await api.post<ResponseBody<DirectoryStation[]>>("/stations/nearby", {
       ...queryPosition, ...requestFilters(filters),
     });
     if (!active) return;
@@ -244,6 +241,9 @@ onBeforeUnmount(() => { active = false; nearbyPosition = null; });
         空闲枪最高额定功率 · {{ s.availability.maxAvailablePowerKw }} kW
       </p>
       <div class="station-actions">
+        <router-link class="station-detail-link" :to="`/stations/${s.id}`" :aria-label="`查看${s.name}详情`">
+          站点详情 <van-icon name="arrow" aria-hidden="true" />
+        </router-link>
         <a
           v-if="s.contactPhone"
           :href="'tel:' + s.contactPhone"

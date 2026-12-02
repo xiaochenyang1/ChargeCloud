@@ -47,6 +47,12 @@ const router = createRouter({
   routes: [
     { path: "/", meta: { tab: "/", title: "找充电站" }, component: Directory },
     {
+      path: "/stations/:stationId",
+      meta: { tab: "/", title: "充电站详情" },
+      component: () => import("./StationDetail.vue"),
+      props: true,
+    },
+    {
       path: "/orders/:orderNo?",
       meta: { tab: "/orders", title: "我的充电订单" },
       component: () => import("./OwnerOrders.vue"),

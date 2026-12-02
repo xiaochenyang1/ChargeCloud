@@ -209,6 +209,74 @@ class StationDirectoryTest {
         }
     }
 
+    @Test
+    void showsPublicDetailsWithConnectorCountsAndOnlyTheEffectivePrice() throws Exception {
+        db.update("UPDATE charge_station SET opening_hours='06:00–22:00', contact_phone='0571-55550000' WHERE id=11");
+        device(101, 11, "ONLINE", 3600, false);
+        device(102, 11, "ONLINE", 3600, true);
+        device(103, 11, "ONLINE", -3600, false);
+        gun(1001, 101, 7, "IDLE", "AC");
+        gun(1002, 101, 120, "IDLE");
+        gun(1003, 101, 180, "IDLE");
+        occupy(1003);
+        gun(1004, 102, 7, "IDLE", "AC");
+        gun(1005, 103, 60, "IDLE");
+        db.update("INSERT INTO charge_price_rule(id,station_id,name,version_no,effective_at) VALUES " +
+                "(501,11,'生效费率',1,'2020-01-01 00:00:00'), (502,11,'预约费率',2,'2099-01-01 00:00:00')");
+        db.update("INSERT INTO charge_price_period(rule_id,day_key,start_time,band,electricity_rate,service_rate) VALUES " +
+                "(501,'DAILY','00:00','FLAT',0.8,0.3), (502,'DAILY','00:00','FLAT',8,3)");
+
+        http.perform(get("/api/v1/stations/11/details"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.id").value("11"))
+                .andExpect(jsonPath("$.data.address").value("甲路"))
+                .andExpect(jsonPath("$.data.openingHours").value("06:00–22:00"))
+                .andExpect(jsonPath("$.data.contactPhone").value("0571-55550000"))
+                .andExpect(jsonPath("$.data.availability.deviceCount").value(3))
+                .andExpect(jsonPath("$.data.availability.gunCount").value(5))
+                .andExpect(jsonPath("$.data.availability.availableGunCount").value(2))
+                .andExpect(jsonPath("$.data.availability.maxAvailablePowerKw").value(120))
+                .andExpect(jsonPath("$.data.ac.gunCount").value(2))
+                .andExpect(jsonPath("$.data.ac.availableGunCount").value(1))
+                .andExpect(jsonPath("$.data.dc.gunCount").value(3))
+                .andExpect(jsonPath("$.data.dc.availableGunCount").value(1))
+                .andExpect(jsonPath("$.data.currentPrice.versionNo").value(1))
+                .andExpect(jsonPath("$.data.currentPrice.electricityRate").value(0.8))
+                .andExpect(jsonPath("$.data.currentPrice.serviceRate").value(0.3))
+                .andExpect(jsonPath("$.data.tenantId").doesNotExist())
+                .andExpect(jsonPath("$.data.devices").doesNotExist())
+                .andExpect(jsonPath("$.data.ac.guns").doesNotExist());
+    }
+
+    @Test
+    void returnsEmptyAggregatesAndNullPriceForAStationWithoutPublishedPricingOrEquipment() throws Exception {
+        db.update("INSERT INTO charge_price_rule(station_id,name) VALUES(14,'未发布费率')");
+        http.perform(get("/api/v1/stations/14/details"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.contactPhone").value(nullValue()))
+                .andExpect(jsonPath("$.data.availability.deviceCount").value(0))
+                .andExpect(jsonPath("$.data.ac.gunCount").value(0))
+                .andExpect(jsonPath("$.data.dc.availableGunCount").value(0))
+                .andExpect(jsonPath("$.data.currentPrice").value(nullValue()));
+    }
+
+    @Test
+    void hidesNonPublicDetailsAndRejectsMalformedStationIds() throws Exception {
+        addStation(15, "120", "30", "CLOSED");
+        for (String id : new String[]{"12", "13", "15", "999"}) {
+            http.perform(get("/api/v1/stations/{id}/details", id))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                    .andExpect(jsonPath("$.data").value(nullValue()));
+        }
+        for (String id : new String[]{"0", "-1", "abc", "9223372036854775808"}) {
+            http.perform(get("/api/v1/stations/{id}/details", id))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+    }
+
     private void device(int id, int stationId, String status, Integer heartbeatSeconds, boolean maintenance) {
         Timestamp until = heartbeatSeconds == null ? null : Timestamp.from(Instant.now().plusSeconds(heartbeatSeconds));
         db.update("INSERT INTO charge_device(id,tenant_id,station_id,device_code,name,connection_status,heartbeat_until,maintenance_enabled) " +
@@ -217,8 +285,12 @@ class StationDirectoryTest {
     }
 
     private void gun(int id, int deviceId, int power, String state) {
-        db.update("INSERT INTO charge_gun(id,device_id,gun_no,connector_type,max_power_kw,gun_status,qr_token) VALUES(?,?,?,'DC',?,?,?)",
-                id, deviceId, "G" + id, power, state, UUID.randomUUID().toString());
+        gun(id, deviceId, power, state, "DC");
+    }
+
+    private void gun(int id, int deviceId, int power, String state, String connector) {
+        db.update("INSERT INTO charge_gun(id,device_id,gun_no,connector_type,max_power_kw,gun_status,qr_token) VALUES(?,?,?,?,?,?,?)",
+                id, deviceId, "G" + id, connector, power, state, UUID.randomUUID().toString());
     }
 
     private void occupy(int gunId) {

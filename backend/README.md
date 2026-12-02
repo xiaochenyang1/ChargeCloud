@@ -685,6 +685,12 @@ curl -fsS http://localhost:8080/api/v1/stations/nearby \
 
 两条接口都在分页或附近结果上限之前筛选。若同时填写两个条件，只有达到所选功率的空闲枪才计入匹配数量。返回的 `availability` 仍是全站查询时的概况：`deviceCount`、`gunCount` 为已登记数量；`availableGunCount` 仅计设备在线、心跳未过期、未维护、枪位上报 `IDLE` 且无活跃订单占用的枪；`maxAvailablePowerKw` 为其中最高额定功率，无空闲枪时为 `null`。查询不返回枪号、设备编号、二维码或订单信息，也不预留枪位。
 
+### 公开站点详情
+
+`GET /api/v1/stations/{stationId}/details` 无需登录。返回公开资料、全站 `availability`、交流 `ac` 与直流 `dc` 各自的 `gunCount` 和 `availableGunCount`，以及按北京时间选出的 `currentPrice`（无生效费率时为 `null`）。交直流为枪位类型，不作为快慢充速度承诺。详情不缓存，不披露单枪标识、二维码或订单；充电价格和空闲状态仍以确认下单时为准。
+
+`stationId` 为正长整型；非法编号返回 `400 INVALID_PARAMETER`，不存在、未发布、暂停营业或运营商停用统一返回 `404 RESOURCE_NOT_FOUND`。普通目录、附近查询及单独查价契约保持不变。
+
 ## 使用 Apifox 测试后台权限
 
 1. 在 IDEA 重新加载 Maven 工程，重启 **ServerApplication**。沿用现有数据库连接。Flyway 会补齐待执行版本，其中 [V2 迁移](star-charge-server/src/main/resources/db/migration/V2__admin_access.sql)，新增后台账号、角色、运营商及站点授权表，以及登录和发布审计表。

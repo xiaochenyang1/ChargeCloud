@@ -30,7 +30,7 @@ public class SecurityConfig {
                 .antMatchers(HttpMethod.POST, "/api/v1/admin/login", "/api/v1/owners/codes", "/api/v1/owners/registration",
                         "/api/v1/payments/alipay/notify", "/api/v1/owners/login/password", "/api/v1/owners/login/code", "/api/v1/device-events/*/heartbeat", "/api/v1/device-events/*/meter",
                         "/api/v1/stations/nearby").permitAll()
-                .antMatchers(HttpMethod.GET, "/api/v1/membership-plans", "/api/v1/membership-levels", "/ws/v1/owner-meter", "/api/v1/stations", "/api/v1/stations/*/current-price", "/api/v1/scan/guns/*", "/actuator/health", "/v3/api-docs",
+                .antMatchers(HttpMethod.GET, "/api/v1/membership-plans", "/api/v1/membership-levels", "/ws/v1/owner-meter", "/api/v1/stations", "/api/v1/stations/*/current-price", "/api/v1/stations/*/details", "/api/v1/scan/guns/*", "/actuator/health", "/v3/api-docs",
                         "/v3/api-docs.yaml", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
                 .antMatchers("/error").permitAll()
                 .antMatchers("/api/v1/admin/**", "/api/v1/owners/**").authenticated()

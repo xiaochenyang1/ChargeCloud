@@ -11,6 +11,14 @@ export interface Station {
   contactPhone: string | null;
   operatingStatus: "OPEN" | "CLOSED";
 }
+export interface ListedStation extends Station {
+  availability: {
+    deviceCount: number;
+    gunCount: number;
+    availableGunCount: number;
+    maxAvailablePowerKw: number | null;
+  };
+}
 export interface Page<T> {
   items: T[];
   nextAfterId: string | null;

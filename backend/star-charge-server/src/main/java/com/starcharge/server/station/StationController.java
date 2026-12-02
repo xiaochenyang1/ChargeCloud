@@ -4,6 +4,7 @@ import com.starcharge.server.common.ApiResponse;
 import com.starcharge.server.admin.StationPricing;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.math.BigDecimal;
@@ -44,6 +45,16 @@ public class StationController {
     @Operation(summary = "查看站点当前费率", description = "匿名查询公开站点。按北京时间选取当前生效版本和时段，尚无生效版本时 data 为 null。")
     public ApiResponse<StationPricing.CurrentPrice> getPublicStationPrice(@PathVariable @Min(1) long stationId) {
         return ApiResponse.success(pricing.publicPrice(stationId));
+    }
+
+    @GetMapping(value = "/api/v1/stations/{stationId}/details", produces = "application/json")
+    @Operation(operationId = "getPublicStationDetails", summary = "查看公开站点详情",
+            description = "匿名访问。仅展示已启用运营商下已发布且营业的站点。返回营业资料、交流（ac）与直流（dc）枪位汇总及北京时间当前费率。无生效费率时 currentPrice 为 null，空闲状态不代表预留枪位。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "公开站点详情", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "站点不存在或未公开",
+            content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    public ResponseEntity<ApiResponse<PublicStationDetail>> detail(@PathVariable @Min(1) long stationId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(service.detail(stationId)));
     }
 
     @GetMapping(value = "/api/v1/stations", produces = "application/json")

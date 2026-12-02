@@ -418,6 +418,11 @@ class AdminAccessTest {
         assertTrue(paths.get("/api/v1/admin/me").at("/get/security/0").has("adminBearer"));
         assertFalse(paths.get(LOGIN).get("post").has("security"));
         assertFalse(paths.get("/api/v1/stations").get("get").has("security"));
+        JsonNode stationDetail = paths.get("/api/v1/stations/{stationId}/details").get("get");
+        assertFalse(stationDetail.has("security"));
+        assertTrue(stationDetail.path("responses").has("404"));
+        assertEquals("#/components/schemas/ApiResponsePublicStationDetail",
+                stationDetail.at("/responses/200/content/application~1json/schema/$ref").asText());
         assertFalse(spec.has("security"));
         assertTrue(paths.get(STATIONS).at("/get/security/0").has("adminBearer"));
         assertTrue(paths.get(STATIONS + "/{id}").at("/get/security/0").has("adminBearer"));

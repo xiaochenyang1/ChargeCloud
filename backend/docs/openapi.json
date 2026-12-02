@@ -6331,6 +6331,76 @@
         }
       }
     },
+    "/api/v1/stations/{stationId}/details" : {
+      "get" : {
+        "tags" : [ "公开站点" ],
+        "summary" : "查看公开站点详情",
+        "description" : "匿名访问。仅展示已启用运营商下已发布且营业的站点。返回营业资料、交流（ac）与直流（dc）枪位汇总及北京时间当前费率。无生效费率时 currentPrice 为 null，空闲状态不代表预留枪位。",
+        "operationId" : "getPublicStationDetails",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "公开站点详情",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePublicStationDetail"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或未公开",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stations/{stationId}/current-price" : {
       "get" : {
         "tags" : [ "公开站点" ],
@@ -15115,6 +15185,81 @@
           "expiresIn" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "ApiResponsePublicStationDetail" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PublicStationDetail"
+          }
+        }
+      },
+      "ConnectorAvailability" : {
+        "type" : "object",
+        "properties" : {
+          "gunCount" : {
+            "type" : "integer",
+            "description" : "该类型的已登记枪位数量",
+            "format" : "int64"
+          },
+          "availableGunCount" : {
+            "type" : "integer",
+            "description" : "该类型在查询时符合空闲条件的枪位数量",
+            "format" : "int64"
+          }
+        },
+        "description" : "单一枪位类型的登记与空闲数量"
+      },
+      "PublicStationDetail" : {
+        "type" : "object",
+        "properties" : {
+          "longitude" : {
+            "type" : "number"
+          },
+          "latitude" : {
+            "type" : "number"
+          },
+          "openingHours" : {
+            "type" : "string"
+          },
+          "contactPhone" : {
+            "type" : "string"
+          },
+          "operatingStatus" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "example" : "1"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "city" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "availability" : {
+            "$ref" : "#/components/schemas/Availability"
+          },
+          "ac" : {
+            "$ref" : "#/components/schemas/ConnectorAvailability"
+          },
+          "dc" : {
+            "$ref" : "#/components/schemas/ConnectorAvailability"
+          },
+          "currentPrice" : {
+            "$ref" : "#/components/schemas/CurrentPrice"
           }
         }
       },

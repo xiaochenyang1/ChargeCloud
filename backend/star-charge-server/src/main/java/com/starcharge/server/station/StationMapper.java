@@ -19,6 +19,10 @@ public interface StationMapper {
     String EQUIPMENT_COLUMNS = ", COUNT(DISTINCT d.id) AS device_count, COUNT(g.id) AS gun_count, " +
             "COUNT(CASE WHEN " + AVAILABLE + " THEN g.id END) AS available_gun_count, " +
             "MAX(CASE WHEN " + AVAILABLE + " THEN g.max_power_kw END) AS max_available_power_kw ";
+    String CONNECTOR_COLUMNS = ", COUNT(CASE WHEN g.connector_type='AC' THEN g.id END) AS ac_count, " +
+            "COUNT(CASE WHEN g.connector_type='AC' AND " + AVAILABLE + " THEN g.id END) AS ac_available, " +
+            "COUNT(CASE WHEN g.connector_type='DC' THEN g.id END) AS dc_count, " +
+            "COUNT(CASE WHEN g.connector_type='DC' AND " + AVAILABLE + " THEN g.id END) AS dc_available ";
     String EQUIPMENT_JOINS = ") s LEFT JOIN charge_device d ON d.station_id=s.id " +
             "LEFT JOIN charge_gun g ON g.device_id=d.id " + ORDER_OCCUPANCY + "GROUP BY " + STATION_COLUMNS;
     String FILTER = "<if test='filter.minimum > 0'> AND (SELECT COUNT(*) FROM charge_device d " +
@@ -45,6 +49,29 @@ public interface StationMapper {
     })
     List<ListedStation> findPublicStations(@Param("afterId") long afterId, @Param("limit") int limit,
                                            @Param("filter") StationService.Filter filter);
+
+    @Select("SELECT " + STATION_COLUMNS + EQUIPMENT_COLUMNS + CONNECTOR_COLUMNS + "FROM (SELECT " + STATION_COLUMNS +
+            PUBLIC_STATIONS + "AND s.id=#{stationId}" + EQUIPMENT_JOINS)
+    @ConstructorArgs({
+        @Arg(column = "id", javaType = long.class, id = true),
+        @Arg(column = "name", javaType = String.class),
+        @Arg(column = "city", javaType = String.class),
+        @Arg(column = "address", javaType = String.class),
+        @Arg(column = "longitude", javaType = BigDecimal.class),
+        @Arg(column = "latitude", javaType = BigDecimal.class),
+        @Arg(column = "opening_hours", javaType = String.class),
+        @Arg(column = "contact_phone", javaType = String.class),
+        @Arg(column = "operating_status", javaType = String.class),
+        @Arg(column = "device_count", javaType = long.class),
+        @Arg(column = "gun_count", javaType = long.class),
+        @Arg(column = "available_gun_count", javaType = long.class),
+        @Arg(column = "max_available_power_kw", javaType = BigDecimal.class),
+        @Arg(column = "ac_count", javaType = long.class),
+        @Arg(column = "ac_available", javaType = long.class),
+        @Arg(column = "dc_count", javaType = long.class),
+        @Arg(column = "dc_available", javaType = long.class)
+    })
+    PublicStationDetail findPublicDetail(@Param("stationId") long stationId);
 
     // 先按纬度缩小候选范围，再用球面距离筛选；经度跨日界线也能正确计算。
     @Select("<script>SELECT " + STATION_COLUMNS + EQUIPMENT_COLUMNS + ", s.distance_meters FROM (" +
