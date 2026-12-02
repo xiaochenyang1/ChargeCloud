@@ -76,6 +76,11 @@ const router = createRouter({
       props: true,
     },
     {
+      path: "/operators/:tenantId/operation-audit",
+      component: () => import("./OperatorAuditPage.vue"),
+      props: true,
+    },
+    {
       path: "/operators/:tenantId/finance/:stationId?",
       component: () => import("./ReconciliationPage.vue"),
       props: true,

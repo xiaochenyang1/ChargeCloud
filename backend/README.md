@@ -281,6 +281,16 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 变更需提供 `reason`，审计与变更同事务提交，不记录请求密码。Flyway [V33](star-charge-server/src/main/resources/db/migration/V33__admin_auth_version.sql)为 `sys_admin` 添加 `auth_version`，既有账号初始为 `0`。旧格式令牌仅在账号仍启用、版本为 `0` 并且令牌有效时可用；停用或重置密码后，旧令牌的后续请求被拒绝，重新启用也不会恢复。车主令牌逻辑不变。部署需先完成数据库迁移，并使所有业务实例使用新版鉴权后再开放账号维护，避免旧实例继续接受已撤销令牌。[OpenAPI](docs/openapi.json)
 
+## 统一操作审计查询
+
+V43 新增 `GET /api/v1/admin/operators/{tenantId}/operation-audit`。使用 `adminBearer`，仅本运营商管理员可查看。站长、其他租户管理员及无本租户运营商管理权限的平台账号返回 404。此接口只读 `sys_operation_log`，不包含登录、接口访问、异常或设备专用日志。
+
+- `from`、`to` 必填（`YYYY-MM-DD`），按北京时间计，含起止日最多 31 天。`actorId`、`stationId`、`targetAdminId`、`operation` 可组合筛选；操作编码匹配日志中留存的编码。
+- 按日志 ID 倒序，默认 `size=50`，可填 1–100。有下一页时，沿用筛选条件并将 `nextBeforeId` 传给 `beforeId`。
+- 只返回归属本租户的关联身份和对象，不能用这些 ID 筛选跨租户数据。外部操作者或任一关联对象不可见时，操作说明也不返回。账号名是当前登录名，不是历史快照。
+
+[Flyway V34](star-charge-server/src/main/resources/db/migration/V34__operation_audit_index.sql) 只增加 `(tenant_id, create_time)` 索引。既有 `create_time` 是无时区的 `DATETIME`，接口将其按 `+08:00` 解释和返回。上线前确认历史日志按北京时间存储，且写入日志的 MySQL 会话使用相同时间口径；如有混用，不应直接把历史值当成北京时间。工作区 OpenAPI 为 V43，远端和 Apifox 仍是 V42。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询运营商操作审计)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

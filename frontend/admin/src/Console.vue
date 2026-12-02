@@ -196,6 +196,9 @@ onMounted(init);
             <router-link class="action" :to="`/operators/${operator.id}/admin-accounts`">
               后台管理员管理
             </router-link>
+            <router-link class="action" :to="`/operators/${operator.id}/operation-audit`">
+              操作审计
+            </router-link>
           </div>
         </article>
       </section>

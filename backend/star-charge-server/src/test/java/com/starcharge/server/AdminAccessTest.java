@@ -361,6 +361,11 @@ class AdminAccessTest {
         }
         assertTrue(spec.at("/components/schemas/ResetStationAccountPassword/properties/password/writeOnly").asBoolean());
         assertFalse(spec.at("/components/schemas/OperatorAccount/properties").has("password"));
+        JsonNode audit = paths.get("/api/v1/admin/operators/{tenantId}/operation-audit").get("get");
+        assertTrue(audit.at("/security/0").has("adminBearer"));
+        assertTrue(audit.path("responses").has("404"));
+        assertEquals("运营商操作审计", audit.at("/tags/0").asText());
+        assertEquals("date-time", spec.at("/components/schemas/OperationAuditEntry/properties/createdAt/format").asText());
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());
