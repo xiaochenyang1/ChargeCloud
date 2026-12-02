@@ -32,6 +32,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
     "spring.datasource.url=${STATION_OPS_IT_DB_URL:jdbc:h2:mem:stationOperations;MODE=MySQL;DB_CLOSE_DELAY=-1}",
@@ -41,6 +42,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StationOperationsTest {
+    private static final String DASHBOARD = "/api/v1/admin/operations-dashboard";
     private static final String FIRST = "2024-02-28", LEAP = "2024-02-29", LAST = "2024-03-01", NEXT = "2024-03-02";
     private static final String PAID_ORDER = "11111111-0000-0000-0000-000000000001";
     private static final String LARGE_DAY = "2024-04-01", LARGE_AMOUNT = "1543210987654321.23";
@@ -169,6 +171,60 @@ class StationOperationsTest {
         }
         assertEquals(1L, id("SELECT COUNT(*) FROM sys_operation_log WHERE admin_id=? AND station_id=?"
                 + " AND operation='STATION_OPERATIONS_EXPORT' AND reason=?", operator, station, LARGE_DAY + " ~ " + LARGE_DAY));
+    }
+
+    @Test
+    void dashboardMatchesExistingReportsAndDoesNotExpandStationGrants() throws Exception {
+        JsonNode data = payload(dashboard(operator, FIRST, LAST).andExpect(header().string("Cache-Control", "no-store")));
+        assertEquals(3, data.path("stationCount").asInt());
+        assertFigures(data.path("total"), null, 3, 3, "11.249", "13.96", "5.46", "8.50", 2, 1);
+        assertEquals(payload(operatorQuery(operator, tenant, "", FIRST, LAST)).path("total"), data.path("total"));
+        assertFigures(data.at("/days/0"), FIRST, 2, 1, "3.500", "8.50", "2.00", "6.50", 1, 1);
+        assertRanked(data, 0, secondStation, "8.50");
+        JsonNode stationOnly = payload(dashboard(manager, FIRST, LAST));
+        assertEquals(1, stationOnly.path("stationCount").asInt());
+        assertEquals(payload(query(station, manager, "", FIRST, LAST)).path("days"), stationOnly.path("days"));
+        assertRanked(stationOnly, 0, station, "0.00");
+        JsonNode foreign = payload(dashboard(outsider, FIRST, LAST));
+        assertFigures(foreign.path("total"), null, 1, 1, "99.123", "50.00", "0.00", "50.00", 1, 0);
+    }
+
+    @Test
+    @Transactional
+    void dashboardKeepsEquipmentSnapshotSeparateFromDatesAndCapsRankingOnly() throws Exception {
+        db.update("UPDATE charge_device SET connection_status='ONLINE',heartbeat_until=TIMESTAMPADD(DAY,1,CURRENT_TIMESTAMP(3)),"
+                + "maintenance_enabled=TRUE WHERE station_id=?", station);
+        db.update("UPDATE charge_device SET connection_status='ONLINE',heartbeat_until=TIMESTAMPADD(DAY,-1,CURRENT_TIMESTAMP(3))"
+                + " WHERE station_id=?", secondStation);
+        for (int index = 0; index < 12; index++) db.update("INSERT INTO charge_station(tenant_id,station_code,name,city,address)"
+                + " VALUES(?,?,?,'杭州','测试路')", tenant, "DASH-" + index, "新增零活动站" + index);
+        JsonNode ranked = payload(dashboard(operator, FIRST, FIRST));
+        assertEquals(15, ranked.path("stationCount").asInt());
+        assertEquals(10, ranked.path("ranking").size());
+        assertRanked(ranked, 0, secondStation, "8.50");
+        assertRanked(ranked, 1, draft, "0.00");
+        assertFigures(ranked.path("total"), null, 2, 1, "3.500", "8.50", "2.00", "6.50", 1, 1);
+        assertEquals(json.readTree("{\"devices\":2,\"online\":1,\"offline\":1,\"maintenance\":1}"), ranked.path("equipment"));
+        JsonNode emptyDays = payload(dashboard(operator, "2024-05-01", "2024-05-31"));
+        assertEquals(31, emptyDays.path("days").size());
+        assertFigures(emptyDays.at("/days/30"), "2024-05-31", 0, 0, "0.000", "0.00", "0.00", "0.00", 0, 0);
+        assertEquals(ranked.path("equipment"), emptyDays.path("equipment"));
+        assertEquals(1, payload(dashboard(manager, FIRST, FIRST)).at("/equipment/devices").asInt());
+    }
+
+    @Test
+    @Transactional
+    void dashboardRejectsInvalidRangesAndReturnsZeroWithoutStationAccess() throws Exception {
+        http.perform(get(DASHBOARD).param("from", FIRST).param("to", LAST)).andExpect(status().isUnauthorized());
+        dashboard(operator, LAST, FIRST).andExpect(status().isBadRequest());
+        dashboard(operator, "2024-02-30", LAST).andExpect(status().isBadRequest());
+        dashboard(operator, "2024-05-01", "2024-06-01").andExpect(status().isBadRequest());
+        db.update("DELETE FROM sys_admin_station WHERE admin_id=?", manager);
+        JsonNode result = payload(dashboard(manager, FIRST, FIRST));
+        assertEquals(0, result.path("stationCount").asInt());
+        assertEquals(0, result.path("ranking").size());
+        assertEquals(0, result.at("/equipment/devices").asInt());
+        assertFigures(result.at("/days/0"), FIRST, 0, 0, "0.000", "0.00", "0.00", "0.00", 0, 0);
     }
 
     @Test
@@ -519,6 +575,11 @@ class StationOperationsTest {
                 .header("Authorization", "Bearer " + tokens.issue(actor));
         if (ranking.length > 0) request.param("metric", ranking[0]).param("limit", ranking[1]);
         return http.perform(request);
+    }
+
+    private ResultActions dashboard(long actor, String from, String to) throws Exception {
+        return http.perform(get(DASHBOARD).param("from", from).param("to", to)
+                .header("Authorization", "Bearer " + tokens.issue(actor)));
     }
 
     private JsonNode payload(ResultActions response) throws Exception {

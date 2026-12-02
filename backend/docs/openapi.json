@@ -9,6 +9,86 @@
     "description" : "Generated server url"
   } ],
   "paths" : {
+    "/api/v1/admin/operations-dashboard" : {
+      "get" : {
+        "tags" : [ "运营工作台" ],
+        "summary" : "查询运营工作台",
+        "description" : "仅汇总当前账号获授权的站点，未获任何站点授权时返回空排行和零值。北京时间，含起止日，最多 31 天。复用站点运营统计口径，空白日补零；净收款排行不限制区间总计。设备概况取查询时状态。",
+        "operationId" : "getOperationsDashboard",
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "日期无效或范围超过 31 天",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "区间汇总、每日趋势、净收款排行和当前设备概况",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOperationsOverview"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效的后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/orders" : {
       "get" : {
         "tags" : [ "后台充电订单" ],
@@ -11477,6 +11557,83 @@
   },
   "components" : {
     "schemas" : {
+      "ApiResponseOperationsOverview" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OperationsOverview"
+          }
+        }
+      },
+      "EquipmentSnapshot" : {
+        "type" : "object",
+        "properties" : {
+          "devices" : {
+            "type" : "integer",
+            "description" : "登记设备总数",
+            "format" : "int64"
+          },
+          "online" : {
+            "type" : "integer",
+            "description" : "心跳仍有效且报告在线的设备数",
+            "format" : "int64"
+          },
+          "offline" : {
+            "type" : "integer",
+            "description" : "未满足在线条件的设备数",
+            "format" : "int64"
+          },
+          "maintenance" : {
+            "type" : "integer",
+            "description" : "开启维护的设备数，可同时为在线或离线",
+            "format" : "int64"
+          }
+        },
+        "description" : "查询时的设备概况，不受历史日期范围影响"
+      },
+      "OperationsOverview" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "stationCount" : {
+            "type" : "integer",
+            "description" : "获授权站点数，含未发布及零活动站点",
+            "format" : "int32"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/OperationsFigures"
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OperationsDay"
+            }
+          },
+          "ranking" : {
+            "type" : "array",
+            "description" : "净收款降序、同额按站点编号升序，仅前十名",
+            "items" : {
+              "$ref" : "#/components/schemas/RankedStation"
+            }
+          },
+          "equipment" : {
+            "$ref" : "#/components/schemas/EquipmentSnapshot"
+          }
+        }
+      },
       "AdminChargingOrder" : {
         "type" : "object",
         "properties" : {

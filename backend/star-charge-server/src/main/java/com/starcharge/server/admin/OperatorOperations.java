@@ -76,11 +76,16 @@ public class OperatorOperations {
             this.limit = limit;
             stationCount = rows.size();
             rows.forEach(total::add);
-            rows.sort(Comparator.<RankedStation, BigDecimal>comparing(metric.value::apply).reversed()
-                    .thenComparingLong(row -> row.id));
-            ranking = new ArrayList<>(rows.subList(0, Math.min(limit, stationCount)));
-            for (int index = 0; index < ranking.size(); index++) ranking.get(index).rank = index + 1;
+            ranking = rank(rows, metric, limit);
         }
+    }
+
+    static List<RankedStation> rank(List<RankedStation> rows, RankingMetric metric, int limit) {
+        rows.sort(Comparator.<RankedStation, BigDecimal>comparing(metric.value::apply).reversed()
+                .thenComparingLong(row -> row.id));
+        List<RankedStation> ranking = new ArrayList<>(rows.subList(0, Math.min(limit, rows.size())));
+        for (int index = 0; index < ranking.size(); index++) ranking.get(index).rank = index + 1;
+        return ranking;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

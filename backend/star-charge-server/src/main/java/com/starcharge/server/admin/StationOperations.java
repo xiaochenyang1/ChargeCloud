@@ -8,9 +8,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongFunction;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -127,7 +129,10 @@ public class StationOperations {
     private StationOperationsReport summarize(AdminStation station, LocalDate from, LocalDate to) {
         validateRange(from, to);
         StationOperationsReport report = new StationOperationsReport(station, from, to);
-        for (Metric metric : METRICS) collectDays(report, station, metric);
+        for (Metric metric : METRICS) {
+            collectDays(metric, from, to, metric.tenant + "=? AND " + metric.station + "=?",
+                    Arrays.asList(station.tenantId, station.getId()), report.days);
+        }
         report.days.forEach(report.total::add);
         return report;
     }
@@ -141,37 +146,47 @@ public class StationOperations {
     void collectStations(long tenant, LocalDate from, LocalDate to, Map<Long, ? extends OperationsFigures> figures) {
         if (figures.isEmpty()) return;
         for (Metric metric : METRICS) {
-            collect(metric, metric.station, Collections.emptyList(), tenant, null, from, to, figures::get);
+            collect(metric, metric.station, Collections.emptyList(), metric.tenant + "=?",
+                    Collections.singletonList(tenant), from, to, figures::get);
         }
     }
 
-    private void collectDays(StationOperationsReport report, AdminStation station, Metric metric) {
+    void collectAuthorized(long actor, LocalDate from, LocalDate to, List<OperationsDay> days,
+            Map<Long, ? extends OperationsFigures> stations) {
+        for (Metric metric : METRICS) {
+            String scope = "EXISTS (SELECT 1 FROM charge_station s WHERE s.id=" + metric.station
+                    + " AND s.tenant_id=" + metric.tenant + " AND " + AdminStationService.equipmentGrant("?") + ")";
+            List<Object> params = Collections.singletonList(actor);
+            collectDays(metric, from, to, scope, params, days);
+            collect(metric, metric.station, Collections.emptyList(), scope, params, from, to, stations::get);
+        }
+    }
+
+    private void collectDays(Metric metric, LocalDate from, LocalDate to, String scope, List<Object> scopeParams,
+            List<OperationsDay> days) {
         List<Object> params = new ArrayList<>();
         StringBuilder bucket = new StringBuilder();
-        int last = report.days.size() - 1;
+        int last = days.size() - 1;
         if (last == 0) {
             bucket.append('0');
         } else {
             bucket.append("CASE");
             for (int index = 0; index < last; index++) {
                 bucket.append(" WHEN ").append(metric.timestamp).append("<? THEN ").append(index);
-                params.add(midnight(report.days.get(index + 1).day));
+                params.add(midnight(days.get(index + 1).day));
             }
             bucket.append(" ELSE ").append(last).append(" END");
         }
-        collect(metric, bucket.toString(), params, station.tenantId, station.getId(), report.from, report.to,
-                key -> report.days.get((int) key));
+        collect(metric, bucket.toString(), params, scope, scopeParams, from, to, key -> days.get((int) key));
     }
 
-    private void collect(Metric metric, String bucket, List<Object> bucketParams, long tenant, Long station,
-            LocalDate from, LocalDate to, java.util.function.LongFunction<OperationsFigures> target) {
+    private void collect(Metric metric, String bucket, List<Object> bucketParams, String scope, List<Object> scopeParams,
+            LocalDate from, LocalDate to, LongFunction<OperationsFigures> target) {
         List<Object> params = new ArrayList<>(bucketParams);
-        params.add(tenant);
-        if (station != null) params.add(station);
+        params.addAll(scopeParams);
         params.add(midnight(from));
         params.add(midnight(to.plusDays(1)));
-        db.query("SELECT " + bucket + " AS metric_bucket," + metric.measures + metric.source + " WHERE " + metric.tenant
-                        + "=?" + (station == null ? "" : " AND " + metric.station + "=?")
+        db.query("SELECT " + bucket + " AS metric_bucket," + metric.measures + metric.source + " WHERE " + scope
                         + " AND " + metric.timestamp + ">=? AND " + metric.timestamp + "<? GROUP BY metric_bucket",
                 row -> { metric.read.read(target.apply(row.getLong(1)), row); }, params.toArray());
     }

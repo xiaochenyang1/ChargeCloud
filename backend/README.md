@@ -184,6 +184,12 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 [Flyway V31](star-charge-server/src/main/resources/db/migration/V31__station_operations_indexes.sql) 只新增按站点、设备与时间组合的索引，不改历史记录，也不新建物化统计表。[操作指南](../README.md#查看站点运营统计) · [OpenAPI](docs/openapi.json)
 
+## 运营工作台
+
+V50 新增 `GET /api/v1/admin/operations-dashboard`，使用 `adminBearer`，必填 `from`、`to`（北京时间自然日，含起止日，最多 31 天）。运营商管理员看本运营商站点，站长看已分配站点；单独拥有平台角色不会扩大范围。没有授权站点时返回空排行、零总计及补零的每日数据。
+
+`total` 和 `days` 复用站点运营统计口径：订单按创建日，已出账电量按会话结束日，实收和成功退款按本地入账日，告警按发生日。净收款为充电实收减成功退款，不含会员交易。`ranking` 按净收款降序，同额按站点编号升序，取前十，不影响总计。`equipment` 是查询时的快照，按有效心跳判断在线；维护可与在线或离线同时存在。接口只读，无 SQL 变更。[接口契约](docs/openapi.json)
+
 ## 运营商多站运营统计
 
 运营商管理员使用 `GET /api/v1/admin/operators/{tenantId}/operations?from=2024-02-28&to=2024-03-01&metric=NET_AMOUNT&limit=20`。与单站口径一致，按北京时间查询含起止日的 1–31 个自然日。站长、未获该运营商管理员授权的账号访问返回 404。

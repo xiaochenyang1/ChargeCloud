@@ -121,6 +121,7 @@ onMounted(init);
       <div class="heading">
         <h1>站点管理</h1>
         <div class="actions">
+          <router-link class="action" to="/operations-dashboard">运营工作台</router-link>
           <router-link class="action" to="/orders">充电订单</router-link>
           <el-button :disabled="busy" @click="access ? load() : init()">
             刷新

@@ -3,6 +3,7 @@ import { ElButton } from "element-plus";
 import axios from "axios";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
+import { operationsRange, validOperationsRange } from "./operationsRange";
 
 interface Figures {
   createdOrders: number;
@@ -23,11 +24,10 @@ interface Report {
   days: (Figures & { day: string })[];
 }
 
-const props = defineProps<{ stationId: string }>();
+const props = defineProps<{ stationId: string; from?: unknown; to?: unknown }>();
 const base = `/admin/stations/${encodeURIComponent(props.stationId)}/operations`;
-const beijing = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
-const to = ref(beijing.format(Date.now()));
-const from = ref(new Date(Date.parse(`${to.value}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10));
+const range = operationsRange(props.from, props.to);
+const from = ref(range.from), to = ref(range.to);
 const report = ref<Report | null>(null);
 const error = ref(""), loading = ref(false), exporting = ref(false);
 let request: AbortController | undefined, download: AbortController | undefined;
@@ -43,8 +43,7 @@ const peak = computed(() => Math.max(1, ...(report.value?.days.map(day => day[tr
 
 async function load() {
   if (loading.value || exporting.value) return;
-  const span = (Date.parse(to.value) - Date.parse(from.value)) / 86400000;
-  if (!(span >= 0 && span < 31)) {
+  if (!validOperationsRange({ from: from.value, to: to.value })) {
     error.value = "请选择有效的日期范围，最多 31 天（含起止日）。";
     return;
   }

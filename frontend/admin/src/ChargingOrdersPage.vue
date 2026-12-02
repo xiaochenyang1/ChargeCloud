@@ -3,6 +3,7 @@ import axios from "axios";
 import { ElButton } from "element-plus";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { api, errorText, type AdminStation, type Page, type ResponseBody } from "../../shared/api";
+import { operationsRange, validOperationsRange } from "./operationsRange";
 
 const base = "/admin/orders";
 const orderStates: Record<string, string> = {
@@ -19,12 +20,10 @@ interface Order {
 }
 interface OrderPage { items: Order[]; nextBeforeId: string | null }
 
-const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
+const props = defineProps<{ from?: unknown; to?: unknown; stationId?: string }>();
 const dateTime = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium" });
-const today = date.format(Date.now());
 const filters = ref({
-  from: new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10),
-  to: today, stationId: "", orderNo: "", ownerId: "", state: "", paymentState: "",
+  ...operationsRange(props.from, props.to), stationId: props.stationId ?? "", orderNo: "", ownerId: "", state: "", paymentState: "",
 });
 const result = ref<OrderPage | null>(null), applied = ref<typeof filters.value | null>(null);
 const stations = ref<AdminStation[]>([]), nextStation = ref<string | null>("0");
@@ -59,14 +58,13 @@ function queryParams(values: typeof filters.value) {
 async function load(more = false) {
   if (busy.value || (more && (!applied.value || !result.value?.nextBeforeId))) return;
   const values = more ? applied.value! : { ...filters.value, orderNo: filters.value.orderNo.trim().toLowerCase(), ownerId: filters.value.ownerId.trim() };
-  const span = (Date.parse(values.to) - Date.parse(values.from)) / 86400000;
   error.value = "";
   selected.value = null;
   if (!more) {
     result.value = null;
     applied.value = null;
   }
-  if (!(span >= 0 && span < 31)) {
+  if (!validOperationsRange(values)) {
     error.value = "请选择有效的日期范围，最多 31 天（含起止日）。";
     return;
   }
@@ -143,6 +141,9 @@ onBeforeUnmount(() => lifecycle.abort());
         <label>结束日期<input v-model="filters.to" type="date" required /></label>
         <label>站点<select v-model="filters.stationId">
           <option value="">全部授权站点</option>
+          <option v-if="props.stationId && !stations.some(station => station.id === props.stationId)" :value="props.stationId">
+            站点编号 {{ props.stationId }}
+          </option>
           <option v-for="station in stations" :key="station.id" :value="station.id">{{ station.name }}（{{ station.id }}）</option>
         </select></label>
         <el-button v-if="nextStation !== null && (stations.length || stationError)" :loading="loadingStations" @click="loadStations">加载更多站点</el-button>

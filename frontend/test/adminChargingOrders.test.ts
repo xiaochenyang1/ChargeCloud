@@ -78,3 +78,13 @@ it("opens detail by order number and clears results when a new date range is inv
   expect(button("导出本次查询 Excel").attributes("disabled")).toBeDefined();
   expect(view.find('[aria-label="订单详情"]').exists()).toBe(false);
 });
+
+it("applies the dashboard date and station even when that station is outside the first station page", async () => {
+  mocks.get.mockResolvedValueOnce(reply({ items: [], nextAfterId: "10" }))
+    .mockResolvedValueOnce(reply({ items: [], nextBeforeId: null }));
+  const props = { from: "2024-02-28", to: "2024-02-29", stationId: "12" };
+  view = mount(ChargingOrdersPage, { props, global: { stubs: { RouterLink: true } } });
+  await flushPromises();
+  expect(mocks.get).toHaveBeenLastCalledWith("/admin/orders", expect.objectContaining({ params: expect.objectContaining(props) }));
+  expect(view.get('option[value="12"]').text()).toContain("站点编号");
+});

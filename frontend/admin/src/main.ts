@@ -25,7 +25,12 @@ const router = createRouter({
   routes: [
     { path: "/login", component: Login },
     { path: "/", component: Console },
-    { path: "/orders", component: () => import("./ChargingOrdersPage.vue") },
+    { path: "/operations-dashboard", component: () => import("./OperationsDashboardPage.vue") },
+    {
+      path: "/orders",
+      component: () => import("./ChargingOrdersPage.vue"),
+      props: (route) => ({ from: route.query.from, to: route.query.to, stationId: numericQuery(route.query.stationId) }),
+    },
     {
       path: "/operators/:tenantId/point-rules",
       component: () => import("./PointRulesPage.vue"),
@@ -134,7 +139,7 @@ const router = createRouter({
     {
       path: "/stations/:stationId/operations",
       component: () => import("./StationOperationsPage.vue"),
-      props: true,
+      props: (route) => ({ stationId: route.params.stationId, from: route.query.from, to: route.query.to }),
     },
     {
       path: "/stations/:stationId/device-utilization",

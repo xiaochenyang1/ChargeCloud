@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class EquipmentRegistry {
-    private static final String ONLINE = "d.connection_status='ONLINE' AND d.heartbeat_until>CURRENT_TIMESTAMP(3)";
+    static final String ONLINE = "d.connection_status='ONLINE' AND d.heartbeat_until>CURRENT_TIMESTAMP(3)";
     private static final String CONNECTION = "CASE WHEN " + ONLINE + " THEN 'ONLINE' ELSE 'OFFLINE' END AS connection_status";
     private static final String GUN_STATE = "CASE WHEN " + ONLINE + " THEN g.gun_status ELSE 'UNKNOWN' END AS gun_status";
     private static final String DEVICES = "SELECT d.id,station_id,device_code,name,manufacturer,model,last_heartbeat_at,maintenance_enabled," + CONNECTION + " FROM charge_device d ";

@@ -66,3 +66,10 @@ it("downloads the displayed report range even if the date inputs were edited", a
   await vi.advanceTimersByTimeAsync(1000);
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:station-report");
 });
+
+it("opens the station report on the date range selected in the dashboard", async () => {
+  api.get.mockResolvedValueOnce(response);
+  view = mount(StationOperationsPage, { props: { stationId: "12", from: report.from, to: report.to } });
+  await flushPromises();
+  expect(api.get).toHaveBeenCalledWith(base, expect.objectContaining({ params: { from: report.from, to: report.to } }));
+});
