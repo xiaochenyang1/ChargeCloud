@@ -3,6 +3,7 @@ package com.starcharge.server.admin;
 import com.starcharge.server.admin.AdminChargingOrders.AdminChargingOrderPage;
 import com.starcharge.server.admin.MembershipLevels.LevelDefinition;
 import com.starcharge.server.admin.MembershipLevels.LevelGuide;
+import com.starcharge.server.admin.OperatorMemberActivity.MemberActivityPage;
 import com.starcharge.server.owner.OwnerPoints;
 import com.starcharge.server.owner.OwnerPoints.PointPage;
 import com.starcharge.server.owner.OwnerWallet;
@@ -48,6 +49,7 @@ public class OperatorMembers {
     private final AdminChargingOrders orders;
     private final ChargingCoupons coupons;
     private final OwnerPoints points;
+    private final OperatorMemberActivity timeline;
     private final NamedParameterJdbcTemplate db;
 
     OperatorMembers(
@@ -57,6 +59,7 @@ public class OperatorMembers {
             AdminChargingOrders orders,
             ChargingCoupons coupons,
             OwnerPoints points,
+            OperatorMemberActivity timeline,
             NamedParameterJdbcTemplate db) {
         this.operators = operators;
         this.levels = levels;
@@ -64,6 +67,7 @@ public class OperatorMembers {
         this.orders = orders;
         this.coupons = coupons;
         this.points = points;
+        this.timeline = timeline;
         this.db = db;
     }
 
@@ -83,6 +87,12 @@ public class OperatorMembers {
     public PointPage points(long actor, long tenant, long owner, Long beforeId, int size) {
         requireMember(actor, tenant, owner);
         return points.listForTenant(owner, tenant, beforeId, size);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public MemberActivityPage activity(long actor, long tenant, long owner, String cursor, int size) {
+        requireMember(actor, tenant, owner);
+        return timeline.list(tenant, owner, cursor, size);
     }
 
     private void requireMember(long actor, long tenant, long owner) {

@@ -6,6 +6,7 @@ import { api, errorText, type ResponseBody } from "../../shared/api";
 import type { MemberSpending } from "../../shared/wallet";
 import { orderStates, paymentStates, orderTime, type AdminChargingOrderPage } from "./adminChargingOrders";
 import MemberSpendingSummary from "./MemberSpendingSummary.vue";
+import OperatorMemberActivity from "./OperatorMemberActivity.vue";
 import OperatorMemberBenefits from "./OperatorMemberBenefits.vue";
 
 interface Profile {
@@ -89,6 +90,7 @@ onBeforeUnmount(() => request?.abort());
         <el-button v-if="profile.orders.nextBeforeId" :disabled="busy" @click="load(true)">加载更多充电记录</el-button>
       </section>
       <OperatorMemberBenefits :key="endpoint" :endpoint="endpoint" @denied="deny" />
+      <OperatorMemberActivity :key="`${endpoint}/activity`" :endpoint="endpoint" @denied="deny" />
     </template>
   </main>
 </template>

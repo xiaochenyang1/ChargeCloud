@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import axios from "axios";
 import { ElButton } from "element-plus";
-import { onBeforeUnmount, ref, shallowRef } from "vue";
-import { api, errorText, type ResponseBody } from "../../shared/api";
 import { couponLabel, couponThreshold, type CouponBenefit, type CouponPage } from "../../shared/couponCampaigns";
 import { orderTime } from "./adminChargingOrders";
+import { useMemberPage } from "./useMemberPage";
 
 interface Coupon extends CouponBenefit {
   id: string;
@@ -38,39 +36,12 @@ const couponStates: Record<string, string> = { AVAILABLE: "可用", USED: "已�
 const couponSources: Record<string, string> = { MANUAL: "人工发券", CAMPAIGN: "活动领取", MEMBERSHIP: "会员赠券" };
 const pointKinds: Record<string, string> = { EARN: "充电实付", REFUND: "退款冲回", MEMBERSHIP_GIFT: "会员赠分" };
 
-function usePage<Row, Page extends CouponPage<Row>>(resource: "coupons" | "points") {
-  const page = shallowRef<Page>(), loading = ref(false), error = ref("");
-  let request: AbortController | undefined;
-  onBeforeUnmount(() => request?.abort());
-
-  async function load() {
-    const previous = page.value;
-    if (loading.value || (previous && !previous.nextBeforeId)) return;
-    const { signal } = (request = new AbortController());
-    loading.value = true;
-    error.value = "";
-    try {
-      const { data } = await api.get<ResponseBody<Page>>(`${props.endpoint}/${resource}`, {
-        params: { beforeId: previous?.nextBeforeId }, signal,
-      });
-      if (!signal.aborted) {
-        const next = data.data;
-        page.value = previous ? { ...next, items: [...previous.items, ...next.items] } : next;
-      }
-    } catch (cause) {
-      if (signal.aborted) return;
-      error.value = errorText(cause);
-      if (axios.isAxiosError(cause) && [401, 403, 404].includes(cause.response?.status ?? 0)) emit("denied", error.value);
-    } finally {
-      if (!signal.aborted) loading.value = false;
-    }
-  }
-
-  return { page, loading, error, load };
+function usePage<Page extends CouponPage<unknown>>(resource: "coupons" | "points") {
+  return useMemberPage<Page>(() => `${props.endpoint}/${resource}`, "beforeId", page => page.nextBeforeId, message => emit("denied", message));
 }
 
-const { page: coupons, loading: loadingCoupons, error: couponError, load: loadCoupons } = usePage<Coupon, CouponPage<Coupon>>("coupons");
-const { page: points, loading: loadingPoints, error: pointError, load: loadPoints } = usePage<Point, PointPage>("points");
+const { page: coupons, loading: loadingCoupons, error: couponError, load: loadCoupons } = usePage<CouponPage<Coupon>>("coupons");
+const { page: points, loading: loadingPoints, error: pointError, load: loadPoints } = usePage<PointPage>("points");
 </script>
 
 <template>

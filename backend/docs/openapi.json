@@ -9,6 +9,119 @@
     "description" : "Generated server url"
   } ],
   "paths" : {
+    "/api/v1/admin/operators/{tenantId}/members/{ownerId}/activity" : {
+      "get" : {
+        "tags" : [ "运营商会员名单" ],
+        "summary" : "查询本运营商车主业务动态",
+        "description" : "仅启用运营商的管理员可查询名单内车主。合并已有充电下单和启停时间、已入账支付及退款、已付款会员购买和站点券发放或领取记录。按业务时间倒序，时间相同以类型和记录编号续页；不采集额外行为或返回渠道交易号。",
+        "operationId" : "listOperatorMemberActivity",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "ownerId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "cursor",
+          "in" : "query",
+          "description" : "上一页返回的 nextCursor，首次不传",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 64,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "编号或分页参数无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "本运营商业务动态分页",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMemberActivityPage"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效后台令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "未获运营商管理授权或车主不在名单中",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/operators/{tenantId}/members/{ownerId}/coupons" : {
       "get" : {
         "tags" : [ "运营商会员名单" ],
@@ -11893,6 +12006,67 @@
   },
   "components" : {
     "schemas" : {
+      "ApiResponseMemberActivityPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MemberActivityPage"
+          }
+        }
+      },
+      "MemberActivityEntry" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "description" : "时间线内的稳定记录标识"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "ORDER_CREATED", "CHARGING_STARTED", "CHARGING_ENDED", "PAYMENT", "REFUND", "MEMBERSHIP_PAID", "COUPON_ISSUED" ]
+          },
+          "occurredAt" : {
+            "type" : "integer",
+            "description" : "记录的业务时间，Unix 毫秒",
+            "format" : "int64"
+          },
+          "referenceNo" : {
+            "type" : "string",
+            "description" : "充电订单号、会员购买单号或券号，不含渠道交易号"
+          },
+          "subject" : {
+            "type" : "string",
+            "description" : "下单时的站点名、套餐名或券名"
+          },
+          "amount" : {
+            "type" : "string",
+            "description" : "已入账金额，元，两位小数字符串；退款为正数，非资金事件为空",
+            "nullable" : true
+          }
+        }
+      },
+      "MemberActivityPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MemberActivityEntry"
+            }
+          },
+          "nextCursor" : {
+            "type" : "string",
+            "description" : "原样传给下一页的 cursor；末页为空",
+            "nullable" : true
+          }
+        }
+      },
       "ApiResponseOperatorMemberProfile" : {
         "type" : "object",
         "properties" : {

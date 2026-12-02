@@ -109,3 +109,42 @@ it("clears all member sections and aborts a concurrent benefit request when acce
   expect(view.text()).not.toContain("旧券");
   expect(view.text()).not.toContain("139****6543");
 });
+
+it("loads the timeline on demand and sends the exact cursor for the next page", async () => {
+  const cursor = "1769980000000:REFUND:9007199254740997";
+  const refund = { id: "REFUND:9007199254740997", kind: "REFUND", occurredAt: order.createdAt,
+    subject: "退款站点", referenceNo: order.orderNo, amount: "5.46" };
+  api.get.mockResolvedValueOnce(reply(profile))
+    .mockResolvedValueOnce(reply({ items: [refund], nextCursor: cursor }))
+    .mockResolvedValueOnce(reply({ items: [{ ...refund, id: "ORDER_CREATED:12", kind: "ORDER_CREATED", amount: null }], nextCursor: null }));
+  view = open();
+  await flushPromises();
+  expect(api.get).toHaveBeenCalledTimes(1);
+  const section = view.get('[aria-label="本运营商业务动态"]');
+  await section.get("button").trigger("click");
+  await flushPromises();
+  expect(section.text()).toContain("退款入账 · 退款站点");
+  expect(section.text()).toContain("¥5.46");
+  await section.get("button").trigger("click");
+  await flushPromises();
+  expect(api.get).toHaveBeenLastCalledWith(`${base}/activity`, expect.objectContaining({ params: { cursor } }));
+  expect(section.findAll("li").map(item => item.get("strong").text())).toEqual(["退款入账", "充电下单"]);
+  expect(section.find("button").exists()).toBe(false);
+});
+
+it("ignores stale activity errors after switching to another owner", async () => {
+  let rejectOld!: (reason: unknown) => void;
+  api.get.mockResolvedValueOnce(reply(profile))
+    .mockReturnValueOnce(new Promise((_, reject) => { rejectOld = reject; }))
+    .mockResolvedValueOnce(reply({ ...profile, member: { ...profile.member, ownerId: "10", maskedPhone: "138****2000" } }));
+  view = open();
+  await flushPromises();
+  await view.get('[aria-label="本运营商业务动态"] button').trigger("click");
+  await view.setProps({ ownerId: "10" });
+  await flushPromises();
+  expect(api.get.mock.calls[1][1].signal.aborted).toBe(true);
+  rejectOld({ isAxiosError: true, response: { status: 404, data: { message: "旧车主已失去授权" } } });
+  await flushPromises();
+  expect(view.text()).toContain("138****2000");
+  expect(view.text()).not.toContain("旧车主已失去授权");
+});

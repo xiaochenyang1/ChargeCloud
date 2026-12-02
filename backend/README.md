@@ -518,6 +518,17 @@ V52 在同一前缀 `/api/v1/admin/operators/{tenantId}/members/{ownerId}` 下�
 
 不发券、核销、增减积分或调整权益，H5 查本人权益的接口不变。无 SQL 变更。[契约](docs/openapi.json)
 
+V53 新增 `GET /api/v1/admin/operators/{tenantId}/members/{ownerId}/activity`。同样需要 `adminBearer` 和本运营商名单权限，响应不缓存。`items` 合并以下存量业务记录：
+
+| `kind` | 使用的时间和记录 |
+| --- | --- |
+| `ORDER_CREATED`、`CHARGING_STARTED`、`CHARGING_ENDED` | 下单时间、已记录的充电开始及结束时间；没有对应时间不推断启停。 |
+| `PAYMENT`、`REFUND` | 充电实付及成功退款的本地入账时间，不使用渠道时间或待处理记录。 |
+| `MEMBERSHIP_PAID` | 已付款会员购买的本地入账时间。 |
+| `COUPON_ISSUED` | 站点券发放或领取时间，含人工券、活动券和会员赠券。 |
+
+按时间倒序，相同毫秒按类型和来源记录编号倒序（不代表先后因果）。`size` 默认 20、范围 1–100，原样传回 `nextCursor` 为 `cursor` 续页，末页为 `null`。资金事件的 `amount` 为两位小数字符串，退款以正数表示，其他事件为空；`referenceNo` 是业务单号或券号，不含渠道交易号。不采集浏览、定位等额外数据；无 SQL 变更。[契约](docs/openapi.json)
+
 ## 运营商会员消费统计
 
 `GET /api/v1/admin/operators/{tenantId}/members/{ownerId}/spending`：两个路径参数均为正整数。仅启用运营商的管理员可查本运营商名单内的一位车主；无后台令牌（包括使用车主令牌）返回 401。未获运营商授权、运营商已停用、车主不存在或在本运营商无业务关系均返回同一 404。名单内没有消费返回 200，不返回车主在其他运营商的记录。

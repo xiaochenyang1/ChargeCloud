@@ -15,7 +15,10 @@ import com.starcharge.server.payment.MembershipPurchases;
 import com.starcharge.server.security.AdminTokens;
 import com.starcharge.server.security.OwnerTokens;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.*;
@@ -143,7 +146,7 @@ class OperatorMembersTest {
         http.perform(get(path + profile)).andExpect(status().isUnauthorized());
         query(detail, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
         query(profile, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
-        for (String resource : Arrays.asList("/coupons", "/points")) {
+        for (String resource : Arrays.asList("/coupons", "/points", "/activity")) {
             http.perform(get(path + profile + resource)).andExpect(status().isUnauthorized());
             query(profile + resource, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
         }
@@ -155,7 +158,7 @@ class OperatorMembersTest {
         query("?revision=99", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
         query(profile, outsiderToken).andExpect(status().isNotFound());
-        for (String resource : Arrays.asList("/coupons", "/points"))
+        for (String resource : Arrays.asList("/coupons", "/points", "/activity"))
             query(profile + resource, outsiderToken).andExpect(status().isNotFound());
         db.update("INSERT INTO sys_admin_tenant(admin_id,tenant_id) VALUES(?,?)", outsider, tenant);
         db.update(
@@ -170,13 +173,13 @@ class OperatorMembersTest {
         query("?rank=0", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
         query(profile, outsiderToken).andExpect(status().isNotFound());
-        for (String resource : Arrays.asList("/coupons", "/points"))
+        for (String resource : Arrays.asList("/coupons", "/points", "/activity"))
             query(profile + resource, outsiderToken).andExpect(status().isNotFound());
         db.update("INSERT INTO sys_platform_admin(admin_id) VALUES(?)", outsider);
         query("", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
         query(profile, outsiderToken).andExpect(status().isNotFound());
-        for (String resource : Arrays.asList("/coupons", "/points"))
+        for (String resource : Arrays.asList("/coupons", "/points", "/activity"))
             query(profile + resource, outsiderToken).andExpect(status().isNotFound());
         for (String invalid :
                 Arrays.asList(
@@ -186,7 +189,7 @@ class OperatorMembersTest {
         query("?revision=99", auth).andExpect(status().isNotFound());
         query(detail, auth).andExpect(status().isNotFound());
         query(profile, auth).andExpect(status().isNotFound());
-        for (String resource : Arrays.asList("/coupons", "/points"))
+        for (String resource : Arrays.asList("/coupons", "/points", "/activity"))
             query(profile + resource, auth).andExpect(status().isNotFound());
     }
 
@@ -254,6 +257,60 @@ class OperatorMembersTest {
             query(path + "?" + invalid, auth).andExpect(status().isBadRequest());
         levels.publish(actor, tenant, terms(1));
         assertTrue(page(path).path("levelName").isNull());
+    }
+
+    @Test
+    @Sql({"/finance_fixture.sql", "/wallet_fixture.sql", "/membership_finance_fixture.sql"})
+    void activityMergesOnlyOwnerAndTenantEventsAndPagesThroughTimestampTies() throws Exception {
+        long member = number("SELECT id FROM charge_owner WHERE phone='13900006543'");
+        long other = number("SELECT id FROM operator_tenant WHERE tenant_code='DEMO_B'");
+        db.update("INSERT INTO sys_admin_tenant(admin_id,tenant_id) VALUES(?,?)", actor, other);
+        db.update("INSERT INTO sys_admin_role(admin_id,tenant_id,role_id) SELECT ?,?,id FROM sys_role WHERE role_code='OPERATOR_ADMIN'", actor, other);
+        db.update("UPDATE charge_order SET started_ms=created_ms,ended_ms=1794326400000 WHERE order_no='11111111-0000-0000-0000-000000000001'");
+        db.update("UPDATE refund_record SET recorded_ms=1794326590000 WHERE tenant_id=?", tenant);
+        coupons.claim(member, campaign(actor, site));
+
+        String activity = "/" + member + "/activity";
+        query(activity, auth).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        JsonNode all = page(activity).path("items");
+        List<String> kinds = new ArrayList<>(), ids = new ArrayList<>();
+        for (JsonNode event : all) {
+            kinds.add(event.path("kind").asText());
+            ids.add(event.path("id").asText());
+        }
+        assertEquals(Arrays.asList("COUPON_ISSUED", "REFUND", "REFUND", "PAYMENT", "MEMBERSHIP_PAID",
+                "CHARGING_ENDED", "ORDER_CREATED", "CHARGING_STARTED"), kinds);
+        assertEquals(8, new HashSet<>(ids).size());
+        assertEquals("3.46", all.get(1).path("amount").asText());
+        assertEquals("2.00", all.get(2).path("amount").asText());
+        assertEquals("5.46", all.get(3).path("amount").asText());
+        assertEquals("19.90", all.get(4).path("amount").asText());
+        assertEquals("11111111-0000-0000-0000-000000000001", all.get(3).path("referenceNo").asText());
+        assertTrue(all.get(5).path("amount").isNull());
+        assertFalse(all.toString().contains("2026111001"));
+        assertFalse(all.toString().contains("20261110991"));
+        assertFalse(all.toString().contains("另一车主"));
+        assertFalse(all.toString().contains("乙站"));
+
+        String cursor = "";
+        for (String id : ids) {
+            JsonNode batch = page(activity + "?size=1" + cursor);
+            assertEquals(1, batch.path("items").size());
+            assertEquals(id, batch.at("/items/0/id").asText());
+            cursor = batch.path("nextCursor").isNull() ? "" : "&cursor=" + batch.path("nextCursor").asText();
+            assertEquals(id.equals(ids.get(ids.size() - 1)), cursor.isEmpty());
+        }
+        http.perform(get("/api/v1/admin/operators/" + other + "/members/" + member + "/activity").header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(3));
+        long pendingOnly = owner("13829000032");
+        purchases.create(pendingOnly, plan(tenant));
+        JsonNode empty = page("/" + pendingOnly + "/activity");
+        assertTrue(empty.path("items").isEmpty());
+        assertTrue(empty.path("nextCursor").isNull());
+        query("/" + owner("13829000033") + "/activity", auth).andExpect(status().isNotFound());
+        for (String invalid : Arrays.asList("size=0", "size=101", "cursor=1:OTHER:1", "cursor=1:REFUND:0",
+                "cursor=9223372036854775808:REFUND:1", "cursor=", "cursor=1:REFUND"))
+            query(activity + "?" + invalid, auth).andExpect(status().isBadRequest());
     }
 
     @Test
