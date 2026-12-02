@@ -4,24 +4,11 @@ import { ElButton } from "element-plus";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { api, errorText, type AdminStation, type Page, type ResponseBody } from "../../shared/api";
 import { operationsRange, validOperationsRange } from "./operationsRange";
+import { orderStates, paymentStates, orderTime as time, type AdminChargingOrder as Order, type AdminChargingOrderPage as OrderPage } from "./adminChargingOrders";
 
 const base = "/admin/orders";
-const orderStates: Record<string, string> = {
-  PENDING_START: "待启动", VERIFYING: "待核实", CHARGING: "充电中", STOPPING: "停止中",
-  CANCELLED: "已取消", AWAITING_REVIEW: "待核账", PENDING_PAYMENT: "待支付", COMPLETED: "已完成",
-};
-const paymentStates: Record<string, string> = {
-  UNBILLED: "未出账", FREE: "无需付款", UNPAID: "未付款", PENDING: "渠道待确认", PAID: "已入账",
-};
-interface Order {
-  id: string; orderNo: string; stationId: string; stationName: string; ownerId: string; deviceCode: string; gunNo: string;
-  state: string; paymentState: string; createdAt: number; startedAt: number | null; endedAt: number | null;
-  billNo: string | null; energyKwh: string | null; payable: string | null; paidAmount: string | null;
-}
-interface OrderPage { items: Order[]; nextBeforeId: string | null }
 
 const props = defineProps<{ from?: unknown; to?: unknown; stationId?: string }>();
-const dateTime = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium" });
 const filters = ref({
   ...operationsRange(props.from, props.to), stationId: props.stationId ?? "", orderNo: "", ownerId: "", state: "", paymentState: "",
 });
@@ -31,7 +18,6 @@ const selected = ref<Order | null>(null), error = ref(""), stationError = ref(""
 const busy = ref(false), loadingStations = ref(false);
 const lifecycle = new AbortController();
 const signal = lifecycle.signal;
-const time = (value: number | null) => value === null ? "—" : dateTime.format(value);
 
 async function loadStations() {
   if (loadingStations.value || nextStation.value === null) return;

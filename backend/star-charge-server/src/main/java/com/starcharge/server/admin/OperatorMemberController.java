@@ -1,6 +1,7 @@
 package com.starcharge.server.admin;
 
 import com.starcharge.server.common.ApiResponse;
+import com.starcharge.server.admin.OperatorMembers.OperatorMemberProfile;
 import com.starcharge.server.owner.OwnerWallet.MemberSpending;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -10,6 +11,8 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +26,24 @@ public class OperatorMemberController {
 
     OperatorMemberController(OperatorMembers members) {
         this.members = members;
+    }
+
+    @GetMapping(value = "/api/v1/admin/operators/{tenantId}/members/{ownerId}", produces = "application/json")
+    @Operation(summary = "查看本运营商车主详情",
+            description = "仅本运营商管理员可读，且车主须在本运营商名单中。只显示脱敏手机号、成长等级、本运营商累计消费与成功退款，以及按订单 ID 倒序分页的本运营商充电记录。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "车主摘要、累计消费及充电订单分页", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "编号或分页参数无效",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "需要有效后台令牌",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "未获运营商管理授权或车主不在本运营商名单中",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    public ResponseEntity<ApiResponse<OperatorMemberProfile>> getOperatorMemberProfile(
+            @Parameter(hidden = true) Authentication actor, @PathVariable @Min(1) long tenantId,
+            @PathVariable @Min(1) long ownerId, @RequestParam(required = false) @Min(1) Long beforeId,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(members.profile((Long) actor.getPrincipal(), tenantId, ownerId, beforeId, size)));
     }
 
     @GetMapping(

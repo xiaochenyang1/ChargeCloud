@@ -47,6 +47,12 @@ const router = createRouter({
       props: true,
     },
     {
+      path: "/operators/:tenantId/members/:ownerId",
+      name: "operator-member-profile",
+      component: () => import("./OperatorMemberProfilePage.vue"),
+      props: true,
+    },
+    {
       path: "/operators/:tenantId/membership-levels",
       component: () => import("./MembershipLevelsPage.vue"),
       props: true,

@@ -124,6 +124,15 @@ public class AdminChargingOrders {
         return new AdminChargingOrderPage(find(actor, filter, beforeId, size + 1), size);
     }
 
+    AdminChargingOrderPage memberOrders(long actor, long tenant, long owner, Long beforeId, int size) {
+        String scope = SELECT + " AND o.tenant_id=? AND o.owner_id=?";
+        String sort = " ORDER BY o.id DESC LIMIT ?";
+        List<AdminChargingOrder> rows = beforeId == null
+                ? db.query(scope + sort, AdminChargingOrders::map, actor, tenant, owner, size + 1)
+                : db.query(scope + " AND o.id<?" + sort, AdminChargingOrders::map, actor, tenant, owner, beforeId, size + 1);
+        return new AdminChargingOrderPage(rows, size);
+    }
+
     AdminChargingOrder detail(long actor, String orderNo) {
         List<AdminChargingOrder> rows = db.query(SELECT + " AND o.order_no=?", AdminChargingOrders::map, actor, orderNo);
         if (rows.isEmpty()) throw AdminProblem.notFound();

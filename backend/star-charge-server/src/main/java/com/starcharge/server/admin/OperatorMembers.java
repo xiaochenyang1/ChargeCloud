@@ -1,11 +1,14 @@
 package com.starcharge.server.admin;
 
+import com.starcharge.server.admin.AdminChargingOrders.AdminChargingOrderPage;
 import com.starcharge.server.admin.MembershipLevels.LevelDefinition;
 import com.starcharge.server.admin.MembershipLevels.LevelGuide;
 import com.starcharge.server.owner.OwnerWallet;
 import com.starcharge.server.owner.OwnerWallet.MemberSpending;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigInteger;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Collections;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -30,19 +33,29 @@ public class OperatorMembers {
                 + bound;
     }
 
+    private static String roster(boolean singleOwner) {
+        return "SELECT roster.owner_id,CONCAT(LEFT(owner.phone,3),'****',RIGHT(owner.phone,4)) AS masked_phone,roster.balance"
+                + " FROM (SELECT activity.owner_id,COALESCE(SUM(activity.delta),0) AS balance FROM ("
+                + activity(singleOwner)
+                + ") activity GROUP BY activity.owner_id) roster JOIN charge_owner owner ON owner.id=roster.owner_id";
+    }
+
     private final OperatorService operators;
     private final MembershipLevels levels;
     private final OwnerWallet wallet;
+    private final AdminChargingOrders orders;
     private final NamedParameterJdbcTemplate db;
 
     OperatorMembers(
             OperatorService operators,
             MembershipLevels levels,
             OwnerWallet wallet,
+            AdminChargingOrders orders,
             NamedParameterJdbcTemplate db) {
         this.operators = operators;
         this.levels = levels;
         this.wallet = wallet;
+        this.orders = orders;
         this.db = db;
     }
 
@@ -87,6 +100,34 @@ public class OperatorMembers {
         }
     }
 
+    public static class OperatorMemberProfile {
+        public final String tenantId, operatorName;
+        public final DirectoryMember member;
+        @Schema(nullable = true, description = "本运营商当前成长等级名称；未判级时为空")
+        public final String levelName;
+        public final MemberSpending spending;
+        public final AdminChargingOrderPage orders;
+
+        OperatorMemberProfile(LevelGuide guide, DirectoryMember member, MemberSpending spending, AdminChargingOrderPage orders) {
+            tenantId = guide.tenantId;
+            operatorName = guide.operatorName;
+            this.member = member;
+            LevelDefinition level = member.levelRank == null ? null : guide.atRank(member.levelRank);
+            levelName = level == null ? null : level.name;
+            this.spending = spending;
+            this.orders = orders;
+        }
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public OperatorMemberProfile profile(long actor, long tenant, long owner, Long beforeId, int size) {
+        LevelGuide guide = levels.managed(actor, tenant);
+        DirectoryMember member = db.query(roster(true), new MapSqlParameterSource("tenant", tenant).addValue("owner", owner),
+                        (row, index) -> directoryMember(row, guide)).stream().findFirst().orElseThrow(AdminProblem::notFound);
+        return new OperatorMemberProfile(guide, member, wallet.spending(owner, tenant),
+                orders.memberOrders(actor, tenant, owner, beforeId, size));
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MemberDirectoryPage list(
             long actor, long tenant, Integer rank, Integer revision, long afterId, int size) {
@@ -114,20 +155,13 @@ public class OperatorMembers {
             }
         }
         List<DirectoryMember> rows =
-                db.query(
-                        "SELECT roster.owner_id,CONCAT(LEFT(owner.phone,3),'****',RIGHT(owner.phone,4)) AS masked_phone,roster.balance"
-                                + " FROM (SELECT activity.owner_id,COALESCE(SUM(activity.delta),0) AS balance FROM ("
-                                + activity(false)
-                                + ") activity GROUP BY activity.owner_id) roster JOIN charge_owner owner ON owner.id=roster.owner_id"
-                                + filter
-                                + " ORDER BY roster.owner_id LIMIT :fetch",
-                        args,
-                        (row, index) ->
-                                new DirectoryMember(
-                                        row.getString("owner_id"),
-                                        row.getString("masked_phone"),
-                                        row.getBigDecimal("balance").toBigIntegerExact(),
-                                        guide));
+                db.query(roster(false) + filter + " ORDER BY roster.owner_id LIMIT :fetch", args,
+                        (row, index) -> directoryMember(row, guide));
         return new MemberDirectoryPage(guide, rows, size);
+    }
+
+    private static DirectoryMember directoryMember(ResultSet row, LevelGuide guide) throws SQLException {
+        return new DirectoryMember(row.getString("owner_id"), row.getString("masked_phone"),
+                row.getBigDecimal("balance").toBigIntegerExact(), guide);
     }
 }

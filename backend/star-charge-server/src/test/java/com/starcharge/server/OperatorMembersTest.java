@@ -138,8 +138,11 @@ class OperatorMembersTest {
         long member = owner("13829000001");
         order(member, "DEMO_A-PILE-01");
         String detail = "/" + member + "/spending";
+        String profile = "/" + member;
         http.perform(get(path + detail)).andExpect(status().isUnauthorized());
+        http.perform(get(path + profile)).andExpect(status().isUnauthorized());
         query(detail, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
+        query(profile, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
         http.perform(get(path)).andExpect(status().isUnauthorized());
         query("", "Bearer " + owners.issue(owner("13828000001")))
                 .andExpect(status().isUnauthorized());
@@ -147,6 +150,7 @@ class OperatorMembersTest {
         String outsiderToken = "Bearer " + admins.issue(outsider);
         query("?revision=99", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
+        query(profile, outsiderToken).andExpect(status().isNotFound());
         db.update("INSERT INTO sys_admin_tenant(admin_id,tenant_id) VALUES(?,?)", outsider, tenant);
         db.update(
                 "INSERT INTO sys_admin_role(admin_id,tenant_id,role_id) SELECT ?,?,id FROM sys_role WHERE role_code='STATION_MANAGER'",
@@ -159,9 +163,11 @@ class OperatorMembersTest {
                 site);
         query("?rank=0", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
+        query(profile, outsiderToken).andExpect(status().isNotFound());
         db.update("INSERT INTO sys_platform_admin(admin_id) VALUES(?)", outsider);
         query("", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
+        query(profile, outsiderToken).andExpect(status().isNotFound());
         for (String invalid :
                 Arrays.asList(
                         "rank=-1", "rank=21", "revision=-1", "afterId=-1", "size=0", "size=101"))
@@ -169,6 +175,7 @@ class OperatorMembersTest {
         db.update("UPDATE operator_tenant SET enabled=FALSE WHERE id=?", tenant);
         query("?revision=99", auth).andExpect(status().isNotFound());
         query(detail, auth).andExpect(status().isNotFound());
+        query(profile, auth).andExpect(status().isNotFound());
     }
 
     @Test
@@ -182,6 +189,10 @@ class OperatorMembersTest {
         coupons.claim(claiming, campaign(actor, site));
         for (long member : Arrays.asList(charging, buying, claiming)) {
             JsonNode data = page("/" + member + "/spending");
+            JsonNode profile = page("/" + member);
+            assertEquals(data, profile.path("spending"));
+            assertEquals(member == charging ? 1 : 0, profile.at("/orders/items").size());
+            assertTrue(profile.path("levelName").isNull());
             assertEquals("0.00", data.get("chargingPaid").textValue());
             assertEquals("0.00", data.get("membershipPaid").textValue());
             assertEquals(0, data.get("chargingCount").intValue());
@@ -191,11 +202,46 @@ class OperatorMembersTest {
         }
         long foreign = owner("13829000014"), unrelated = owner("13829000015");
         order(foreign, "DEMO_B-PILE-01");
-        for (long hidden : Arrays.asList(foreign, unrelated, Long.MAX_VALUE))
+        for (long hidden : Arrays.asList(foreign, unrelated, Long.MAX_VALUE)) {
             query("/" + hidden + "/spending", auth)
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+            query("/" + hidden, auth).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        }
         query("/0/spending", auth).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void profilePagesOnlyTheSelectedMemberAndTenantEvenForAMultiTenantAdmin() throws Exception {
+        long member = owner("13829000021"), otherMember = owner("13829000022");
+        long other = number("SELECT id FROM operator_tenant WHERE tenant_code='DEMO_B'");
+        db.update("INSERT INTO sys_admin_tenant(admin_id,tenant_id) VALUES(?,?)", actor, other);
+        db.update("INSERT INTO sys_admin_role(admin_id,tenant_id,role_id) SELECT ?,?,id FROM sys_role WHERE role_code='OPERATOR_ADMIN'", actor, other);
+        order(member, "DEMO_A-PILE-01");
+        order(otherMember, "DEMO_A-PILE-01");
+        order(member, "DEMO_B-PILE-01");
+        order(member, "DEMO_A-PILE-01");
+        levels.publish(actor, tenant, terms(0, level("基础", 0)));
+        String path = "/" + member;
+        query(path + "?size=1", auth).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        JsonNode first = page(path + "?size=1");
+        assertEquals("基础", first.path("levelName").asText());
+        assertEquals("138****0021", first.at("/member/maskedPhone").asText());
+        assertEquals(1, first.at("/orders/items").size());
+        assertEquals("DEMO_A-PILE-01", first.at("/orders/items/0/deviceCode").asText());
+        assertEquals(first.at("/orders/items/0/id"), first.at("/orders/nextBeforeId"));
+        JsonNode last = page(path + "?size=1&beforeId=" + first.at("/orders/nextBeforeId").asText());
+        assertEquals(1, last.at("/orders/items").size());
+        assertEquals(Long.toString(member), last.at("/orders/items/0/ownerId").asText());
+        assertEquals("DEMO_A-PILE-01", last.at("/orders/items/0/deviceCode").asText());
+        assertNotEquals(first.at("/orders/items/0/orderNo"), last.at("/orders/items/0/orderNo"));
+        assertTrue(last.at("/orders/nextBeforeId").isNull());
+        assertEquals(first.path("spending"), last.path("spending"));
+        for (String invalid : Arrays.asList("beforeId=0", "beforeId=9223372036854775808", "size=0", "size=101"))
+            query(path + "?" + invalid, auth).andExpect(status().isBadRequest());
+        levels.publish(actor, tenant, terms(1));
+        assertTrue(page(path).path("levelName").isNull());
     }
 
     @Test
@@ -215,6 +261,11 @@ class OperatorMembersTest {
         assertEquals("25.36", stats.at("/summary/paid").textValue());
         assertEquals("5.46", stats.at("/summary/refunded").textValue());
         assertEquals("19.90", stats.at("/summary/netPaid").textValue());
+        JsonNode profile = page("/" + member);
+        assertEquals(stats, profile.path("spending"));
+        assertEquals("5.46", profile.at("/orders/items/0/paidAmount").textValue());
+        for (String hidden : Arrays.asList("13900006543", "tradeNo", "paymentNo", "qrToken", "passwordHash"))
+            assertFalse(profile.toString().contains(hidden), hidden);
         JsonNode wallet =
                 json.readTree(
                                 http.perform(

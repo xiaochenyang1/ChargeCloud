@@ -159,7 +159,10 @@ onBeforeUnmount(() => request?.abort());
         <tbody>
           <template v-for="member in rows" :key="member.ownerId">
             <tr>
-              <td>{{ member.ownerId }}</td>
+              <td>
+                <router-link :to="{ name: 'operator-member-profile', params: { tenantId: props.tenantId, ownerId: member.ownerId } }"
+                  :aria-label="`查看车主 ${member.ownerId} 详情`">{{ member.ownerId }}</router-link>
+              </td>
               <td>{{ member.maskedPhone }}</td>
               <td>{{ member.balance }}</td>
               <td>
