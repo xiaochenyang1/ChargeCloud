@@ -111,7 +111,7 @@ async function save() {
       <el-input required maxlength="255" v-model.trim="form.address" />
     </el-form-item>
     <div class="grid">
-      <el-form-item label-position="top" label="经度">
+      <el-form-item label-position="top" label="经度（WGS84）">
         <el-input
           type="number"
           step="0.000001"
@@ -120,7 +120,7 @@ async function save() {
           v-model="form.longitude"
         />
       </el-form-item>
-      <el-form-item label-position="top" label="纬度">
+      <el-form-item label-position="top" label="纬度（WGS84）">
         <el-input
           type="number"
           step="0.000001"

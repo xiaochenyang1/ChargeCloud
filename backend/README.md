@@ -662,6 +662,18 @@ curl -fsS 'http://localhost:8080/api/v1/stations?size=1'
 
 在 MySQL 8 验收时，连续启动业务服务两次，核对 `flyway_schema_history` 中 V1 至 V26 每个版本各有一条成功记录。导入示例数据两次后，两个运营商应共保有三个示例站，其中只有两个可从公开接口查到。
 
+### 附近公开站点
+
+`POST /api/v1/stations/nearby` 无需登录，只读查询。JSON 请求体必须包含 WGS84 `longitude`（−180 至 180）和 `latitude`（−90 至 90），最多 6 位小数。参数非法返回 `400 INVALID_PARAMETER`。应用不保存查询坐标；部署时不要在网关或数据库诊断日志中抓取此接口的请求体或查询参数。
+
+```sh
+curl -fsS http://localhost:8080/api/v1/stations/nearby \
+  -H 'Content-Type: application/json' \
+  --data '{"longitude":120.15507,"latitude":30.27408}'
+```
+
+响应为 `Cache-Control: no-store`，`data` 为数组（无匹配时为 `[]`）。仅返回 20 公里内有有效坐标、已发布且营业、运营商未停用的站点，上限 20 条。按原始直线距离升序，相同距离按站点 ID 升序；各站含普通公开字段以及四舍五入到米的 `distanceMeters`。普通目录分页和费率接口不变。
+
 ## 使用 Apifox 测试后台权限
 
 1. 在 IDEA 重新加载 Maven 工程，重启 **ServerApplication**。沿用现有数据库连接。Flyway 会补齐待执行版本，其中 [V2 迁移](star-charge-server/src/main/resources/db/migration/V2__admin_access.sql)，新增后台账号、角色、运营商及站点授权表，以及登录和发布审计表。

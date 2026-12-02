@@ -6246,6 +6246,66 @@
         }
       }
     },
+    "/api/v1/stations/nearby" : {
+      "post" : {
+        "tags" : [ "公开站点" ],
+        "summary" : "查询附近公开站点",
+        "description" : "匿名只读查询。使用 WGS84 坐标，返回 20 公里内最多 20 个有有效坐标的公开营业站点，按直线距离、站点编号排序。查询坐标不保存，响应不缓存。",
+        "operationId" : "findNearbyStations",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NearbyStationQuery"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListNearbyStation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stations/{stationId}/current-price" : {
       "get" : {
         "tags" : [ "公开站点" ],
@@ -15044,6 +15104,86 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/StationPagePublicStation"
+          }
+        }
+      },
+      "NearbyStationQuery" : {
+        "required" : [ "latitude", "longitude" ],
+        "type" : "object",
+        "properties" : {
+          "longitude" : {
+            "maximum" : 180,
+            "exclusiveMaximum" : false,
+            "minimum" : -180,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "description" : "WGS84 经度，最多 6 位小数",
+            "example" : 120.15507
+          },
+          "latitude" : {
+            "maximum" : 90,
+            "exclusiveMaximum" : false,
+            "minimum" : -90,
+            "exclusiveMinimum" : false,
+            "type" : "number",
+            "description" : "WGS84 纬度，最多 6 位小数",
+            "example" : 30.27408
+          }
+        }
+      },
+      "ApiResponseListNearbyStation" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NearbyStation"
+            }
+          }
+        }
+      },
+      "NearbyStation" : {
+        "type" : "object",
+        "properties" : {
+          "longitude" : {
+            "type" : "number"
+          },
+          "latitude" : {
+            "type" : "number"
+          },
+          "openingHours" : {
+            "type" : "string"
+          },
+          "contactPhone" : {
+            "type" : "string"
+          },
+          "operatingStatus" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "example" : "1"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "city" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "distanceMeters" : {
+            "type" : "integer",
+            "description" : "球面直线距离，四舍五入到米",
+            "format" : "int64",
+            "example" : 560
           }
         }
       },
