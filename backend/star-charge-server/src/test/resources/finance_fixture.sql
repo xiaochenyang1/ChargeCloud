@@ -1,4 +1,4 @@
--- V15-compatible historical records. The payment was posted after midnight.
+-- 兼容 V15 的历史数据，付款在次日入账。
 INSERT INTO charge_owner(phone,password_hash) VALUES ('13900006543','fixture');
 INSERT INTO charge_order(order_no,owner_id,client_request_id,station_id,tenant_id,device_id,gun_id,station_name,device_code,gun_no,qr_token,price_version,band,electricity_rate,service_rate,state,created_ms)
 SELECT '11111111-0000-0000-0000-000000000001',u.id,'11111111-0000-0000-0000-000000000002',d.station_id,d.tenant_id,d.id,g.id,'对账验收站',d.device_code,g.gun_no,g.qr_token,1,'FLAT',1,0,'COMPLETED',1794326370000

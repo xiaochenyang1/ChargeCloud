@@ -14,7 +14,7 @@ import java.util.*;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/** Durable device sessions keyed by the start command, including any accepted stop. */
+/** 按启动指令持久化会话和已接受的停充指令。 */
 final class SimulatorSessions {
     private final Map<String, ObjectNode> billReplies = new LinkedHashMap<>();
     private final ObjectMapper json;
@@ -230,8 +230,7 @@ final class SimulatorSessions {
         }
     }
 
-    // The simulator supplies 240 V at 15 A (3.6 kW). The journal fixes the time and meter origin
-    // across restarts.
+    // 模拟功率为 3.6 kW，重启后沿用原起始时间和表读数。
     private BigDecimal meterAt(JsonNode start, long now) {
         return start.get("meterKwh")
                 .decimalValue()

@@ -25,7 +25,7 @@ class MembershipFinanceImportTest {
     @Autowired DailyReconciliation finance;
     @Autowired JdbcTemplate db;
 
-    // Each call runs in its own committed or rolled-back service transaction.
+    // 每次调用独立提交或回滚。
     @Test
     @Sql({
         "classpath:fixtures/demo.sql",

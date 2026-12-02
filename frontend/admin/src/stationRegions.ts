@@ -25,7 +25,7 @@ export function stationRegionPath(saved: string): Region[] {
     return [];
   }
 
-  // Older stations often store only a city name, such as 杭州 or 杭州市.
+  // 兼容旧站点仅保存的城市名称。
   const matches: Region[][] = [];
   for (const province of provinces) {
     for (const city of province.children ?? []) {

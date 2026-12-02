@@ -25,8 +25,7 @@ import java.util.*;
 
 @Service
 public class DailyReconciliation {
-    // Indexed identifiers also protect reads of statements imported before membership
-    // reconciliation.
+    // 用索引标识隔离会员对账上线前已导入的账单。
     private static final String FOREIGN_MEMBERSHIP =
             "(EXISTS (SELECT 1 FROM member_purchase m WHERE m.purchase_no=c.payment_no AND"
                 + " m.tenant_id<>c.tenant_id) OR EXISTS (SELECT 1 FROM member_purchase m WHERE"
@@ -70,7 +69,7 @@ public class DailyReconciliation {
         public Long recordedAt, verifiedAt, completedAt;
         public String result, reason, evidenceHash, reviewNote;
 
-        // Omit absent fields so the digest of existing charging evidence remains reproducible.
+        // 略去空字段，保持已有充电凭据的摘要不变。
         @JsonInclude(JsonInclude.Include.NON_NULL)
         @Schema(description = "可回查的本运营商会员购买单号")
         public String membershipPurchaseNo;
@@ -244,7 +243,7 @@ public class DailyReconciliation {
     }
 
     private void verifyOwnership(long tenant, Date date) {
-        // A shared merchant's file must not make another operator's transactions visible here.
+        // 共用商户账单不能暴露其他运营商的交易。
         int foreign =
                 db.queryForObject(
                         "SELECT COUNT(*) FROM finance_statement_line c LEFT JOIN payment_order p ON"
@@ -432,7 +431,7 @@ public class DailyReconciliation {
                 " WHERE c.tenant_id=? AND c.bill_day BETWEEN ? AND ? AND NOT " + FOREIGN_MEMBERSHIP;
         List<Object> args = new ArrayList<>(Arrays.asList(tenant, from, through));
         if (station != null) {
-            // Conflicting station references require an operator to investigate the full evidence.
+            // 站点归属冲突时，交由运营商核对完整凭据。
             channelSql +=
                     " AND m.id IS NULL AND mt.id IS NULL AND o.station_id=? AND"
                         + " (pay_site.station_id IS NULL OR pay_site.station_id=o.station_id) AND"
@@ -540,9 +539,7 @@ public class DailyReconciliation {
         }
     }
 
-    // A previously unidentified transaction may belong to a different tenant once its payment
-    // arrives.
-    // Resolve the identifiers in the stored evidence, even after the source CSV has been replaced.
+    // 到账后可能识别出其他租户；即使换了账单，也按原凭据核对归属。
     private void removeForeignMembershipReviews(long tenant, List<ReviewRecord> batch) {
         Set<String> references = new HashSet<>();
         for (ReviewRecord record : batch) {

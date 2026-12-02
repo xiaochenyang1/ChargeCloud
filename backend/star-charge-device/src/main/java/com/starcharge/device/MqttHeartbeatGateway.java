@@ -116,7 +116,7 @@ class MqttHeartbeatGateway implements MqttCallback {
                             match.group(2));
             if (!"heartbeat".equals(match.group(2))) return;
             JsonNode command = response == null ? null : response.at("/data/command");
-            // Returning from the inbound callback lets Paho process queued QoS 1 acknowledgements.
+            // 退出回调后，Paho 才能处理排队的 QoS 1 确认。
             if (command != null
                     && command.path("payload").isTextual()
                     && command.path("signature").isTextual())
@@ -129,7 +129,7 @@ class MqttHeartbeatGateway implements MqttCallback {
                     match.group(2),
                     e.getRawStatusCode());
         }
-        // A transient delivery failure escapes the callback. QoS 1 can redeliver after reconnect.
+        // 暂时投递失败时抛出异常，重连后可重发。
     }
 
     private void publishCommand(String code, JsonNode command)
@@ -141,8 +141,7 @@ class MqttHeartbeatGateway implements MqttCallback {
                     1,
                     false);
         } catch (MqttException e) {
-            // Unacknowledged commands remain in MySQL and are offered again on subsequent
-            // heartbeats.
+            // 未确认的指令保留在数据库，由后续心跳重新投递。
             if (e.getReasonCode() != MqttException.REASON_CODE_MAX_INFLIGHT) throw e;
             LOG.debug("设备 {} 的下行队列已满，等待后续心跳", code);
         }

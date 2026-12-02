@@ -19,7 +19,7 @@ class DeviceReportAuth {
         this.db = db;
     }
 
-    // Both ingestion paths hold this device lock until their transaction commits.
+    // 心跳和计量上报都持有设备锁，直到事务提交。
     Device lockAndVerify(String code, String domain, String signature, String report) {
         byte[] supplied;
         if (signature == null || signature.length() != 44) throw unauthorized();

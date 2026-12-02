@@ -114,7 +114,7 @@ public class FinancialReports {
         result.tenantId = String.valueOf(tenant);
         result.stationId = station == null ? null : station.toString();
         result.period = period;
-        // Bound the number of days of transaction evidence retained at once in a monthly snapshot.
+        // 限制月报一次载入的交易凭据天数。
         for (LocalDate day = first; !day.isAfter(last); day = day.plusWeeks(1)) {
             LocalDate end = day.plusDays(6);
             reconciliation

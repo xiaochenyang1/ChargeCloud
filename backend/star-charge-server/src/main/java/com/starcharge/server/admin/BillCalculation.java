@@ -6,7 +6,7 @@ import java.math.*;
 import java.time.Clock;
 import java.util.*;
 
-/** Reconstruct a bill from immutable session evidence and the order's tariff snapshot. */
+/** 根据会话凭据和订单费率快照重算账单。 */
 final class BillCalculation {
     static final class Gap extends Exception {
         final String kind;

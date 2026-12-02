@@ -1,6 +1,6 @@
 import { inject, type Component, type InjectionKey } from "vue";
 
-// Shared billing views use the controls supplied by the host application.
+// 共享账单页使用宿主应用的控件。
 export const billingControlsKey: InjectionKey<{
   Button: Component;
   Field: Component;

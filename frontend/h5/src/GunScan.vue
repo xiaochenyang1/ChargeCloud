@@ -27,7 +27,7 @@ const signedIn = ref(!!sessionStorage.getItem(ownerTokenKey)),
   sending = ref(false),
   startError = ref("");
 const pending = ref<StartRequest | null>(null);
-// Scope an ambiguous network result to the original owner even after signing in again.
+// 未确认的启动请求只允许原车主重试。
 function pendingKey(gun: string) {
   const token = sessionStorage.getItem(ownerTokenKey);
   if (!token) return "";

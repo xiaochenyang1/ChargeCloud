@@ -50,7 +50,7 @@ export function gunLabel(status: string) {
   return labels[status] || "待确认";
 }
 
-// A freshly registered item may already be visible when its server page arrives.
+// 翻页时去除已显示的新登记项。
 export function appendEquipmentPage<T extends { id: string }>(
   current: T[],
   incoming: T[],

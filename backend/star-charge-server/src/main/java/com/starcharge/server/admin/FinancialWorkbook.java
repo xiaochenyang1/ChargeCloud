@@ -121,7 +121,7 @@ final class FinancialWorkbook {
     }
 
     static Object decimalCell(BigDecimal value, String pattern) {
-        // Excel numeric cells only retain 15 significant digits.
+        // Excel 数值最多保留 15 位有效数字。
         if (value.precision() > 15) return value.toPlainString();
         WriteCellData<BigDecimal> cell = new WriteCellData<>(value);
         DataFormatData format = new DataFormatData();

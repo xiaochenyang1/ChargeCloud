@@ -52,7 +52,7 @@ public class OwnerAccounts {
     }
     private static AdminProblem tooFrequent() { return new AdminProblem(HttpStatus.TOO_MANY_REQUESTS, "SMS_THROTTLED", "验证码请求过于频繁，请稍后重试"); }
 
-    // Authentication failures commit the consumed attempt. Delivery or database failures roll back.
+    // 验证失败扣除尝试次数，发送或数据库失败则回滚。
     static class InvalidCredentials extends AdminProblem {
         InvalidCredentials() { super(HttpStatus.UNAUTHORIZED, "OWNER_LOGIN_FAILED", "手机号、密码或验证码无效，或账号暂不可用"); }
     }

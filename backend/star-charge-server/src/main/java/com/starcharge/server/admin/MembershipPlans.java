@@ -243,7 +243,7 @@ public class MembershipPlans {
         if (rows.isEmpty()) throw AdminProblem.notFound();
         return rows.get(0);
     }
-    // requireOperator also locks the authorized tenant until this write and its audit commit.
+    // 租户锁保留到业务变更和审计一同提交。
     private MemberPlan forChange(long actor, long tenant, long id, int revision) {
         operators.requireOperator(actor, tenant);
         MemberPlan plan = current(tenant, id);

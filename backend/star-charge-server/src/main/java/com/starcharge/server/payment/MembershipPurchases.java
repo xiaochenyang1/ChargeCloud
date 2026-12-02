@@ -288,8 +288,7 @@ public class MembershipPurchases {
                         trade.paymentNo);
         if (owners.isEmpty()) throw AlipaySandbox.invalid();
         long owner = owners.get(0);
-        // Different purchases for the same owner must see the last committed end date before
-        // extending it.
+        // 同一车主续期时，从最近已提交的截止日延长。
         lockOwner(owner);
         MemberPurchase p = detail(owner, trade.paymentNo);
         channel.merchant(p.appId, p.sellerId);

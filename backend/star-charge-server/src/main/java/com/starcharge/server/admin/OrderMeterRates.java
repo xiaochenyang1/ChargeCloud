@@ -21,7 +21,7 @@ final class OrderMeterRates {
                 && service.compareTo(other.service) == 0;
     }
 
-    // Keyed by the first instant at which a band/rate applies, for [from, until).
+    // 以费率生效时刻为键，区间左闭右开。
     static NavigableMap<Long, OrderMeterRates> timeline(
             JdbcTemplate db, String order, long from, long until, ZoneId zone) {
         Map<String, NavigableMap<LocalTime, OrderMeterRates>> days = new HashMap<>();

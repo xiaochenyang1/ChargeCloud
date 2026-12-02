@@ -24,7 +24,7 @@ public class OwnerWallet {
         REFUND
     }
 
-    // Each branch is scoped to the owner. A charging bill can have several refund records.
+    // 各分支只查本人；一笔充电账单可有多笔退款。
     private static final String PAYMENT =
             "SELECT o.tenant_id,o.station_name,o.order_no,'PAYMENT' AS kind,p.id AS source_id,"
                     + " r.recorded_ms AS booked_at,r.amount,r.payment_no AS reference_no,r.trade_no,"

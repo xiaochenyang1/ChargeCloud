@@ -12,7 +12,7 @@ import java.time.*;
 import java.time.format.*;
 import java.util.*;
 
-/** Reads the detail CSV inside an Alipay trade statement archive. */
+/** 读取支付宝交易账单压缩包中的明细 CSV。 */
 final class AlipayStatementCsv {
     static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter TIME =

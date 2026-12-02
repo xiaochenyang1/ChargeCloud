@@ -162,7 +162,7 @@ public class ChargingCoupons {
                 VIEW + "WHERE c.coupon_no=?", (rs, i) -> new Coupon(rs, now), number);
     }
 
-    // Called after the order row has been locked, in the transaction that inserts its unique bill.
+    // 锁定订单后，在生成唯一账单的事务中核销。
     BigDecimal redeem(String order, BigDecimal gross, long now) {
         if (gross.signum() == 0) return BigDecimal.ZERO;
         Discount best =

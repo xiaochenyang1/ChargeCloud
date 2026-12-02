@@ -108,7 +108,7 @@ async function exportReport() {
       try {
         message = JSON.parse(await e.response.data.text()).message || message;
       } catch {
-        /* Keep the HTTP fallback. */
+        /* 保留 HTTP 降级方案。 */
       }
     }
     if (!signal.aborted) error.value = message;

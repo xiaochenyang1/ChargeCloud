@@ -175,7 +175,7 @@ public class StartCommands {
                                         payload)));
     }
 
-    // The caller holds the device row lock for the gun snapshot and all receipt transitions.
+    // 更新枪位快照和处理回执时，调用方须持有设备锁。
     void apply(long device, Heartbeat heartbeat, StartReceipt r, boolean stop, long now) {
         String order = r.orderNo.toString(), command = r.commandId.toString();
         List<Long> matches =

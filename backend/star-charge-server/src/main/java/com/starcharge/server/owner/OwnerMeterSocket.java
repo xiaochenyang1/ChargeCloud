@@ -109,7 +109,7 @@ public class OwnerMeterSocket extends TextWebSocketHandler implements WebSocketC
         try {
             session.close(status);
         } catch (IOException ignored) {
-            /* already disconnected */
+            /* 连接已断开。 */
         }
     }
 

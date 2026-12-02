@@ -35,7 +35,7 @@ public class StopCommands {
                         owner,
                         order);
         if (devices.isEmpty()) throw AdminProblem.notFound();
-        // Heartbeats and stop requests serialize on the same device before changing the order.
+        // 心跳和停充请求先锁同一设备，再修改订单。
         boolean online =
                 db.queryForObject(
                         "SELECT (connection_status='ONLINE' AND"

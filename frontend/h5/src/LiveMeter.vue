@@ -88,7 +88,7 @@ function connect() {
     return;
   }
   const connection = socket;
-  // A silently dropped connection may never deliver a close event.
+  // 静默断线可能不会触发关闭事件。
   function watchConnection(delay: number) {
     clearTimeout(watchdog);
     watchdog = window.setTimeout(() => {

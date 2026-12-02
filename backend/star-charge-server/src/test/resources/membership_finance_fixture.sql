@@ -1,4 +1,4 @@
--- Imported only by finance tests. The current catalog differs from the purchase snapshot.
+-- 仅用于财务测试；当前套餐不同于购买快照。
 INSERT INTO member_plan(tenant_id,request_id,name,price,duration_days,benefits,published)
 SELECT id,UUID(),'新套餐价',29.90,30,'新权益',TRUE FROM operator_tenant WHERE tenant_code IN ('DEMO_A','DEMO_B');
 INSERT INTO member_purchase(purchase_no,owner_id,tenant_id,plan_id,plan_revision,request_id,plan_name,price,duration_days,benefits,state,created_ms,trade_no,recorded_ms,channel_ms,starts_ms,ends_ms)
