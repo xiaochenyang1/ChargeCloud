@@ -143,6 +143,10 @@ class OperatorMembersTest {
         http.perform(get(path + profile)).andExpect(status().isUnauthorized());
         query(detail, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
         query(profile, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
+        for (String resource : Arrays.asList("/coupons", "/points")) {
+            http.perform(get(path + profile + resource)).andExpect(status().isUnauthorized());
+            query(profile + resource, "Bearer " + owners.issue(member)).andExpect(status().isUnauthorized());
+        }
         http.perform(get(path)).andExpect(status().isUnauthorized());
         query("", "Bearer " + owners.issue(owner("13828000001")))
                 .andExpect(status().isUnauthorized());
@@ -151,6 +155,8 @@ class OperatorMembersTest {
         query("?revision=99", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
         query(profile, outsiderToken).andExpect(status().isNotFound());
+        for (String resource : Arrays.asList("/coupons", "/points"))
+            query(profile + resource, outsiderToken).andExpect(status().isNotFound());
         db.update("INSERT INTO sys_admin_tenant(admin_id,tenant_id) VALUES(?,?)", outsider, tenant);
         db.update(
                 "INSERT INTO sys_admin_role(admin_id,tenant_id,role_id) SELECT ?,?,id FROM sys_role WHERE role_code='STATION_MANAGER'",
@@ -164,10 +170,14 @@ class OperatorMembersTest {
         query("?rank=0", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
         query(profile, outsiderToken).andExpect(status().isNotFound());
+        for (String resource : Arrays.asList("/coupons", "/points"))
+            query(profile + resource, outsiderToken).andExpect(status().isNotFound());
         db.update("INSERT INTO sys_platform_admin(admin_id) VALUES(?)", outsider);
         query("", outsiderToken).andExpect(status().isNotFound());
         query(detail, outsiderToken).andExpect(status().isNotFound());
         query(profile, outsiderToken).andExpect(status().isNotFound());
+        for (String resource : Arrays.asList("/coupons", "/points"))
+            query(profile + resource, outsiderToken).andExpect(status().isNotFound());
         for (String invalid :
                 Arrays.asList(
                         "rank=-1", "rank=21", "revision=-1", "afterId=-1", "size=0", "size=101"))
@@ -176,6 +186,8 @@ class OperatorMembersTest {
         query("?revision=99", auth).andExpect(status().isNotFound());
         query(detail, auth).andExpect(status().isNotFound());
         query(profile, auth).andExpect(status().isNotFound());
+        for (String resource : Arrays.asList("/coupons", "/points"))
+            query(profile + resource, auth).andExpect(status().isNotFound());
     }
 
     @Test
@@ -242,6 +254,68 @@ class OperatorMembersTest {
             query(path + "?" + invalid, auth).andExpect(status().isBadRequest());
         levels.publish(actor, tenant, terms(1));
         assertTrue(page(path).path("levelName").isNull());
+    }
+
+    @Test
+    @Sql({"/finance_fixture.sql", "/wallet_fixture.sql", "/membership_finance_fixture.sql"})
+    void benefitsPageOnlyTheRequestedTenantAndMemberWithoutChangingOwnerViews() throws Exception {
+        long member = number("SELECT id FROM charge_owner WHERE phone='13900006543'");
+        long otherMember = number("SELECT id FROM charge_owner WHERE phone='13900006544'");
+        long other = number("SELECT id FROM operator_tenant WHERE tenant_code='DEMO_B'");
+        db.update("INSERT INTO sys_admin_tenant(admin_id,tenant_id) VALUES(?,?)", actor, other);
+        db.update("INSERT INTO sys_admin_role(admin_id,tenant_id,role_id) SELECT ?,?,id FROM sys_role WHERE role_code='OPERATOR_ADMIN'", actor, other);
+        long older = campaign(actor, site);
+        coupons.claim(member, older);
+        db.update("UPDATE charge_owner_coupon SET issued_ms=1,expires_ms=2 WHERE campaign_id=? AND owner_id=?", older, member);
+        coupons.claim(otherMember, older);
+        coupons.claim(member, campaign(actor, site));
+
+        String couponPath = "/" + member + "/coupons";
+        query(couponPath, auth).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        JsonNode firstCoupon = page(couponPath + "?size=1");
+        assertEquals("AVAILABLE", firstCoupon.at("/items/0/state").asText());
+        assertEquals(firstCoupon.at("/items/0/id"), firstCoupon.path("nextBeforeId"));
+        JsonNode lastCoupon = page(couponPath + "?size=1&beforeId=" + firstCoupon.path("nextBeforeId").asText());
+        assertEquals(1, lastCoupon.path("items").size());
+        assertEquals("EXPIRED", lastCoupon.at("/items/0/state").asText());
+        assertTrue(lastCoupon.path("nextBeforeId").isNull());
+        String otherPath = "/api/v1/admin/operators/" + other + "/members/" + member;
+        http.perform(get(otherPath + "/coupons").header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].state").value("USED"));
+
+        db.update("INSERT INTO member_point_entry(purchase_id,payment_no,points_delta,recorded_ms)"
+                + " SELECT id,'11111111111111111111111111111111',5,1 FROM member_purchase WHERE purchase_no='Maaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'");
+        db.update("INSERT INTO member_point_entry(purchase_id,refund_no,points_delta,recorded_ms)"
+                + " SELECT id,'33333333333333333333333333333333',-5,2 FROM member_purchase WHERE purchase_no='Maaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'");
+        db.update("INSERT INTO member_point_entry(purchase_id,gift_purchase_id,points_delta,recorded_ms)"
+                + " SELECT id,id,99,3 FROM member_purchase WHERE purchase_no='Mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'");
+        String pointPath = "/" + member + "/points";
+        query(pointPath, auth).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        JsonNode firstPoint = page(pointPath + "?size=1");
+        assertEquals(1, firstPoint.path("accounts").size());
+        assertEquals(Long.toString(tenant), firstPoint.at("/accounts/0/tenantId").asText());
+        assertEquals("0", firstPoint.at("/accounts/0/balance").asText());
+        assertEquals("REFUND", firstPoint.at("/items/0/kind").asText());
+        assertEquals("-5", firstPoint.at("/items/0/delta").asText());
+        assertFalse(firstPoint.toString().contains("2026111001"));
+        JsonNode lastPoint = page(pointPath + "?size=1&beforeId=" + firstPoint.path("nextBeforeId").asText());
+        assertEquals(firstPoint.path("accounts"), lastPoint.path("accounts"));
+        assertEquals("EARN", lastPoint.at("/items/0/kind").asText());
+        assertTrue(lastPoint.path("nextBeforeId").isNull());
+        assertTrue(page("/" + otherMember + "/points").path("accounts").isEmpty());
+        http.perform(get(otherPath + "/points").header("Authorization", auth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accounts[0].balance").value("99"))
+                .andExpect(jsonPath("$.data.items[0].kind").value("MEMBERSHIP_GIFT"));
+        http.perform(get("/api/v1/owners/points?tenantId=" + tenant).header("Authorization", "Bearer " + owners.issue(member)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.accounts.length()").value(2))
+                .andExpect(jsonPath("$.data.items.length()").value(2));
+        long unrelated = owner("13829000031");
+        for (String resource : Arrays.asList("/coupons", "/points")) {
+            query("/" + unrelated + resource, auth).andExpect(status().isNotFound());
+            for (String invalid : Arrays.asList("beforeId=0", "size=0", "size=101"))
+                query("/" + member + resource + "?" + invalid, auth).andExpect(status().isBadRequest());
+        }
     }
 
     @Test

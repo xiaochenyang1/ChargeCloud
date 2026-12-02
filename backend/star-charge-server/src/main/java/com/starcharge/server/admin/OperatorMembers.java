@@ -3,6 +3,8 @@ package com.starcharge.server.admin;
 import com.starcharge.server.admin.AdminChargingOrders.AdminChargingOrderPage;
 import com.starcharge.server.admin.MembershipLevels.LevelDefinition;
 import com.starcharge.server.admin.MembershipLevels.LevelGuide;
+import com.starcharge.server.owner.OwnerPoints;
+import com.starcharge.server.owner.OwnerPoints.PointPage;
 import com.starcharge.server.owner.OwnerWallet;
 import com.starcharge.server.owner.OwnerWallet.MemberSpending;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -44,6 +46,8 @@ public class OperatorMembers {
     private final MembershipLevels levels;
     private final OwnerWallet wallet;
     private final AdminChargingOrders orders;
+    private final ChargingCoupons coupons;
+    private final OwnerPoints points;
     private final NamedParameterJdbcTemplate db;
 
     OperatorMembers(
@@ -51,23 +55,43 @@ public class OperatorMembers {
             MembershipLevels levels,
             OwnerWallet wallet,
             AdminChargingOrders orders,
+            ChargingCoupons coupons,
+            OwnerPoints points,
             NamedParameterJdbcTemplate db) {
         this.operators = operators;
         this.levels = levels;
         this.wallet = wallet;
         this.orders = orders;
+        this.coupons = coupons;
+        this.points = points;
         this.db = db;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MemberSpending spending(long actor, long tenant, long owner) {
+        requireMember(actor, tenant, owner);
+        return wallet.spending(owner, tenant);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ChargingCoupons.Page coupons(long actor, long tenant, long owner, Long beforeId, int size) {
+        requireMember(actor, tenant, owner);
+        return coupons.listForTenant(owner, tenant, beforeId, size);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PointPage points(long actor, long tenant, long owner, Long beforeId, int size) {
+        requireMember(actor, tenant, owner);
+        return points.listForTenant(owner, tenant, beforeId, size);
+    }
+
+    private void requireMember(long actor, long tenant, long owner) {
         operators.managedName(actor, tenant, false);
         if (db.queryForList(
                         "SELECT 1 FROM (" + activity(true) + ") activity LIMIT 1",
                         new MapSqlParameterSource("tenant", tenant).addValue("owner", owner),
                         Integer.class)
                 .isEmpty()) throw AdminProblem.notFound();
-        return wallet.spending(owner, tenant);
     }
 
     public static class DirectoryMember {

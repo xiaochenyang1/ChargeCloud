@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import axios from "axios";
 import { ElButton } from "element-plus";
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { api, errorText, type ResponseBody } from "../../shared/api";
 import type { MemberSpending } from "../../shared/wallet";
 import { orderStates, paymentStates, orderTime, type AdminChargingOrderPage } from "./adminChargingOrders";
 import MemberSpendingSummary from "./MemberSpendingSummary.vue";
+import OperatorMemberBenefits from "./OperatorMemberBenefits.vue";
 
 interface Profile {
   tenantId: string;
@@ -17,8 +18,16 @@ interface Profile {
 }
 
 const props = defineProps<{ tenantId: string; ownerId: string }>();
+const endpoint = computed(() => `/admin/operators/${encodeURIComponent(props.tenantId)}/members/${encodeURIComponent(props.ownerId)}`);
 const profile = ref<Profile | null>(null), error = ref(""), busy = ref(false);
 let request: AbortController | undefined;
+
+function deny(message: string) {
+  request?.abort();
+  profile.value = null;
+  busy.value = false;
+  error.value = message;
+}
 
 async function load(more = false) {
   const previous = profile.value;
@@ -30,8 +39,7 @@ async function load(more = false) {
   busy.value = true;
   error.value = "";
   try {
-    const base = `/admin/operators/${encodeURIComponent(props.tenantId)}/members/${encodeURIComponent(props.ownerId)}`;
-    const { data } = await api.get<ResponseBody<Profile>>(base, { params: { beforeId }, signal });
+    const { data } = await api.get<ResponseBody<Profile>>(endpoint.value, { params: { beforeId }, signal });
     if (signal.aborted) return;
     const current = data.data;
     profile.value = more && previous ? {
@@ -80,6 +88,7 @@ onBeforeUnmount(() => request?.abort());
         </table></div>
         <el-button v-if="profile.orders.nextBeforeId" :disabled="busy" @click="load(true)">加载更多充电记录</el-button>
       </section>
+      <OperatorMemberBenefits :key="endpoint" :endpoint="endpoint" @denied="deny" />
     </template>
   </main>
 </template>

@@ -60,3 +60,52 @@ it("ignores an old tenant response after navigation changes scope", async () => 
   expect(view.text()).toContain("暂无本运营商充电记录");
   expect(view.text()).not.toContain("测试运营商");
 });
+
+it("loads coupons and points independently and preserves both large ids and balances", async () => {
+  const coupon = { id: "9007199254740997", couponNo: "测试券号", name: "测试折扣券", stationName: "授权站点",
+    sourceKind: "CAMPAIGN", state: "AVAILABLE", couponType: "DISCOUNT", payPercent: 85, minimumAmount: 2,
+    expiresAt: order.createdAt, usedOrder: null };
+  api.get.mockResolvedValueOnce(reply(profile))
+    .mockResolvedValueOnce(reply({ items: [coupon], nextBeforeId: coupon.id }))
+    .mockResolvedValueOnce(reply({ accounts: [{ balance: "9007199254740993" }], nextBeforeId: null,
+      items: [{ id: "1", kind: "REFUND", delta: "-3", recordedAt: order.createdAt, orderNo: order.orderNo }] }))
+    .mockResolvedValueOnce(reply({ items: [{ ...coupon, id: "2", name: "过期券", state: "EXPIRED" }], nextBeforeId: null }));
+  view = open();
+  await flushPromises();
+  expect(api.get).toHaveBeenCalledTimes(1);
+  const coupons = view.get('[aria-label="本运营商优惠券"]');
+  const points = view.get('[aria-label="本运营商积分"]');
+  await coupons.get("button").trigger("click");
+  await flushPromises();
+  expect(coupons.text()).toContain("8.5 折 · 满 2.00 元可用");
+  expect(coupons.text()).toContain("活动领取");
+  await points.get("button").trigger("click");
+  await flushPromises();
+  expect(api.get).toHaveBeenLastCalledWith(`${base}/points`, expect.objectContaining({ params: { beforeId: undefined } }));
+  expect(points.text()).toContain("积分余额：9007199254740993");
+  expect(points.text()).toContain("退款冲回-3");
+  await coupons.get("button").trigger("click");
+  await flushPromises();
+  expect(api.get).toHaveBeenLastCalledWith(`${base}/coupons`, expect.objectContaining({ params: { beforeId: coupon.id } }));
+  expect(coupons.findAll("tbody tr")).toHaveLength(2);
+  expect(coupons.text()).toContain("已过期");
+  expect(coupons.find("button").exists()).toBe(false);
+});
+
+it("clears all member sections and aborts a concurrent benefit request when access is denied", async () => {
+  let finishCoupons!: (result: unknown) => void;
+  api.get.mockResolvedValueOnce(reply(profile))
+    .mockReturnValueOnce(new Promise(resolve => { finishCoupons = resolve; }))
+    .mockRejectedValueOnce({ isAxiosError: true, response: { status: 404, data: { message: "未获授权" } } });
+  view = open();
+  await flushPromises();
+  await view.get('[aria-label="本运营商优惠券"] button').trigger("click");
+  await view.get('[aria-label="本运营商积分"] button').trigger("click");
+  await flushPromises();
+  expect(api.get.mock.calls[1][1].signal.aborted).toBe(true);
+  finishCoupons(reply({ items: [{ id: "1", name: "旧券" }], nextBeforeId: null }));
+  await flushPromises();
+  expect(view.get('[role="alert"]').text()).toContain("未获授权");
+  expect(view.text()).not.toContain("旧券");
+  expect(view.text()).not.toContain("139****6543");
+});

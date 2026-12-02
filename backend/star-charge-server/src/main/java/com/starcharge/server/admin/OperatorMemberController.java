@@ -1,7 +1,9 @@
 package com.starcharge.server.admin;
 
-import com.starcharge.server.common.ApiResponse;
+import com.starcharge.server.admin.ChargingCoupons.Page;
 import com.starcharge.server.admin.OperatorMembers.OperatorMemberProfile;
+import com.starcharge.server.common.ApiResponse;
+import com.starcharge.server.owner.OwnerPoints.PointPage;
 import com.starcharge.server.owner.OwnerWallet.MemberSpending;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -44,6 +46,42 @@ public class OperatorMemberController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(ApiResponse.success(members.profile((Long) actor.getPrincipal(), tenantId, ownerId, beforeId, size)));
+    }
+
+    @GetMapping(value = "/api/v1/admin/operators/{tenantId}/members/{ownerId}/coupons", produces = "application/json")
+    @Operation(summary = "查询本运营商车主优惠券",
+            description = "仅启用运营商的管理员可读，车主须在本运营商名单中。按券 ID 倒序查询本站点发出的全部状态优惠券；续页将 nextBeforeId 原样传入 beforeId。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "本运营商站点券分页", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "编号或分页参数无效",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "需要有效后台令牌",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "未获运营商管理授权或车主不在名单中",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    public ResponseEntity<ApiResponse<Page>> listOperatorMemberCoupons(
+            @Parameter(hidden = true) Authentication actor, @PathVariable @Min(1) long tenantId,
+            @PathVariable @Min(1) long ownerId, @RequestParam(required = false) @Min(1) Long beforeId,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(members.coupons((Long) actor.getPrincipal(), tenantId, ownerId, beforeId, size)));
+    }
+
+    @GetMapping(value = "/api/v1/admin/operators/{tenantId}/members/{ownerId}/points", produces = "application/json")
+    @Operation(summary = "查询本运营商车主积分与明细",
+            description = "仅启用运营商的管理员可读，车主须在本运营商名单中。余额与明细均限本运营商；无流水时 accounts 为空，有过流水但扣至零时返回零余额。按流水 ID 倒序，续页将 nextBeforeId 原样传入 beforeId。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "本运营商积分账户和积分明细分页", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "编号或分页参数无效",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "需要有效后台令牌",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "未获运营商管理授权或车主不在名单中",
+            content = @Content(schema = @Schema(ref = "#/components/schemas/ApiResponseVoid")))
+    public ResponseEntity<ApiResponse<PointPage>> listOperatorMemberPoints(
+            @Parameter(hidden = true) Authentication actor, @PathVariable @Min(1) long tenantId,
+            @PathVariable @Min(1) long ownerId, @RequestParam(required = false) @Min(1) Long beforeId,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(members.points((Long) actor.getPrincipal(), tenantId, ownerId, beforeId, size)));
     }
 
     @GetMapping(

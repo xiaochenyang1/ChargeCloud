@@ -18,7 +18,7 @@ public class OwnerPoints {
             " FROM member_purchase m JOIN member_point_entry e ON e.purchase_id=m.id"
                     + " LEFT JOIN refund_record r ON r.refund_no=e.refund_no"
                     + " LEFT JOIN payment_record p ON p.payment_no=COALESCE(e.payment_no,r.payment_no) AND p.tenant_id=m.tenant_id"
-                    + " LEFT JOIN charge_order o ON o.order_no=p.order_no AND o.owner_id=m.owner_id"
+                    + " LEFT JOIN charge_order o ON o.order_no=p.order_no AND o.owner_id=m.owner_id AND o.tenant_id=m.tenant_id"
                     + " JOIN operator_tenant t ON t.id=m.tenant_id";
     private static final String VISIBLE =
             " WHERE m.owner_id=? AND (e.gift_purchase_id IS NOT NULL OR o.order_no IS NOT NULL)";
@@ -103,14 +103,24 @@ public class OwnerPoints {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PointPage list(long owner, Long tenant, Long before, int size) {
+        return list(owner, tenant, before, size, null);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PointPage listForTenant(long owner, long tenant, Long before, int size) {
+        return list(owner, tenant, before, size, tenant);
+    }
+
+    private PointPage list(long owner, Long tenant, Long before, int size, Long accountTenant) {
         List<PointAccount> accounts =
                 db.query(
                         "SELECT t.id AS tenant_id,t.name AS operator_name,SUM(e.points_delta) AS balance"
                                 + OWNED
                                 + VISIBLE
+                                + (accountTenant == null ? "" : " AND m.tenant_id=?")
                                 + " GROUP BY t.id,t.name ORDER BY t.id",
                         (row, index) -> new PointAccount(row),
-                        owner);
+                        accountTenant == null ? new Object[] {owner} : new Object[] {owner, accountTenant});
         List<Object> params = new ArrayList<>();
         params.add(owner);
         String scope = "";

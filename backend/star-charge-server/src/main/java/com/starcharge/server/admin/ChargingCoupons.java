@@ -90,16 +90,26 @@ public class ChargingCoupons {
     }
 
     public Page list(long owner, Long before, int size, String purchaseNo) {
+        return list(owner, null, before, size, purchaseNo);
+    }
+
+    Page listForTenant(long owner, long tenant, Long before, int size) {
+        return list(owner, tenant, before, size, null);
+    }
+
+    private Page list(long owner, Long tenant, Long before, int size, String purchaseNo) {
         long now = clock.millis();
         List<Object> params = new ArrayList<>();
         params.add(owner);
         params.add(before == null ? Long.MAX_VALUE : before);
+        if (tenant != null) params.add(tenant);
         if (purchaseNo != null) params.add(purchaseNo);
         params.add(size + 1);
         List<Coupon> rows =
                 db.query(
                         VIEW
                                 + "WHERE c.owner_id=? AND c.id<?"
+                                + (tenant == null ? "" : " AND s.tenant_id=?")
                                 + (purchaseNo == null ? "" : " AND c.membership_purchase_no=?")
                                 + " ORDER BY c.id DESC LIMIT ?",
                         (rs, i) -> new Coupon(rs, now),

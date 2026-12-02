@@ -509,6 +509,15 @@ V51 新增 `GET /api/v1/admin/operators/{tenantId}/members/{ownerId}`，使用 `
 
 `orders` 包含本运营商的全状态充电订单，按内部订单 ID 倒序；`size` 默认 20、范围 1–100，续页将 `orders.nextBeforeId` 传入 `beforeId`。`spending` 是本运营商累计消费和成功退款，不受订单翻页影响。仅有购买单或站点券时订单可为空。接口只读，响应不缓存，不修改账号状态；无 SQL 变更。[契约](docs/openapi.json)
 
+V52 在同一前缀 `/api/v1/admin/operators/{tenantId}/members/{ownerId}` 下增加两个只读查询，沿用 `adminBearer`、名单校验以及 `Cache-Control: no-store`。两者独立按记录 ID 倒序分页，`size` 默认 20、范围 1–100；以响应的 `nextBeforeId` 续页，末页为 `null`。
+
+| 接口 | 范围与口径 |
+| --- | --- |
+| `GET …/coupons` | 仅本运营商站点发给该车主的券，含可用、已使用和已过期，不隐藏已撤下的活动券。 |
+| `GET …/points` | 余额和流水均仅限该车主在本运营商的账本，含充电实付、退款冲回与会员赠分。余额不随分页变化；无流水时 `accounts=[]`，有过流水且扣至零时返回字符串 `"0"`。 |
+
+不发券、核销、增减积分或调整权益，H5 查本人权益的接口不变。无 SQL 变更。[契约](docs/openapi.json)
+
 ## 运营商会员消费统计
 
 `GET /api/v1/admin/operators/{tenantId}/members/{ownerId}/spending`：两个路径参数均为正整数。仅启用运营商的管理员可查本运营商名单内的一位车主；无后台令牌（包括使用车主令牌）返回 401。未获运营商授权、运营商已停用、车主不存在或在本运营商无业务关系均返回同一 404。名单内没有消费返回 200，不返回车主在其他运营商的记录。
