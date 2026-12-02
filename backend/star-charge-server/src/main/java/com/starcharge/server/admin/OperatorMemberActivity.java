@@ -1,5 +1,6 @@
 package com.starcharge.server.admin;
 
+import com.starcharge.server.common.ChargingOrderEvents;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -16,17 +17,7 @@ public class OperatorMemberActivity {
     private static final String EVENTS =
             "SELECT o.created_ms AS event_ms,'ORDER_CREATED' AS kind,o.id AS source_id,"
                     + " o.order_no AS reference_no,o.station_name AS subject,NULL AS amount" + ORDERS
-                    + " UNION ALL SELECT o.started_ms,'CHARGING_STARTED',o.id,o.order_no,o.station_name,NULL"
-                    + ORDERS + " AND o.started_ms IS NOT NULL"
-                    + " UNION ALL SELECT o.ended_ms,'CHARGING_ENDED',o.id,o.order_no,o.station_name,NULL"
-                    + ORDERS + " AND o.started_ms IS NOT NULL AND o.ended_ms IS NOT NULL"
-                    + " UNION ALL SELECT r.recorded_ms,'PAYMENT',p.id,o.order_no,o.station_name,r.amount"
-                    + " FROM charge_order o JOIN payment_record r ON r.order_no=o.order_no AND r.tenant_id=o.tenant_id"
-                    + " JOIN payment_order p ON p.payment_no=r.payment_no WHERE o.tenant_id=:tenant AND o.owner_id=:owner"
-                    + " UNION ALL SELECT r.recorded_ms,'REFUND',f.id,o.order_no,o.station_name,r.amount"
-                    + " FROM charge_order o JOIN refund_order f ON f.order_no=o.order_no AND f.tenant_id=o.tenant_id"
-                    + " JOIN refund_record r ON r.refund_no=f.refund_no AND r.payment_no=f.payment_no AND r.tenant_id=f.tenant_id"
-                    + " WHERE o.tenant_id=:tenant AND o.owner_id=:owner"
+                    + " UNION ALL " + ChargingOrderEvents.forOwner(true)
                     + " UNION ALL SELECT p.recorded_ms,'MEMBERSHIP_PAID',p.id,p.purchase_no,p.plan_name,p.price"
                     + " FROM member_purchase p WHERE p.tenant_id=:tenant AND p.owner_id=:owner AND p.state='PAID'"
                     + " UNION ALL SELECT c.issued_ms,'COUPON_ISSUED',c.id,c.coupon_no,c.name,NULL"

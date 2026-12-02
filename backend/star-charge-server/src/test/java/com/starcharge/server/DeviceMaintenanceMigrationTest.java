@@ -30,7 +30,7 @@ class DeviceMaintenanceMigrationTest {
         List<Map<String, Object>> oldMigrations = db.queryForList(checksums);
         List<Map<String, Object>> oldDevices = db.queryForList(devices);
         List<Map<String, Object>> oldGuns = db.queryForList(guns);
-        Flyway upgrade = Flyway.configure().dataSource(source).load();
+        Flyway upgrade = Flyway.configure().dataSource(source).target("37").load();
         assertEquals(1, upgrade.migrate().migrationsExecuted);
         assertEquals(oldMigrations, db.queryForList(checksums).subList(0, oldMigrations.size()));
         assertEquals(oldDevices, db.queryForList(devices));

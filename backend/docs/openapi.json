@@ -9,6 +9,182 @@
     "description" : "Generated server url"
   } ],
   "paths" : {
+    "/api/v1/owners/messages" : {
+      "get" : {
+        "tags" : [ "车主消息中心" ],
+        "summary" : "查询我的站内消息",
+        "description" : "只查本人的已确认充电启停及已入账充电付款、退款。使用已有记录，按业务时间倒序；同毫秒按类型和记录编号续页。列表不自动标记已读。",
+        "operationId" : "listOwnerMessages",
+        "parameters" : [ {
+          "name" : "cursor",
+          "in" : "query",
+          "description" : "上一页返回的 nextCursor，首次不传",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 64,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效车主令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "消息分页与全部未读数",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOwnerMessagePage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
+    "/api/v1/owners/messages/{kind}/{sourceId}/read" : {
+      "put" : {
+        "tags" : [ "车主消息中心" ],
+        "summary" : "标记我的单条消息已读",
+        "description" : "使用列表返回的类型与记录编号，无请求体。重复提交返回首次已读时间，不影响其他消息。",
+        "operationId" : "markOwnerMessageRead",
+        "parameters" : [ {
+          "name" : "kind",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CHARGING_STARTED", "CHARGING_ENDED", "PAYMENT", "REFUND" ]
+          }
+        }, {
+          "name" : "sourceId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "需要有效车主令牌",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "消息不存在或不属于本人",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "首次已读时间",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOwnerMessageRead"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "ownerBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/operators/{tenantId}/members/{ownerId}/activity" : {
       "get" : {
         "tags" : [ "运营商会员名单" ],
@@ -12006,6 +12182,98 @@
   },
   "components" : {
     "schemas" : {
+      "ApiResponseOwnerMessagePage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OwnerMessagePage"
+          }
+        }
+      },
+      "ApiResponseOwnerMessageRead" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OwnerMessageRead"
+          }
+        }
+      },
+      "OwnerMessage" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "CHARGING_STARTED", "CHARGING_ENDED", "PAYMENT", "REFUND" ]
+          },
+          "sourceId" : {
+            "type" : "string",
+            "description" : "同一消息类型下的记录编号；以字符串传递"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "occurredAt" : {
+            "type" : "integer",
+            "description" : "启动、结束或资金入账时间，Unix 毫秒",
+            "format" : "int64"
+          },
+          "readAt" : {
+            "type" : "integer",
+            "description" : "首次标记已读的 Unix 毫秒，未读为空",
+            "format" : "int64",
+            "nullable" : true
+          },
+          "amount" : {
+            "type" : "string",
+            "description" : "已入账金额，元，两位小数字符串；非资金消息为空",
+            "nullable" : true
+          }
+        }
+      },
+      "OwnerMessagePage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OwnerMessage"
+            }
+          },
+          "unreadCount" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "nextCursor" : {
+            "type" : "string",
+            "description" : "原样传给下一页的 cursor；末页为空",
+            "nullable" : true
+          }
+        }
+      },
+      "OwnerMessageRead" : {
+        "type" : "object",
+        "properties" : {
+          "readAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "ApiResponseMemberActivityPage" : {
         "type" : "object",
         "properties" : {

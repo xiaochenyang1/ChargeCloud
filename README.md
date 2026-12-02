@@ -2,14 +2,14 @@
 
 业务服务直接连接本机 MySQL。当前交付覆盖运营商入驻与站点授权、设备建档与计费、H5 找站与扫码建单、MQTT 启停与计量、账单核算、优惠券、支付退款及钱包。会员支持购买与续费、套餐赠分赠券、充电积分、公开等级说明、成长值规则与流水；车主可查个人等级和升级进度，运营商可按同一等级筛选自己的会员名单。财务支持运营商每日对账、日报、月报和 Excel 导出。完整清单及待验收项见[开发进度](backend/docs/后端开发进度.md)。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
-当前版本为 V53「租户内车主业务动态」，沿用 Flyway V37。Apifox 同步状态见本文末尾。
+当前版本为 V54「H5 站内消息中心」，新增 Flyway V38。Apifox 同步状态见本文末尾。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
 3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。V37 为设备新增维护开关，旧设备默认关闭维护。若有多个业务实例，须全部升级后再启用维护；旧实例不会拦截新订单。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。V53 的 `version` 从 `1` 到 `37` 应各有一条记录，`success` 均为 `1`。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。V54 的 `version` 从 `1` 到 `38` 应各有一条记录，`success` 均为 `1`。先启动新版业务服务并完成 V38，再使用新版 H5 的消息中心。
 
 ```sql
 SELECT version, description, success
@@ -49,6 +49,7 @@ ORDER BY installed_rank;
 | [V35 登录审计](backend/star-charge-server/src/main/resources/db/migration/V35__operator_login_audit.sql) | 为 `sys_login_log` 增加可空账号和租户快照、归属约束及时间索引，不推断旧记录。 |
 | [V36 访问与异常日志](backend/star-charge-server/src/main/resources/db/migration/V36__operator_request_audit.sql) | 新建 `sys_admin_request_log`，按租户和时间查询，按时间分批清理。 |
 | [V37 设备维护](backend/star-charge-server/src/main/resources/db/migration/V37__device_maintenance.sql) | 为设备新增维护开关，旧设备默认关闭。 |
+| [V38 站内消息已读](backend/star-charge-server/src/main/resources/db/migration/V38__owner_message_reads.sql) | 建立车主消息的首次已读记录，不改原有订单、支付和退款数据。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -365,6 +366,10 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 ## 在后台发布会员积分规则
 
 运营商管理员登录，在「站点管理 → 本运营商 → 会员积分规则」查看当前规则和发布历史。点「发布新版本」，填写每满 1 元的分值（0–100 的整数，0 表示暂停），选择立即生效或指定北京时间；确认后不能修改或撤回。可以在一条预约规则生效前再发布立即规则，预约仍会按原定时间生效。多人同时发布时，若提示规则已更新，请先刷新并核对再发布。站长和其他运营商不能代为配置。
+
+## 在 H5 查看站内消息
+
+进入「车主账户 → 消息中心」。未登录时，可从该页登录后返回。列表显示本人的充电开始、结束、付款入账和退款入账消息；点击「查看订单」回到原单，点击「标记已读」才改变未读数，刷新后仍保留已读状态。历史上已有的业务记录也可以查看，初始为未读。这个版本不发送短信、系统推送或微信通知。[接口与迁移](backend/README.md#车主站内消息)
 
 ## 在 H5 查看我的钱包
 

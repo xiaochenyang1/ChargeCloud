@@ -79,6 +79,11 @@ const router = createRouter({
       component: () => import("./OwnerWallet.vue"),
     },
     {
+      path: "/messages",
+      meta: { tab: "/account", title: "消息中心" },
+      component: () => import("./OwnerMessages.vue"),
+    },
+    {
       path: "/growth",
       meta: { tab: "/account", title: "我的成长值" },
       component: () => import("./OwnerGrowth.vue"),

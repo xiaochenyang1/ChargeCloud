@@ -86,6 +86,8 @@ const returnPage = computed(() => {
     };
   if (returnOrder.value || route.query.orders === "1")
     return { path: returnOrder.value || "/orders", label: "返回我的订单" };
+  if (route.query.messages === "1")
+    return { path: "/messages", label: "返回消息中心" };
   if (route.query.wallet === "1")
     return { path: wallet.value, label: "返回我的钱包" };
   if (route.query.points === "1")
@@ -128,6 +130,7 @@ const returnPage = computed(() => {
 });
 const services = [
   { to: "/orders", label: "我的充电订单", icon: "orders-o" },
+  { to: "/messages", label: "消息中心", icon: "bell" },
   { to: "/wallet", label: "我的钱包", icon: "balance-o" },
   { to: "/memberships", label: "我的会员", icon: "vip-card-o" },
   { to: "/membership-progress", label: "我的会员等级", icon: "award-o" },

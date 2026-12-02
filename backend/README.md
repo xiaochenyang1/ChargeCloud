@@ -588,6 +588,17 @@ Flyway V18 在现有业务库创建 `member_purchase` 一张表，包含购买�
 
 规则发布与会员的充电实付入账按运营商锁协调；按本地首次入账毫秒（不是渠道付款时间或创建订单时间）选取当时已发布且 `effectiveAt ≤ recordedAt` 的最近生效版本，同毫秒取较高版本。版本不可修改、删除或追溯生效；以后预约的版本不会被提前发布的立即规则覆盖。规则和操作审计在同一事务写入。[V22 迁移](star-charge-server/src/main/resources/db/migration/V22__operator_point_rule_versions.sql) · [后台使用步骤](../README.md#在后台发布会员积分规则)
 
+## 车主站内消息
+
+V54 首版复用已有充电订单及支付退款入账记录，只查登录车主本人，使用 `ownerBearer`，两个接口均返回 `Cache-Control: no-store`。
+
+| 接口 | 行为 |
+| --- | --- |
+| `GET /api/v1/owners/messages` | 按业务时间倒序分页；同毫秒按类型和记录编号倒序。`size` 默认 20、范围 1–100，以 `nextCursor` 续页；`unreadCount` 为全部未读数，不受分页影响，不自动标记已读。 |
+| `PUT /api/v1/owners/messages/{kind}/{sourceId}/read` | 用列表的 `kind` 和字符串 `sourceId` 标记单条消息，无请求体；重复或并发提交返回同一首次 `readAt`。不存在或非本人返回 404。 |
+
+`CHARGING_STARTED`、`CHARGING_ENDED` 取已有开始及结束时间，后者须有已开始记录；`PAYMENT`、`REFUND` 只取成功入账流水。金额为两位小数字符串，非资金消息为空，不返回支付渠道交易号。旧业务记录直接可查，不回填或伪造消息。升级 [Flyway V38](star-charge-server/src/main/resources/db/migration/V38__owner_message_reads.sql)，只保存首次已读状态，不改变资金或充电流程；尚不含活动、系统通知、设备异常通知和外部推送。[契约](docs/openapi.json)
+
 ## 车主钱包交易明细
 
 `GET /api/v1/owners/wallet` 使用车主 `ownerBearer` 令牌，身份取自当前登录账号。`tenantId` 可限定运营商，`kind` 可选 `PAYMENT`（充电实付）、`MEMBERSHIP`（会员实付）、`DISCOUNT`（优惠抵扣）或 `REFUND`（已入账的原路退款）。`size` 默认 20，范围 1 至 100。翻页时把上次的 `nextCursor` 原样传入 `cursor`，并沿用原筛选。未登录或账号停用返回 401，无效游标或筛选参数返回 400。
