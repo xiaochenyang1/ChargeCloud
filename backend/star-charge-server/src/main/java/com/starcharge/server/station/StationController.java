@@ -16,6 +16,7 @@ import javax.validation.constraints.Digits;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
 import javax.validation.constraints.NotNull;
+import javax.validation.constraints.Pattern;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class StationController {
     private static final String GUN_FILTER = "最少空闲枪数，0 表示不限制；同时填功率时，只有达到该功率的空闲枪计数。";
     private static final String POWER_FILTER = "空闲枪最低额定功率（kW，最多两位小数），0 表示不限制。只填功率时至少须有 1 把空闲枪达标。";
+    private static final String REGION_FILTER = "六位省、市或区县编号，省略不限。省市包含下属区划；可唯一识别的旧城市名只参与省市级筛选。";
     private final StationService service;
 
     private final StationPricing pricing;
@@ -65,8 +67,10 @@ public class StationController {
             @RequestParam(name = "size", defaultValue = "20") @Min(1) @Max(100) int size,
             @Parameter(description = GUN_FILTER) @RequestParam(name = "minAvailableGuns", defaultValue = "0") @Min(0) @Max(100) int minAvailableGuns,
             @Parameter(description = POWER_FILTER) @RequestParam(name = "minPowerKw", defaultValue = "0")
-            @DecimalMin("0") @DecimalMax("99999.99") @Digits(integer = 5, fraction = 2) BigDecimal minPowerKw) {
-        return ApiResponse.success(service.list(afterId, size, minAvailableGuns, minPowerKw));
+            @DecimalMin("0") @DecimalMax("99999.99") @Digits(integer = 5, fraction = 2) BigDecimal minPowerKw,
+            @Parameter(description = REGION_FILTER) @RequestParam(name = "regionCode", required = false)
+            @Pattern(regexp = "^[0-9]{6}$") String regionCode) {
+        return ApiResponse.success(service.list(afterId, size, minAvailableGuns, minPowerKw, regionCode));
     }
 
     @PostMapping(value = "/api/v1/stations/nearby", consumes = "application/json", produces = "application/json")
@@ -75,7 +79,7 @@ public class StationController {
     public ResponseEntity<ApiResponse<List<NearbyStation>>> nearby(@RequestBody @Valid NearbyStationQuery query) {
         Integer minAvailableGuns = query.minAvailableGuns == null ? null : query.minAvailableGuns.intValueExact();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(ApiResponse.success(service.nearby(query.longitude, query.latitude, minAvailableGuns, query.minPowerKw)));
+                .body(ApiResponse.success(service.nearby(query.longitude, query.latitude, minAvailableGuns, query.minPowerKw, query.regionCode)));
     }
 
     public static class NearbyStationQuery {
@@ -94,5 +98,9 @@ public class StationController {
         @DecimalMin("0") @DecimalMax("99999.99") @Digits(integer = 5, fraction = 2)
         @Schema(description = POWER_FILTER, defaultValue = "0")
         public BigDecimal minPowerKw;
+
+        @Pattern(regexp = "^[0-9]{6}$")
+        @Schema(description = REGION_FILTER, example = "330100")
+        public String regionCode;
     }
 }

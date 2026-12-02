@@ -16,14 +16,16 @@ public class StationService {
     private static final int NEARBY_LIMIT = 20;
     private final StationMapper mapper;
     private final StationPricing pricing;
+    private final StationRegions regions;
 
-    public StationService(StationMapper mapper, StationPricing pricing) {
+    public StationService(StationMapper mapper, StationPricing pricing, StationRegions regions) {
         this.mapper = mapper;
         this.pricing = pricing;
+        this.regions = regions;
     }
 
-    public StationPage<ListedStation> list(long afterId, int size, int minAvailableGuns, BigDecimal minPowerKw) {
-        List<ListedStation> stations = mapper.findPublicStations(afterId, size + 1, new Filter(minAvailableGuns, minPowerKw));
+    public StationPage<ListedStation> list(long afterId, int size, int minAvailableGuns, BigDecimal minPowerKw, String regionCode) {
+        List<ListedStation> stations = mapper.findPublicStations(afterId, size + 1, new Filter(minAvailableGuns, minPowerKw, regions.find(regionCode)));
         return StationPage.from(stations, size);
     }
 
@@ -37,20 +39,22 @@ public class StationService {
         return detail;
     }
 
-    public List<NearbyStation> nearby(BigDecimal longitude, BigDecimal latitude, Integer minAvailableGuns, BigDecimal minPowerKw) {
+    public List<NearbyStation> nearby(BigDecimal longitude, BigDecimal latitude, Integer minAvailableGuns, BigDecimal minPowerKw, String regionCode) {
         double latitudeSpan = Math.toDegrees(NEARBY_RADIUS_METERS / EARTH_RADIUS_METERS);
         return mapper.findNearbyStations(longitude, latitude, latitude.doubleValue() - latitudeSpan,
                 latitude.doubleValue() + latitudeSpan, EARTH_RADIUS_METERS, NEARBY_RADIUS_METERS, NEARBY_LIMIT,
-                new Filter(minAvailableGuns, minPowerKw));
+                new Filter(minAvailableGuns, minPowerKw, regions.find(regionCode)));
     }
 
     static class Filter {
         final int minimum;
         final BigDecimal power;
+        final StationRegions.Region region;
 
-        Filter(Integer minAvailableGuns, BigDecimal minPowerKw) {
+        Filter(Integer minAvailableGuns, BigDecimal minPowerKw, StationRegions.Region region) {
             power = minPowerKw == null ? BigDecimal.ZERO : minPowerKw;
             minimum = Math.max(minAvailableGuns == null ? 0 : minAvailableGuns, power.signum());
+            this.region = region;
         }
     }
 }

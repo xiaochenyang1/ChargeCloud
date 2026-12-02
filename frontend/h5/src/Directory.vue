@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { Button as VanButton, Icon as VanIcon } from "vant";
 import PriceQuote from "./PriceQuote.vue";
+import StationRegionFilter from "./StationRegionFilter.vue";
 import type { CurrentPrice } from "../../shared/pricing";
 import {
   api,
@@ -11,9 +12,9 @@ import {
   type ResponseBody,
 } from "../../shared/api";
 type DirectoryStation = ListedStation & { distanceMeters?: number };
-type Filters = { minAvailableGuns: number; minPowerKw: number };
+type Filters = { minAvailableGuns: number; minPowerKw: number; regionCode: string };
 type Position = { longitude: number; latitude: number };
-const noFilters: Filters = { minAvailableGuns: 0, minPowerKw: 0 };
+const noFilters: Filters = { minAvailableGuns: 0, minPowerKw: 0, regionCode: "" };
 const gunOptions = [1, 2, 3, 5];
 const powerOptions = [7, 30, 60, 120, 180];
 const draft = ref({ ...noFilters });
@@ -27,9 +28,9 @@ const nearbyRows = ref<DirectoryStation[] | null>(null),
   locationError = ref("");
 const rows = computed<DirectoryStation[]>(() => nearbyRows.value ?? directoryRows.value);
 const appliedFilters = computed(() => nearbyRows.value === null ? directoryFilters.value : nearbyFilters.value);
-const filtered = computed(() => !!(appliedFilters.value.minAvailableGuns || appliedFilters.value.minPowerKw));
+const filtered = computed(() => !!(appliedFilters.value.minAvailableGuns || appliedFilters.value.minPowerKw || appliedFilters.value.regionCode));
 const filterChanged = computed(() => draft.value.minAvailableGuns !== appliedFilters.value.minAvailableGuns ||
-  draft.value.minPowerKw !== appliedFilters.value.minPowerKw);
+  draft.value.minPowerKw !== appliedFilters.value.minPowerKw || draft.value.regionCode !== appliedFilters.value.regionCode);
 const priceStation = ref(""),
   price = ref<CurrentPrice | null>(null),
   priceBusy = ref(false),
@@ -37,8 +38,9 @@ const priceStation = ref(""),
 let priceRequest = 0;
 let active = true;
 let nearbyPosition: Position | null = null;
-function requestFilters({ minAvailableGuns, minPowerKw }: Filters) {
-  return { ...(minAvailableGuns ? { minAvailableGuns } : {}), ...(minPowerKw ? { minPowerKw } : {}) };
+function requestFilters({ minAvailableGuns, minPowerKw, regionCode }: Filters) {
+  return { ...(minAvailableGuns ? { minAvailableGuns } : {}), ...(minPowerKw ? { minPowerKw } : {}),
+    ...(regionCode ? { regionCode } : {}) };
 }
 function clearPrice() {
   priceRequest++;
@@ -207,8 +209,9 @@ onBeforeUnmount(() => { active = false; nearbyPosition = null; });
           <option v-for="power in powerOptions" :key="power" :value="power">{{ power }} kW 及以上</option>
         </select>
       </label>
+      <StationRegionFilter v-model="draft.regionCode" :disabled="busy || locating" />
       <van-button round plain size="small" native-type="submit" :disabled="busy || locating || !filterChanged">应用筛选</van-button>
-      <small>同时筛选时，只统计达到所选功率的空闲枪。空闲状态可能变化，不预留枪位。</small>
+      <small>地区可只选上级。空闲枪须达到所选功率，查询不预留枪位。</small>
     </form>
     <p v-if="locationError" class="state error" role="alert">{{ locationError }}{{ nearbyRows === null ? "可继续浏览站点列表。" : "已保留上次查询结果。" }}</p>
     <p v-if="nearbyRows === null && error" role="alert" class="state error">{{ error }}</p>
@@ -391,12 +394,14 @@ onBeforeUnmount(() => { active = false; nearbyPosition = null; });
   color: var(--muted);
   font-size: 13px;
 }
-.station-filters label {
+.station-filters label,
+.station-filters :deep(.region-fields label) {
   flex: 1 1 105px;
   display: grid;
   gap: 4px;
 }
-.station-filters select {
+.station-filters select,
+.station-filters :deep(.region-fields select) {
   width: 100%;
   min-height: 36px;
   padding: 4px 6px;

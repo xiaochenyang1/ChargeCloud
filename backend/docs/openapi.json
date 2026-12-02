@@ -6226,6 +6226,15 @@
             "type" : "number",
             "default" : 0
           }
+        }, {
+          "name" : "regionCode",
+          "in" : "query",
+          "description" : "六位省、市或区县编号，省略不限。省市包含下属区划；可唯一识别的旧城市名只参与省市级筛选。",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^[0-9]{6}$",
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "400" : {
@@ -15315,6 +15324,12 @@
             "type" : "number",
             "description" : "空闲枪最低额定功率（kW，最多两位小数），0 表示不限制。只填功率时至少须有 1 把空闲枪达标。",
             "default" : 0
+          },
+          "regionCode" : {
+            "pattern" : "^[0-9]{6}$",
+            "type" : "string",
+            "description" : "六位省、市或区县编号，省略不限。省市包含下属区划；可唯一识别的旧城市名只参与省市级筛选。",
+            "example" : "330100"
           }
         }
       },

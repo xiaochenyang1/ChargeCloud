@@ -28,9 +28,13 @@ public interface StationMapper {
     String FILTER = "<if test='filter.minimum > 0'> AND (SELECT COUNT(*) FROM charge_device d " +
             "JOIN charge_gun g ON g.device_id=d.id " + ORDER_OCCUPANCY +
             "WHERE d.station_id=s.id AND " + AVAILABLE + " AND g.max_power_kw &gt;= #{filter.power}) &gt;= #{filter.minimum} </if>";
+    String REGION_FILTER = "<if test='filter.region != null'> AND (s.city=#{filter.region.label} " +
+            "<if test='filter.region.descendants != null'> OR s.city LIKE #{filter.region.descendants} ESCAPE '!' </if>" +
+            "<if test='!filter.region.legacyNames.isEmpty()'> OR s.city IN " +
+            "<foreach collection='filter.region.legacyNames' item='name' open='(' separator=',' close=')'>#{name}</foreach></if>) </if>";
 
     @Select("<script>SELECT " + STATION_COLUMNS + EQUIPMENT_COLUMNS + "FROM (SELECT " + STATION_COLUMNS +
-            PUBLIC_STATIONS + "AND s.id &gt; #{afterId} " + FILTER + "ORDER BY s.id LIMIT #{limit}" +
+            PUBLIC_STATIONS + "AND s.id &gt; #{afterId} " + REGION_FILTER + FILTER + "ORDER BY s.id LIMIT #{limit}" +
             EQUIPMENT_JOINS + " ORDER BY s.id</script>")
     @ConstructorArgs({
         @Arg(column = "id", javaType = long.class, id = true),
@@ -80,7 +84,7 @@ public interface StationMapper {
             "COS(RADIANS(#{latitude})) * COS(RADIANS(s.latitude)) * " +
             "POWER(SIN(RADIANS(s.longitude - #{longitude}) / 2), 2)))) AS distance_meters" + PUBLIC_STATIONS +
             "AND s.latitude BETWEEN -90 AND 90 AND s.latitude BETWEEN #{minLatitude} AND #{maxLatitude} " +
-            "AND s.longitude BETWEEN -180 AND 180 " + FILTER + ") nearby WHERE distance_meters &lt;= #{radius} " +
+            "AND s.longitude BETWEEN -180 AND 180 " + REGION_FILTER + FILTER + ") nearby WHERE distance_meters &lt;= #{radius} " +
             "ORDER BY distance_meters, id LIMIT #{limit}" + EQUIPMENT_JOINS +
             ", s.distance_meters ORDER BY s.distance_meters, s.id</script>")
     @ConstructorArgs({

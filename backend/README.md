@@ -672,16 +672,19 @@ curl -fsS http://localhost:8080/api/v1/stations/nearby \
   --data '{"longitude":120.15507,"latitude":30.27408}'
 ```
 
-响应为 `Cache-Control: no-store`，`data` 为数组（无匹配时为 `[]`）。仅返回 20 公里内有有效坐标、已发布且营业、运营商未停用的站点，上限 20 条。按原始直线距离升序，相同距离按站点 ID 升序；各站含普通公开字段以及四舍五入到米的 `distanceMeters`。普通目录分页和费率接口不变。
+响应为 `Cache-Control: no-store`，`data` 为数组（无匹配时为 `[]`）。仅返回 20 公里内有有效坐标、已发布且营业、运营商未停用的站点，上限 20 条。按原始直线距离升序，相同距离按站点 ID 升序；各站含普通公开字段以及四舍五入到米的 `distanceMeters`。
 
-### 公开站点枪位概况与筛选
+### 公开站点地区与枪位筛选
 
-`GET /api/v1/stations` 的查询参数与 `POST /api/v1/stations/nearby` 的 JSON 请求体支持同一组可选条件。省略或填 0 表示不限，非法值返回 `400 INVALID_PARAMETER`。
+`GET /api/v1/stations` 的查询参数与 `POST /api/v1/stations/nearby` 的 JSON 请求体支持同一组可选条件。省略表示不限，枪数和功率也可填 0。非法值返回 `400 INVALID_PARAMETER`。
 
 | 字段 | 取值与含义 |
 | --- | --- |
 | `minAvailableGuns` | 0–100 的整数，最少匹配空闲枪数。 |
 | `minPowerKw` | 0–99999.99，最多两位小数，空闲枪的最低额定功率。只填功率时至少一把空闲枪达标。 |
+| `regionCode` | 六位字符串，如 `"330100"`（杭州市）。省、市包含下级区划，区县只匹配本级；格式有效但区划不存在也返回 400。 |
+
+地区沿用后台 `@vant/area-data` 区划，与枪数和功率条件取交集。只存历史城市名的站点，只有在全国快照中能唯一对应市级时才参与相应省、市筛选，不推断区县。更新区划依赖时，在 `frontend/` 运行 `node scripts/station-region-data.mjs` 重新生成后端 `station-regions.json`，并运行前端快照一致性测试。
 
 两条接口都在分页或附近结果上限之前筛选。若同时填写两个条件，只有达到所选功率的空闲枪才计入匹配数量。返回的 `availability` 仍是全站查询时的概况：`deviceCount`、`gunCount` 为已登记数量；`availableGunCount` 仅计设备在线、心跳未过期、未维护、枪位上报 `IDLE` 且无活跃订单占用的枪；`maxAvailablePowerKw` 为其中最高额定功率，无空闲枪时为 `null`。查询不返回枪号、设备编号、二维码或订单信息，也不预留枪位。
 

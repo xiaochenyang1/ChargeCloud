@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   provinces,
   stationRegionLabel,
   stationRegionPath,
 } from "../src/stationRegions.ts";
+
+test("the backend region snapshot matches the installed region data", () => {
+  const script = fileURLToPath(new URL("../../scripts/station-region-data.mjs", import.meta.url));
+  const snapshot = new URL("../../../backend/star-charge-server/src/main/resources/station-regions.json", import.meta.url);
+  assert.equal(readFileSync(snapshot, "utf8"), execFileSync(process.execPath, [script], { encoding: "utf8" }));
+});
 
 test("every district fits the station city field and restores the same three selections", () => {
   assert.equal(provinces.length, 34);

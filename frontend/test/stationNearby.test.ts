@@ -153,3 +153,54 @@ it("reuses rounded coordinates only while filtering the nearby list", async () =
   expect(locate).toHaveBeenCalledTimes(2);
   expect(api.post).toHaveBeenLastCalledWith("/stations/nearby", { longitude: 120.12346, latitude: 30.98765 });
 });
+
+it("selects the deepest region, carries it across pages and clears children when the province changes", async () => {
+  const page = await open();
+  const province = page.get('select[name="province"]');
+  const city = page.get('select[name="city"]');
+  const district = page.get('select[name="district"]');
+  expect(city.attributes("disabled")).toBeDefined();
+  await province.setValue("330000");
+  await city.setValue("330100");
+  await district.setValue("330106");
+  expect(api.get).toHaveBeenCalledTimes(1);
+  api.get.mockResolvedValueOnce(reply({ items: [nearer], nextAfterId: "14" }));
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  expect(api.get).toHaveBeenLastCalledWith("/stations", { params: { afterId: "0", regionCode: "330106" } });
+  api.get.mockResolvedValueOnce(reply({ items: [], nextAfterId: null }));
+  await click("加载更多站点");
+  expect(api.get).toHaveBeenLastCalledWith("/stations", { params: { afterId: "14", regionCode: "330106" } });
+
+  await province.setValue("110000");
+  expect((city.element as HTMLSelectElement).value).toBe("");
+  expect((district.element as HTMLSelectElement).value).toBe("");
+  expect(district.attributes("disabled")).toBeDefined();
+  api.get.mockResolvedValueOnce(reply({ items: [], nextAfterId: null }));
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  expect(api.get).toHaveBeenLastCalledWith("/stations", { params: { afterId: "0", regionCode: "110000" } });
+  expect(locate).not.toHaveBeenCalled();
+});
+
+it("combines the applied region with nearby search and restores the directory selection on return", async () => {
+  locate.mockImplementation((success: PositionCallback) => success({ coords } as GeolocationPosition));
+  api.get.mockResolvedValueOnce(reply({ items: [ordinary], nextAfterId: null }));
+  api.post.mockResolvedValueOnce(reply([nearer])).mockResolvedValueOnce(reply([]));
+  const page = await open();
+  const province = page.get('select[name="province"]');
+  const city = page.get('select[name="city"]');
+  await province.setValue("330000");
+  await city.setValue("330100");
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  await click("查找附近站点");
+  expect(api.post).toHaveBeenLastCalledWith("/stations/nearby", { longitude: 120.12346, latitude: 30.98765, regionCode: "330100" });
+  await city.setValue("");
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  expect(locate).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenLastCalledWith("/stations/nearby", { longitude: 120.12346, latitude: 30.98765, regionCode: "330000" });
+  await click("查看全部站点");
+  expect((city.element as HTMLSelectElement).value).toBe("330100");
+});

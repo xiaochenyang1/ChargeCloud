@@ -210,6 +210,66 @@ class StationDirectoryTest {
     }
 
     @Test
+    void filtersByRegionBeforePagingAndMatchesOnlyUnambiguousLegacyCities() throws Exception {
+        db.update("UPDATE charge_station SET city='杭州市' WHERE id=14");
+        stationInRegion(15, "浙江省 / 杭州市 / 西湖区");
+        stationInRegion(16, "浙江省 / 杭州市 / 滨江区");
+        stationInRegion(17, "浙江省 / 宁波市 / 海曙区");
+        stationInRegion(18, "宁波");
+        stationInRegion(19, "浙江省外 / 杭州市 / 西湖区");
+        stationInRegion(20, "省直辖县");
+        stationInRegion(21, "河南省 / 省直辖县 / 济源市");
+        http.perform(get("/api/v1/stations").param("regionCode", "330000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id", contains("11", "14", "15", "16", "17", "18")));
+        http.perform(get("/api/v1/stations").param("regionCode", "330100").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id", contains("11", "14")))
+                .andExpect(jsonPath("$.data.nextAfterId").value("14"));
+        http.perform(get("/api/v1/stations").param("regionCode", "330100").param("afterId", "14"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id", contains("15", "16")))
+                .andExpect(jsonPath("$.data.nextAfterId").value(nullValue()));
+        http.perform(get("/api/v1/stations").param("regionCode", "330106"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[*].id", contains("15")));
+        http.perform(get("/api/v1/stations").param("regionCode", "419000"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[*].id", contains("21")));
+    }
+
+    @Test
+    void combinesRegionAndGunFiltersBeforeSelectingNearbyResults() throws Exception {
+        for (int id = 20; id <= 40; id++) stationInRegion(id, "吉林省 / 长春市 / 朝阳区");
+        stationInRegion(41, "北京市 / 朝阳区");
+        stationInRegion(42, "北京市 / 朝阳区");
+        stationInRegion(43, "北京");
+        db.update("UPDATE charge_station SET latitude=30.01 WHERE id=41");
+        device(41, 41, "ONLINE", 3600, false);
+        gun(411, 41, 120, "IDLE");
+        device(42, 42, "ONLINE", 3600, false);
+        gun(421, 42, 30, "IDLE");
+
+        nearby("{\"longitude\":120,\"latitude\":30,\"regionCode\":\"110105\",\"minPowerKw\":120}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[*].id", contains("41")));
+        nearby("{\"longitude\":120,\"latitude\":30,\"regionCode\":\"110100\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[*].id", contains("42", "43", "41")));
+    }
+
+    @Test
+    void rejectsMalformedOrUnlistedRegionCodes() throws Exception {
+        for (String region : new String[]{"", "33010", "3301%0", "999999"}) {
+            http.perform(get("/api/v1/stations").param("regionCode", region))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+            nearby("{\"longitude\":120,\"latitude\":30,\"regionCode\":\"" + region + "\"}")
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+    }
+
+    private void stationInRegion(int id, String region) {
+        addStation(id, "120", "30", "OPEN");
+        db.update("UPDATE charge_station SET city=? WHERE id=?", region, id);
+    }
+
+    @Test
     void showsPublicDetailsWithConnectorCountsAndOnlyTheEffectivePrice() throws Exception {
         db.update("UPDATE charge_station SET opening_hours='06:00–22:00', contact_phone='0571-55550000' WHERE id=11");
         device(101, 11, "ONLINE", 3600, false);
