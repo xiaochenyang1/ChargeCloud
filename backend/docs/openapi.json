@@ -5779,6 +5779,151 @@
         } ]
       }
     },
+    "/api/v1/admin/operators/{tenantId}/request-audit" : {
+      "get" : {
+        "tags" : [ "运营商接口访问与异常日志" ],
+        "summary" : "查询运营商接口访问与异常日志",
+        "description" : "仅本运营商管理员可查已确认归属的后台访问日志。按北京时间查询，含起止日最多 31 天，只返回最近 30 天记录。支持按请求方法、状态码及是否为服务端异常筛选，按日志编号倒序分页。",
+        "operationId" : "listOperatorRequestAudit",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "method",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE" ]
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 599,
+            "minimum" : 100,
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "errorsOnly",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "筛选条件无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或无管理权限",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "接口访问日志分页",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRequestAuditPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/operators/{tenantId}/reconciliation/{day}" : {
       "get" : {
         "tags" : [ "每日资金对账" ],
@@ -13563,6 +13708,72 @@
           },
           "nextAfterId" : {
             "type" : "string"
+          }
+        }
+      },
+      "ApiResponseRequestAuditPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RequestAuditPage"
+          }
+        }
+      },
+      "RequestAuditEntry" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "method" : {
+            "type" : "string"
+          },
+          "route" : {
+            "type" : "string",
+            "description" : "服务端匹配的路由模板，不含请求路径变量的值"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "durationMs" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "errorKind" : {
+            "type" : "string",
+            "nullable" : true,
+            "enum" : [ "SERVER_ERROR", "UNHANDLED_EXCEPTION" ]
+          },
+          "createdAt" : {
+            "type" : "string",
+            "description" : "请求结束时间，使用北京时间（+08:00）",
+            "format" : "date-time"
+          }
+        }
+      },
+      "RequestAuditPage" : {
+        "type" : "object",
+        "properties" : {
+          "operatorName" : {
+            "type" : "string"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RequestAuditEntry"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string",
+            "description" : "有更多记录时用作下一页的 beforeId",
+            "nullable" : true
           }
         }
       },

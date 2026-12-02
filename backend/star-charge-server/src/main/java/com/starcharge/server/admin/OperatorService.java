@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OperatorService {
-    private static final String MANAGED = " FROM operator_tenant t JOIN sys_admin_role g ON g.tenant_id=t.id " +
+    static final String MANAGED = " FROM operator_tenant t JOIN sys_admin_role g ON g.tenant_id=t.id " +
             "JOIN sys_role r ON r.id=g.role_id JOIN sys_admin a ON a.id=g.admin_id " +
             "WHERE a.id=? AND a.enabled=TRUE AND t.enabled=TRUE AND r.role_code='OPERATOR_ADMIN'";
     private static final String PLATFORM = "SELECT p.admin_id FROM sys_platform_admin p " +

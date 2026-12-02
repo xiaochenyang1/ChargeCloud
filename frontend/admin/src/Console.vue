@@ -202,6 +202,9 @@ onMounted(init);
             <router-link class="action" :to="`/operators/${operator.id}/login-audit`">
               登录审计
             </router-link>
+            <router-link class="action" :to="`/operators/${operator.id}/request-audit`">
+              访问与异常日志
+            </router-link>
           </div>
         </article>
       </section>

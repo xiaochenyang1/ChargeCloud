@@ -299,6 +299,14 @@ V44 新增 `GET /api/v1/admin/operators/{tenantId}/login-audit`，使用 `adminB
 
 [Flyway V35](star-charge-server/src/main/resources/db/migration/V35__operator_login_audit.sql) 新增可空 `admin_id`、`tenant_id`、归属约束和 `(tenant_id, create_time)` 索引，不回填。新版把事件时刻转换为北京时间后写入，响应包含 `+08:00`，不依赖数据库默认会话时区。先迁移，再升级全部业务实例；混合版本期间旧实例的事件仍留在原表，但不出现在租户查询中。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询运营商登录审计)
 
+## 运营商接口访问与异常日志
+
+V45 新增 `GET /api/v1/admin/operators/{tenantId}/request-audit`，使用 `adminBearer`，仅本运营商管理员可查询。`from`、`to` 为北京时间日期，含起止日最多 31 天；可按 `method`、`status` 和 `errorsOnly=true` 筛选。默认每页 50 条，`size` 允许 1–100；按 ID 倒序，使用 `nextBeforeId` 续页。
+
+- 只采集已认证的后台请求：运营商路由须通过运营商管理权限核验，站点路由须通过本站访问权限核验。归属根据请求进入控制器前的父资源授权确定，不代表子资源操作成功。无法归属、无权限的范围、审计读取、平台全局、H5、设备、支付通知及无匹配控制器的请求不纳入。
+- 仅存租户、请求方法、注册路由模板、HTTP 状态、耗时、异常分类和北京时间。不存实际 URL、请求参数、请求/响应正文、请求头、令牌、IP、账号名或异常消息/堆栈。普通 4xx 不是服务端异常；5xx 记 `SERVER_ERROR`，未处理异常记 `UNHANDLED_EXCEPTION`，若未形成 5xx 响应则按 500 归类。日志数据库访问失败时，原请求不因审计失败而中断，日志可能缺失。
+- [Flyway V36](star-charge-server/src/main/resources/db/migration/V36__operator_request_audit.sql) 新建 `sys_admin_request_log`，不回填历史。读取只返回最近 30 天；服务每分钟清理一批（最多 1000 条），积压时物理删除可能滞后。各业务实例升级后才会完整覆盖其符合条件的请求。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询运营商接口访问与异常日志)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)
