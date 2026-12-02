@@ -2,7 +2,7 @@
 
 业务服务直接连接本机 MySQL。当前交付覆盖运营商入驻与站点授权、设备建档与计费、H5 找站与扫码建单、MQTT 启停与计量、账单核算、优惠券、支付退款及钱包。会员支持购买与续费、套餐赠分赠券、充电积分、公开等级说明、成长值规则与流水；车主可查个人等级和升级进度，运营商可按同一等级筛选自己的会员名单。财务支持运营商每日对账、日报、月报和 Excel 导出。完整清单及待验收项见[开发进度](backend/docs/后端开发进度.md)。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
-当前工作区为 V43「统一操作审计查询」（Flyway V34）；远端 `main` 与 Apifox 为 V42「后台管理员管理」（Flyway V33）。
+当前工作区、远端 `main` 与 Apifox 均为 V43「统一操作审计查询」（Flyway V34）。
 
 ## 在 IDEA 中升级现有开发库
 
@@ -356,9 +356,7 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在已有 Apifox 项目更新接口
 
-[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支于 2026-12-02 同步至 V42。全量导出的 121 个 HTTP 操作、43 个分组已与 [V42 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/7738d4d131fbbf3c257c50252616bb60509d8f61/backend/docs/openapi.json)按方法、路径、分组核对；后台管理员管理的五个操作均保留 `adminBearer`。
-
-工作区的 [V43 OpenAPI](backend/docs/openapi.json) 含 122 个 HTTP 操作、44 个分组，本轮不导入 Apifox 云端。
+[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支于 2026-12-02 同步至 V43。全量导出的 122 个 HTTP 操作、44 个分组已与 [V43 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/925d8efcda82a7081b0b19f186e5bfed63f60bc2/backend/docs/openapi.json)按方法、路径、分组核对；新增操作审计接口保留 `adminBearer`。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 

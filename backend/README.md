@@ -289,7 +289,7 @@ V43 新增 `GET /api/v1/admin/operators/{tenantId}/operation-audit`。使用 `ad
 - 按日志 ID 倒序，默认 `size=50`，可填 1–100。有下一页时，沿用筛选条件并将 `nextBeforeId` 传给 `beforeId`。
 - 只返回归属本租户的关联身份和对象，不能用这些 ID 筛选跨租户数据。外部操作者或任一关联对象不可见时，操作说明也不返回。账号名是当前登录名，不是历史快照。
 
-[Flyway V34](star-charge-server/src/main/resources/db/migration/V34__operation_audit_index.sql) 只增加 `(tenant_id, create_time)` 索引。既有 `create_time` 是无时区的 `DATETIME`，接口将其按 `+08:00` 解释和返回。上线前确认历史日志按北京时间存储，且写入日志的 MySQL 会话使用相同时间口径；如有混用，不应直接把历史值当成北京时间。工作区 OpenAPI 为 V43，远端和 Apifox 仍是 V42。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询运营商操作审计)
+[Flyway V34](star-charge-server/src/main/resources/db/migration/V34__operation_audit_index.sql) 只增加 `(tenant_id, create_time)` 索引。既有 `create_time` 是无时区的 `DATETIME`，接口将其按 `+08:00` 解释和返回。上线前确认历史日志按北京时间存储，且写入日志的 MySQL 会话使用相同时间口径；如有混用，不应直接把历史值当成北京时间。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询运营商操作审计)
 
 ## 车主订单与设备启动协议
 
