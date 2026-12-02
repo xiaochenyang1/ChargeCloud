@@ -436,7 +436,7 @@ class AdminAccessTest {
                 }
                 if (Arrays.asList("exportFinancialReport", "exportStationOperations", "exportOperatorOperations", "exportStationUtilization",
                         "exportStationTariffAnalysis", "exportStationCouponAnalysis", "exportOperatorMemberConversion",
-                        "exportOperatorCustomerGrowth", "exportStationFaultStatistics").contains(operationId)) {
+                        "exportOperatorCustomerGrowth", "exportStationFaultStatistics", "exportAdminChargingOrders").contains(operationId)) {
                     JsonNode binary = operation.at("/responses/200/content").path(com.starcharge.server.admin.FinancialReportController.XLSX).path("schema");
                     assertEquals("string", binary.path("type").asText());
                     assertEquals("binary", binary.path("format").asText());

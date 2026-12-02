@@ -331,6 +331,18 @@ V48 新增 `PUT /api/v1/admin/stations/{stationId}/devices/{deviceId}/maintenanc
 
 [Flyway V37](star-charge-server/src/main/resources/db/migration/V37__device_maintenance.sql) 为 `charge_device` 新增默认关闭的开关，不改变旧设备的连接状态或枪位。多实例部署先迁移、再升级全部可接单实例，完成后再开放维护开关。[接口契约](docs/openapi.json)
 
+## 后台充电订单查询与导出
+
+V49 新增以下只读接口，均使用 `adminBearer`。列表、详情与导出只读当前账号获授权的站点；运营商管理员可读本运营商站点，站长须有对应站点授权，平台角色本身不授予订单明细权限。越权指定站点或订单返回 `404`。
+
+| 接口 | 用法 |
+| --- | --- |
+| `GET /api/v1/admin/orders` | 必填 `from`、`to`（北京时间自然日，含起止日，按订单创建时间，最多 31 天）。可按 `stationId`、`ownerId`、`orderNo`、`state`、`paymentState` 筛选，订单号和车主编号为精确匹配。不指定站点查全部已授权站点。按订单内部 ID 倒序，下一页传 `nextBeforeId` 为 `beforeId`，`size` 默认 30、最多 100。 |
+| `GET /api/v1/admin/orders/{orderNo}` | 读取订单快照、创建／启停时间、出账电量、应付与本地实收。不返回手机号、二维码令牌或渠道交易编号。 |
+| `GET /api/v1/admin/orders/export` | 按相同筛选导出 Excel，不使用页游标。最多 2000 条，超出返回 `400 ORDER_EXPORT_LIMIT`，不截断。 |
+
+支付状态与订单状态分别筛选：`UNBILLED` 未出账，`FREE` 零元账单，`UNPAID` 未付款且没有待确认支付单，`PENDING` 渠道待确认，`PAID` 已有本地入账记录。实收未扣退款；列表和详情用字符串传输金额和编号，避免精度丢失。未出账字段为空，不补零。本版无 SQL 变更。[接口契约](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)
