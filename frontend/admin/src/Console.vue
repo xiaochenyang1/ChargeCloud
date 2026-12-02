@@ -268,6 +268,9 @@ onMounted(init);
                   <el-dropdown-item @click="$router.push(`/stations/${s.id}/device-alarms`)">
                     设备告警
                   </el-dropdown-item>
+                  <el-dropdown-item @click="$router.push(`/stations/${s.id}/device-operation-logs`)">
+                    设备操作日志
+                  </el-dropdown-item>
                   <el-dropdown-item @click="$router.push(`/stations/${s.id}/fault-tickets`)">
                     故障工单
                   </el-dropdown-item>

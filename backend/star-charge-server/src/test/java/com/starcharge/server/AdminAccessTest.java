@@ -377,6 +377,15 @@ class AdminAccessTest {
         assertTrue(requestAudit.path("responses").has("404"));
         assertEquals("运营商接口访问与异常日志", requestAudit.at("/tags/0").asText());
         assertEquals("date-time", spec.at("/components/schemas/RequestAuditEntry/properties/createdAt/format").asText());
+        JsonNode deviceLogs = paths.get("/api/v1/admin/stations/{stationId}/device-operation-logs");
+        assertEquals(1, deviceLogs.size());
+        assertTrue(deviceLogs.at("/get/security/0").has("adminBearer"));
+        assertTrue(deviceLogs.at("/get/responses").has("404"));
+        assertEquals("站点设备操作日志", deviceLogs.at("/get/tags/0").asText());
+        JsonNode deviceEntry = spec.at("/components/schemas/DeviceOperationEntry/properties");
+        assertTrue(deviceEntry.at("/stopCompletedAt/nullable").asBoolean());
+        assertEquals("date-time", deviceEntry.at("/lastReceiptAt/format").asText());
+        assertFalse(deviceEntry.has("evidence"));
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());

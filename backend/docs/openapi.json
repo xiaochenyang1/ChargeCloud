@@ -10022,6 +10022,144 @@
         } ]
       }
     },
+    "/api/v1/admin/stations/{stationId}/device-operation-logs" : {
+      "get" : {
+        "tags" : [ "站点设备操作日志" ],
+        "summary" : "查询站点设备启停操作日志",
+        "description" : "运营商管理员和本站获授权的站长可查询现有启停记录。按指令请求的北京时间筛选，含起止日最多 31 天。回执为查询时已归档的汇总，不代表实时枪位或供电状态；接口不会下发指令。",
+        "operationId" : "listDeviceOperationLogs",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "action",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "START", "STOP" ]
+          }
+        }, {
+          "name" : "deviceCode",
+          "in" : "query",
+          "description" : "订单中的设备编号快照；非模糊匹配",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 64,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        }, {
+          "name" : "before",
+          "in" : "query",
+          "description" : "上一页返回的 nextBefore",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 64,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "筛选条件无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "设备启停操作日志分页",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDeviceOperationPage"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "站点不存在或无本站权限",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/fault-statistics" : {
       "get" : {
         "tags" : [ "站点设备故障统计" ],
@@ -13708,6 +13846,104 @@
           },
           "nextAfterId" : {
             "type" : "string"
+          }
+        }
+      },
+      "ApiResponseDeviceOperationPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/DeviceOperationPage"
+          }
+        }
+      },
+      "DeviceOperationEntry" : {
+        "type" : "object",
+        "properties" : {
+          "action" : {
+            "type" : "string",
+            "enum" : [ "START", "STOP" ]
+          },
+          "commandId" : {
+            "type" : "string"
+          },
+          "orderNo" : {
+            "type" : "string"
+          },
+          "sessionId" : {
+            "type" : "string"
+          },
+          "deviceCode" : {
+            "type" : "string"
+          },
+          "gunNo" : {
+            "type" : "string"
+          },
+          "requestedAt" : {
+            "type" : "string",
+            "description" : "启动取订单创建时间，停止取停充请求时间；均为北京时间",
+            "format" : "date-time"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "dispatchCount" : {
+            "type" : "integer",
+            "description" : "服务端登记的下发次数，含会话状态查询；不证明设备已接收或已执行",
+            "format" : "int32"
+          },
+          "lastDispatchAt" : {
+            "type" : "string",
+            "description" : "最近登记下发时间；无登记时为空",
+            "format" : "date-time",
+            "nullable" : true
+          },
+          "acknowledged" : {
+            "type" : "boolean",
+            "description" : "是否登记设备接收确认（ACK）；不代表执行结果"
+          },
+          "receiptCount" : {
+            "type" : "integer",
+            "description" : "归档的去重回执数，包括未知结果或未通过状态核对的回执",
+            "format" : "int64"
+          },
+          "lastReceiptAt" : {
+            "type" : "string",
+            "description" : "最近归档回执的服务端接收时间",
+            "format" : "date-time",
+            "nullable" : true
+          },
+          "stopCompletedAt" : {
+            "type" : "string",
+            "description" : "停止指令关联会话经核对的结束事件时间；启动或未确认结束时为空",
+            "format" : "date-time",
+            "nullable" : true
+          }
+        }
+      },
+      "DeviceOperationPage" : {
+        "type" : "object",
+        "properties" : {
+          "stationName" : {
+            "type" : "string"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DeviceOperationEntry"
+            }
+          },
+          "nextBefore" : {
+            "type" : "string",
+            "description" : "有更早日志时传回下一页的 before 参数，保持原筛选条件",
+            "nullable" : true
           }
         }
       },

@@ -307,6 +307,14 @@ V45 新增 `GET /api/v1/admin/operators/{tenantId}/request-audit`，使用 `admi
 - 仅存租户、请求方法、注册路由模板、HTTP 状态、耗时、异常分类和北京时间。不存实际 URL、请求参数、请求/响应正文、请求头、令牌、IP、账号名或异常消息/堆栈。普通 4xx 不是服务端异常；5xx 记 `SERVER_ERROR`，未处理异常记 `UNHANDLED_EXCEPTION`，若未形成 5xx 响应则按 500 归类。日志数据库访问失败时，原请求不因审计失败而中断，日志可能缺失。
 - [Flyway V36](star-charge-server/src/main/resources/db/migration/V36__operator_request_audit.sql) 新建 `sys_admin_request_log`，不回填历史。读取只返回最近 30 天；服务每分钟清理一批（最多 1000 条），积压时物理删除可能滞后。各业务实例升级后才会完整覆盖其符合条件的请求。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询运营商接口访问与异常日志)
 
+## 站点设备操作日志
+
+V46 新增 `GET /api/v1/admin/stations/{stationId}/device-operation-logs`，使用 `adminBearer`。仅本运营商管理员及获授权站长可查；站点不存在或未授权均返回 `404`。`from`、`to` 为必填的北京时间日期，含起止日最多 31 天；可按 `action=START|STOP` 和完整 `deviceCode` 筛选。默认每页 50 条（范围 1–100），按请求时间、指令编号、操作类型倒序，续页保持筛选条件并将 `nextBefore` 原样传给 `before`。
+
+- 启动使用订单创建时间，停止使用停充请求时间；设备编号和枪号取订单快照，停止沿用启动会话。日期仅筛选指令请求，相关回执可在这个区间之后收到。
+- `dispatchCount` 是服务端登记下发的次数，含会话状态查询，不保证 MQTT 已送达；`acknowledged` 只表示已记录设备接收确认；`receiptCount` 是去重后的归档条数，含未知结果和未通过状态核对的回执。`stopCompletedAt` 独立显示已有的会话结束证据；没有证据时为空，并不说明设备当下仍在供电。
+- 复用 V9/V11 的订单、启停指令和回执，不新增 SQL，不修改业务状态和协议，也不返回回执正文、回执哈希、车主标识、心跳密钥或二维码令牌。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询站点设备操作日志)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)
