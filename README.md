@@ -395,7 +395,7 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 ## 在已有 Apifox 项目更新接口
 
-[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支于 2026-12-02 同步至 V50。全量导出的 131 个操作、50 个分组与 [V50 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/fa2b3ab21071e4e6f28c821ba2f7f77cd2b18235/backend/docs/openapi.json) 按方法、路径和分组核对一致；工作台接口保留 `adminBearer`、必填日期参数和响应结构。
+[原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支于 2026-12-02 同步至 V51。全量导出的 132 个操作、50 个分组与 [V51 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/162a72f3dcd61058afa534d833648ebb42773f19/backend/docs/openapi.json) 按方法、路径和分组核对一致；车主详情的 `adminBearer`、路径及分页参数、响应结构均已核对。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 
