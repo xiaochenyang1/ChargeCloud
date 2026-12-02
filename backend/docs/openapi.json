@@ -1145,6 +1145,141 @@
         } ]
       }
     },
+    "/api/v1/admin/operators/{tenantId}/login-audit" : {
+      "get" : {
+        "tags" : [ "运营商登录审计" ],
+        "summary" : "查询运营商登录审计",
+        "description" : "仅本运营商管理员可查。只返回事件发生时唯一归属于本租户的非平台账号的登录结果，不回填历史日志。日期按北京时间计算，含起止日最多 31 天；可按账号编号和登录结果筛选，按日志编号倒序分页。",
+        "operationId" : "listOperatorLoginAudit",
+        "parameters" : [ {
+          "name" : "tenantId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "adminId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "success",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "name" : "beforeId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "筛选条件无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "运营商不存在或无管理权限",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "登录审计分页",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLoginAuditPage"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/operators/{tenantId}/financial-reports/monthly/{month}" : {
       "get" : {
         "tags" : [ "财务报表" ],
@@ -14325,6 +14460,62 @@
           },
           "nextBeforeId" : {
             "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "ApiResponseLoginAuditPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/LoginAuditPage"
+          }
+        }
+      },
+      "LoginAuditEntry" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "adminId" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string",
+            "description" : "登录事件发生时的账号名，不因后续改名而变化"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "description" : "登录事件发生时间，使用北京时间（+08:00）",
+            "format" : "date-time"
+          }
+        }
+      },
+      "LoginAuditPage" : {
+        "type" : "object",
+        "properties" : {
+          "operatorName" : {
+            "type" : "string"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LoginAuditEntry"
+            }
+          },
+          "nextBeforeId" : {
+            "type" : "string",
+            "description" : "有更多记录时用作下一页的 beforeId",
             "nullable" : true
           }
         }

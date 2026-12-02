@@ -2,14 +2,14 @@
 
 业务服务直接连接本机 MySQL。当前交付覆盖运营商入驻与站点授权、设备建档与计费、H5 找站与扫码建单、MQTT 启停与计量、账单核算、优惠券、支付退款及钱包。会员支持购买与续费、套餐赠分赠券、充电积分、公开等级说明、成长值规则与流水；车主可查个人等级和升级进度，运营商可按同一等级筛选自己的会员名单。财务支持运营商每日对账、日报、月报和 Excel 导出。完整清单及待验收项见[开发进度](backend/docs/后端开发进度.md)。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
-当前工作区、远端 `main` 与 Apifox 均为 V43「统一操作审计查询」（Flyway V34）。
+当前工作区为 V44「登录审计查询」（Flyway V35）；远端 `main` 与 Apifox 为 V43「统一操作审计查询」（Flyway V34）。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
-3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。当前工作区从已有 V33 库升级时只新增操作审计索引，不改写历史日志。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。V43 的 `version` 从 `1` 到 `34` 应各有一条记录，`success` 均为 `1`。使用远端 V42 构建时，版本到 `33`。
+3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。当前工作区从已有 V34 库升级时增加登录审计归属列、约束和索引，不回填历史日志。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。V44 的 `version` 从 `1` 到 `35` 应各有一条记录，`success` 均为 `1`。使用远端 V43 构建时，版本到 `34`。
 
 ```sql
 SELECT version, description, success
@@ -46,6 +46,7 @@ ORDER BY installed_rank;
 | [V25 运营商会员等级](backend/star-charge-server/src/main/resources/db/migration/V25__operator_membership_levels.sql) | 按运营商保存整版等级名称、成长值门槛及说明；空版本撤回，H5 只读最新公开版本。 |
 | [V26 充电成长值](backend/star-charge-server/src/main/resources/db/migration/V26__membership_charging_growth.sql) | 按运营商保存成长值规则；按原支付和退款单唯一记账，退款沿用原规则。 |
 | [V34 操作审计](backend/star-charge-server/src/main/resources/db/migration/V34__operation_audit_index.sql) | 为 `sys_operation_log` 增加运营商与日志时间组合索引，不回填或改写日志。 |
+| [V35 登录审计](backend/star-charge-server/src/main/resources/db/migration/V35__operator_login_audit.sql) | 为 `sys_login_log` 增加可空账号和租户快照、归属约束及时间索引，不推断旧记录。 |
 
 ## 在全新 MySQL 库上启动
 
@@ -213,6 +214,10 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 用本运营商管理员登录后台，在运营商卡片点击「操作审计」。默认查询最近 7 个北京时间自然日，可以组合输入操作者、站点、目标账号编号及操作编码，单次最多 31 天。点击「加载更早日志」会沿用上一次提交的筛选条件。站长不能访问；页面只查询已留存的操作日志，不包含登录和访问日志。[接口与时间口径](backend/README.md#统一操作审计查询)
 
+## 查询运营商登录审计
+
+用本运营商管理员登录后台，在运营商卡片点击「登录审计」。默认查看最近 7 个北京时间自然日，支持按账号编号、成功或失败筛选，以及加载更早记录。只显示新版实例记录且登录时唯一归属于本运营商的后台账号事件；改名不会改变已记录的名称，旧日志不补录。[接口与迁移口径](backend/README.md#运营商登录审计查询)
+
 ## 在本机验证扫码启动充电
 
 1. 在运营后台选一个已发布、营业中且有生效费率的站点，进入「设备与充电枪」。按上一节启动设备服务和持续运行的模拟器，确认目标枪显示「在线」「空闲」。
@@ -357,6 +362,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 ## 在已有 Apifox 项目更新接口
 
 [原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支于 2026-12-02 同步至 V43。全量导出的 122 个 HTTP 操作、44 个分组已与 [V43 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/925d8efcda82a7081b0b19f186e5bfed63f60bc2/backend/docs/openapi.json)按方法、路径、分组核对；新增操作审计接口保留 `adminBearer`。
+
+工作区的 [V44 OpenAPI](backend/docs/openapi.json) 含 123 个操作、45 个分组，尚未导入 Apifox 云端。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 

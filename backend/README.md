@@ -291,6 +291,14 @@ V43 新增 `GET /api/v1/admin/operators/{tenantId}/operation-audit`。使用 `ad
 
 [Flyway V34](star-charge-server/src/main/resources/db/migration/V34__operation_audit_index.sql) 只增加 `(tenant_id, create_time)` 索引。既有 `create_time` 是无时区的 `DATETIME`，接口将其按 `+08:00` 解释和返回。上线前确认历史日志按北京时间存储，且写入日志的 MySQL 会话使用相同时间口径；如有混用，不应直接把历史值当成北京时间。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询运营商操作审计)
 
+## 运营商登录审计查询
+
+V44 新增 `GET /api/v1/admin/operators/{tenantId}/login-audit`，使用 `adminBearer`，仅本运营商管理员可查。`from`、`to` 必填（`YYYY-MM-DD`），含起止日，最多 31 天；可组合使用 `adminId` 与 `success=true|false`。按日志 ID 倒序，`size` 默认 50，可填 1–100；有下一页时沿用筛选条件并传入 `beforeId=nextBeforeId`。
+
+登录事务记录匹配到的后台账号编号、事件发生时的账号名和结果。只有当时唯一归属于一个运营商且不具备平台权限的账号，才记录可供该租户查询的归属。改名或调整授权不改变已写入的快照；未知账号、平台账号、共享账号及旧版本日志不进入租户查询。不记录密码、令牌或 IP，不改变原登录成功、失败和锁定行为。
+
+[Flyway V35](star-charge-server/src/main/resources/db/migration/V35__operator_login_audit.sql) 新增可空 `admin_id`、`tenant_id`、归属约束和 `(tenant_id, create_time)` 索引，不回填。新版把事件时刻转换为北京时间后写入，响应包含 `+08:00`，不依赖数据库默认会话时区。先迁移，再升级全部业务实例；混合版本期间旧实例的事件仍留在原表，但不出现在租户查询中。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询运营商登录审计)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)
