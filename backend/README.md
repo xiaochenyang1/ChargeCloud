@@ -315,6 +315,14 @@ V46 新增 `GET /api/v1/admin/stations/{stationId}/device-operation-logs`，使�
 - `dispatchCount` 是服务端登记下发的次数，含会话状态查询，不保证 MQTT 已送达；`acknowledged` 只表示已记录设备接收确认；`receiptCount` 是去重后的归档条数，含未知结果和未通过状态核对的回执。`stopCompletedAt` 独立显示已有的会话结束证据；没有证据时为空，并不说明设备当下仍在供电。
 - 复用 V9/V11 的订单、启停指令和回执，不新增 SQL，不修改业务状态和协议，也不返回回执正文、回执哈希、车主标识、心跳密钥或二维码令牌。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询站点设备操作日志)
 
+## 站点设备运行历史
+
+V47 新增 `GET /api/v1/admin/stations/{stationId}/devices/{deviceId}/runtime-history`，使用 `adminBearer`。仅本运营商管理员和获授权站长可读；设备必须属于路径指定站点，未授权、设备不匹配及不存在均返回 `404`。`from`、`to` 为北京时间自然日，含起止日最多 31 天。`group` 可选 `SESSION`、`METER`、`ALARM`；指定完整 `gunNo` 后不返回无枪号的整桩告警。
+
+- 按事件时间倒序，时间相同时按固定事件类型和来源标识续页。`size` 默认 50（范围 1–100），将 `nextBefore` 原样传给 `before` 并保持筛选条件。跨日记录按各事件发生日分别查询，不要求会话起止或告警发生/恢复在同一天。
+- 会话起止取订单已记录的事件时间；计量只显示有效采样和累计表读数、功率、电压、电流；告警以已记录的发生、恢复或超时核实为准。人工关闭不产生恢复事件，超时核实不代表硬件恢复，未采集时段不推断在线状态。
+- 只读复用 V9/V10/V29 已有记录，不新增 SQL 或采集，不返回车主信息、枪二维码、计价小计、回执正文或告警处理备注。[接口契约](docs/openapi.json) · [后台操作指南](../README.md#查询站点设备运行历史)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

@@ -1812,6 +1812,152 @@
         } ]
       }
     },
+    "/api/v1/admin/stations/{stationId}/devices/{deviceId}/runtime-history" : {
+      "get" : {
+        "tags" : [ "站点设备运行历史" ],
+        "summary" : "查询站点设备运行历史",
+        "description" : "查询指定设备的既有会话起止、有效计量采样、告警发生和恢复或核实记录。按事件的北京时间自然日筛选，含起止日最多 31 天；不补齐未采集数据，不代表实时状态。",
+        "operationId" : "listDeviceRuntimeHistory",
+        "parameters" : [ {
+          "name" : "stationId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "deviceId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "group",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "SESSION", "METER", "ALARM" ]
+          }
+        }, {
+          "name" : "gunNo",
+          "in" : "query",
+          "description" : "完整枪号；筛选时不返回无枪号的整桩告警",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 32,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        }, {
+          "name" : "before",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 64,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "筛选条件无效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Internal Server Error",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "未登录或登录失效",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "无本站权限，或站点/设备不存在或不匹配",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "设备历史事件倒序分页",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRuntimeHistoryPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "adminBearer" : [ ]
+        } ]
+      }
+    },
     "/api/v1/admin/stations/{stationId}/devices/{deviceId}" : {
       "get" : {
         "tags" : [ "充电设备" ],
@@ -13848,6 +13994,106 @@
             "type" : "string"
           }
         }
+      },
+      "ApiResponseRuntimeHistoryPage" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RuntimeHistoryPage"
+          }
+        }
+      },
+      "RuntimeEvent" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "SESSION_STARTED", "SESSION_ENDED", "METER_SAMPLE", "ALARM_OPENED", "ALARM_RESOLVED" ]
+          },
+          "eventId" : {
+            "type" : "string",
+            "description" : "与 kind 组合唯一的来源记录标识"
+          },
+          "occurredAt" : {
+            "type" : "string",
+            "description" : "事件发生时间，北京时间（+08:00）",
+            "format" : "date-time"
+          },
+          "gunNo" : {
+            "type" : "string",
+            "description" : "整桩告警时为空",
+            "nullable" : true
+          },
+          "orderNo" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "sessionId" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "alarmKind" : {
+            "type" : "string",
+            "description" : "仅告警事件有类型",
+            "nullable" : true
+          },
+          "verification" : {
+            "type" : "string",
+            "description" : "仅启停超时核实时给出核实结果，不表示硬件恢复",
+            "nullable" : true
+          },
+          "meter" : {
+            "$ref" : "#/components/schemas/RuntimeMeter"
+          }
+        }
+      },
+      "RuntimeHistoryPage" : {
+        "type" : "object",
+        "properties" : {
+          "stationName" : {
+            "type" : "string"
+          },
+          "deviceCode" : {
+            "type" : "string"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RuntimeEvent"
+            }
+          },
+          "nextBefore" : {
+            "type" : "string",
+            "description" : "下一页的 before 值；续页需保持原筛选条件",
+            "nullable" : true
+          }
+        }
+      },
+      "RuntimeMeter" : {
+        "type" : "object",
+        "properties" : {
+          "meterKwh" : {
+            "type" : "number",
+            "description" : "累计表读数（kWh），不是本次会话电量"
+          },
+          "powerKw" : {
+            "type" : "number"
+          },
+          "voltageV" : {
+            "type" : "number"
+          },
+          "currentA" : {
+            "type" : "number"
+          }
+        },
+        "description" : "仅有效计量采样事件包含读数",
+        "nullable" : true
       },
       "ApiResponseDeviceOperationPage" : {
         "type" : "object",

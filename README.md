@@ -2,14 +2,14 @@
 
 业务服务直接连接本机 MySQL。当前交付覆盖运营商入驻与站点授权、设备建档与计费、H5 找站与扫码建单、MQTT 启停与计量、账单核算、优惠券、支付退款及钱包。会员支持购买与续费、套餐赠分赠券、充电积分、公开等级说明、成长值规则与流水；车主可查个人等级和升级进度，运营商可按同一等级筛选自己的会员名单。财务支持运营商每日对账、日报、月报和 Excel 导出。完整清单及待验收项见[开发进度](backend/docs/后端开发进度.md)。后端使用 JDK 8、Maven 3.9，前端使用 Node.js 22 和 npm。
 
-当前工作区、远端 `main` 与 Apifox 均为 V46「设备操作日志」，仍使用 Flyway V36，无 SQL 变更。
+当前工作区为 V47「设备运行历史」；远端 `main` 与 Apifox 为 V46「设备操作日志」。两版均使用 Flyway V36，V47 无 SQL 变更。
 
 ## 在 IDEA 中升级现有开发库
 
 1. 在 IDEA 的 Maven 窗口重新加载 `backend/pom.xml`。打开「运行 → 编辑配置 → ServerApplication」，选 JDK 8，沿用能连接本机 `star_charge` 的 `DB_USER`、`DB_PASSWORD` 和原有连接地址。
 2. 第一次开通平台管理账号时，添加两个环境变量。`PLATFORM_BOOTSTRAP_USERNAME` 填未使用的后台账号名，例如 `platform_admin`。`PLATFORM_BOOTSTRAP_PASSWORD` 填自己设置的密码，至少 8 个字符，UTF-8 长度最多 72 字节。该账号用于登录网页后台。已有平台管理员时直接使用原账号。
 3. 停止旧的 **ServerApplication**，在 IDEA 中构建项目并用原运行配置启动。从已有 V35 库升级时创建独立的接口访问日志表，不改写或回填旧日志。较早的库会先补齐中间迁移，无需重建。首次登录成功后，可以从运行配置中移除两个 `PLATFORM_BOOTSTRAP_` 变量。账号及授权已保存在 MySQL 中。
-4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。V45 和 V46 的 `version` 从 `1` 到 `36` 应各有一条记录，`success` 均为 `1`。
+4. 在 IDEA 数据库控制台或 MySQL 客户端运行下面的查询。V46 和 V47 的 `version` 从 `1` 到 `36` 应各有一条记录，`success` 均为 `1`。
 
 ```sql
 SELECT version, description, success
@@ -227,6 +227,10 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 
 用本运营商管理员或获授权站长登录后台，在站点卡片点击「更多操作 → 设备操作日志」。默认查询最近 7 个北京时间自然日；可选择日期、启动或停止，按完整设备编号过滤并加载更早记录。展开「查看编号」可核对指令、会话和订单。页面分别显示服务端下发记录、接收确认、归档回执和已核对的停充会话结束时间；不是实时枪位监控，也不提供远程操作。[接口与字段口径](backend/README.md#站点设备操作日志)
 
+## 查询站点设备运行历史
+
+用本运营商管理员或获授权站长登录后台，在「设备与充电枪」选中一台设备，点击「运行历史」。默认查看当天，可按北京时间日期、完整枪号和事件类别查询或加载更早事件。同一时间线显示会话开始/结束、有效计量和告警发生、恢复或核实，支持展开关联订单与会话编号。累计表读数不是本次用电量，空白时段不代表停机，人工关闭告警也不等于硬件恢复。[接口与字段口径](backend/README.md#站点设备运行历史)
+
 ## 在本机验证扫码启动充电
 
 1. 在运营后台选一个已发布、营业中且有生效费率的站点，进入「设备与充电枪」。按上一节启动设备服务和持续运行的模拟器，确认目标枪显示「在线」「空闲」。
@@ -371,6 +375,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 ## 在已有 Apifox 项目更新接口
 
 [原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支于 2026-12-02 同步至 V46。全量导出的 125 个操作、47 个分组已与 [V46 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/7e51c843578b8940fb852a25a46ecf3e90e337ed/backend/docs/openapi.json)按方法、路径、分组核对；设备操作日志接口保留 `adminBearer`。
+
+工作区的 [V47 OpenAPI](backend/docs/openapi.json) 有 126 个操作、48 个分组，按滚动规则留在本地，尚未导入 Apifox。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 

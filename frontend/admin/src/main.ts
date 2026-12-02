@@ -111,6 +111,11 @@ const router = createRouter({
       props: true,
     },
     {
+      path: "/stations/:stationId/devices/:deviceId/runtime-history",
+      component: () => import("./DeviceRuntimeHistoryPage.vue"),
+      props: true,
+    },
+    {
       path: "/stations/:stationId/device-alarms",
       component: () => import("./DeviceAlarmsPage.vue"),
       props: (route) => ({ stationId: route.params.stationId, alarmId: numericQuery(route.query.alarmId) }),

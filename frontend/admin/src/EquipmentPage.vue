@@ -188,6 +188,7 @@ onMounted(() => load());
             </p>
           </div>
           <div class="actions">
+            <el-button @click="$router.push(`/stations/${stationId}/devices/${selected.id}/runtime-history`)">运行历史</el-button>
             <el-button @click="open(selected)">编辑设备</el-button>
             <el-button v-if="canIssueKey" @click="showKeyDialog(selected)">
               设备心跳密钥

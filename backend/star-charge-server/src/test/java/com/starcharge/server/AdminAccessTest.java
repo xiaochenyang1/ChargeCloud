@@ -386,6 +386,16 @@ class AdminAccessTest {
         assertTrue(deviceEntry.at("/stopCompletedAt/nullable").asBoolean());
         assertEquals("date-time", deviceEntry.at("/lastReceiptAt/format").asText());
         assertFalse(deviceEntry.has("evidence"));
+        JsonNode runtime = paths.get("/api/v1/admin/stations/{stationId}/devices/{deviceId}/runtime-history");
+        assertEquals(1, runtime.size());
+        assertTrue(runtime.at("/get/security/0").has("adminBearer"));
+        assertTrue(runtime.at("/get/responses").has("404"));
+        assertEquals("站点设备运行历史", runtime.at("/get/tags/0").asText());
+        JsonNode runtimeEvent = spec.at("/components/schemas/RuntimeEvent/properties");
+        assertEquals("date-time", runtimeEvent.at("/occurredAt/format").asText());
+        assertEquals("#/components/schemas/RuntimeMeter", runtimeEvent.at("/meter/$ref").asText());
+        assertTrue(spec.at("/components/schemas/RuntimeMeter/nullable").asBoolean());
+        assertFalse(runtimeEvent.has("sourceId"));
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());
