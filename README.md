@@ -198,6 +198,12 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 2. 按日期和告警类型查看告警发生、设备或枪恢复、启停超时核实、工单验收通过。恢复、核实和验收可以对应更早发生的告警；人工关单不等同设备恢复。
 3. 切换图表指标，或按页面已查询的日期范围导出 Excel。[统计口径与接口](backend/README.md#站点设备故障统计)
 
+## 管理后台管理员账号
+
+1. 运营商管理员打开「站点管理 → 运营商卡片 → 后台管理员管理」。列表按本运营商分页显示；其他运营商账号不可见，运营商管理员和跨租户共用的站长账号不可编辑。
+2. 「新增站长」需选择一个本运营商站点。可编辑站长登录名、启用/停用和重置密码，后续站点授权仍由站点管理维护。每次变更填写操作原因，不要填写密码。
+3. 停用或重置密码使已签发的登录令牌失效，重新启用不会恢复旧会话。部署时业务库需迁移至 Flyway V33，全部业务实例升级后再开放维护操作。[权限、接口与迁移](backend/README.md#后台管理员管理)
+
 ## 在本机验证扫码启动充电
 
 1. 在运营后台选一个已发布、营业中且有生效费率的站点，进入「设备与充电枪」。按上一节启动设备服务和持续运行的模拟器，确认目标枪显示「在线」「空闲」。
@@ -342,6 +348,8 @@ java -jar backend/star-charge-device/target/star-charge-device-0.1.0-SNAPSHOT.ja
 ## 在已有 Apifox 项目更新接口
 
 [原 Apifox 项目「星能充业务 API」](https://app.apifox.com/project/9099959) 的 `main` 分支于 2026-12-02 同步至 V41，同时补齐 V40。全量导出的 116 个 HTTP 操作、42 个分组已与 [V41 固定提交的 OpenAPI](https://github.com/xiaochenyang1/ChargeCloud/blob/764c6d079db573e5fac67edb35a7d2f305b7bfc1/backend/docs/openapi.json)按方法、路径、分组核对；用户增长和设备故障统计的四条接口均保留 `adminBearer`。
+
+本地 V42 [OpenAPI](backend/docs/openapi.json)新增「后台管理员管理」五个操作，共 121 个操作、43 个分组；尚未提交推送或导入 Apifox。
 
 后续更新进入「项目设置 → 导入数据 → OpenAPI/Swagger」，选择已有模块，按 `Method & Path` 更新，保留已有目录，不删除未匹配资源。优先使用仓库 JSON 或固定提交的文件 URL。若使用 `http://localhost:8080/v3/api-docs` 或已有 URL 同步任务，先确认运行服务的版本。导入后从 `main` 导出全部 OpenAPI，按方法和路径核对，不把回执中的「修改」数当作项目总数。
 

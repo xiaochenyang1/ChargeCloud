@@ -267,6 +267,20 @@ V33 使用 [Flyway V30](star-charge-server/src/main/resources/db/migration/V30__
 
 每类事件按自身时间归档，期内恢复、核实或验收可属于期前告警。独立计数不是恢复率。同前缀 `GET /export` 生成「故障汇总 / 按类型汇总 / 每日明细」并保留导出审计。复用现有告警与工单数据，**无 SQL 变更**。[操作指南](../README.md#查看站点设备故障统计) · [OpenAPI](docs/openapi.json)
 
+## 后台管理员管理
+
+入口 `/api/v1/admin/operators/{tenantId}/admin-accounts` 仅面向本运营商管理员。成员列表不含凭据；运营商管理员、拥有平台授权的账号和多租户共用账号不能通过该入口修改。新建的账号固定为 `STATION_MANAGER`，仅授权所选本站点；此处不授予运营商或平台权限。对未获授权的租户、目标账号或站点返回 404。
+
+| 操作 | 说明 |
+| --- | --- |
+| `GET` | 默认每页 50，按 ID 倒序，以 `nextBeforeId` 续页；用 `manageable` 标识可维护的站长。 |
+| `POST` | 创建新站长账号并为其授予指定站点，提交 `stationId`、`username`、`password`、`reason`。 |
+| `PUT /{adminId}` | 按 `username` 编辑登录名，保留角色和既有站点授权。 |
+| `PUT /{adminId}/status` | 按 `enabled` 启用或停用；重复提交相同状态不新增审计。 |
+| `PUT /{adminId}/password` | 重置 `password`，清除临时登录锁定，不改变启停状态。 |
+
+变更需提供 `reason`，审计与变更同事务提交，不记录请求密码。Flyway [V33](star-charge-server/src/main/resources/db/migration/V33__admin_auth_version.sql)为 `sys_admin` 添加 `auth_version`，既有账号初始为 `0`。旧格式令牌仅在账号仍启用、版本为 `0` 并且令牌有效时可用；停用或重置密码后，旧令牌的后续请求被拒绝，重新启用也不会恢复。车主令牌逻辑不变。部署需先完成数据库迁移，并使所有业务实例使用新版鉴权后再开放账号维护，避免旧实例继续接受已撤销令牌。[OpenAPI](docs/openapi.json)
+
 ## 车主订单与设备启动协议
 
 车主 Bearer 令牌可调用 `POST /api/v1/owners/orders`、`GET /api/v1/owners/orders` 和 `GET /api/v1/owners/orders/{orderNo}`。启动参数包括 `gunToken`、本次确认的 `requestId`（小写 UUID）、扫码页展示的 `versionNo`、`band`、`electricityRate`、`serviceRate`。网络重试沿用同一组参数。订单列表按 ID 倒序，用 `nextBeforeId` 作为下一页的 `beforeId`。V9 的 `charge_order.active_gun_id` 唯一约束保证一枪一次只受一笔订单占用。[建表 SQL](star-charge-server/src/main/resources/db/migration/V9__charging_order_start.sql)

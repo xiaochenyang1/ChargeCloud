@@ -351,6 +351,16 @@ class AdminAccessTest {
             assertEquals("站点设备故障统计", operation.at("/tags/0").asText());
         }
         assertEquals("integer", spec.at("/components/schemas/FaultFigures/properties/verifiedTimeouts/type").asText());
+        String accounts = "/api/v1/admin/operators/{tenantId}/admin-accounts";
+        for (String path : Arrays.asList(accounts, accounts + "/{adminId}", accounts + "/{adminId}/status", accounts + "/{adminId}/password")) {
+            for (JsonNode operation : paths.get(path)) {
+                assertTrue(operation.at("/security/0").has("adminBearer"));
+                assertTrue(operation.path("responses").has("404"));
+                assertEquals("后台管理员管理", operation.at("/tags/0").asText());
+            }
+        }
+        assertTrue(spec.at("/components/schemas/ResetStationAccountPassword/properties/password/writeOnly").asBoolean());
+        assertFalse(spec.at("/components/schemas/OperatorAccount/properties").has("password"));
         for (String schema : Arrays.asList("Issue", "PublishCouponCampaign")) {
             JsonNode benefit = spec.at("/components/schemas/" + schema + "/properties");
             assertEquals("FIXED", benefit.at("/couponType/default").asText());

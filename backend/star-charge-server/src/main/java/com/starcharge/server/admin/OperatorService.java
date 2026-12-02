@@ -72,12 +72,16 @@ public class OperatorService {
     }
 
     private long createAccount(String username, String password) {
+        db.update("INSERT INTO sys_admin (username,password_hash) VALUES (?,?)", username, encodePassword(password));
+        return db.queryForObject("SELECT id FROM sys_admin WHERE username=?", Long.class, username);
+    }
+
+    String encodePassword(String password) {
         if (password == null || password.trim().isEmpty() || password.length() < 8 ||
                 password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new AdminProblem(HttpStatus.BAD_REQUEST, "INVALID_PASSWORD", "密码至少 8 个字符，UTF-8 长度最多 72 字节");
         }
-        db.update("INSERT INTO sys_admin (username,password_hash) VALUES (?,?)", username, passwords.encode(password));
-        return db.queryForObject("SELECT id FROM sys_admin WHERE username=?", Long.class, username);
+        return passwords.encode(password);
     }
 
     long createMember(long tenant, String username, String password, String role) {

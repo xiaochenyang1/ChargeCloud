@@ -193,6 +193,9 @@ onMounted(init);
             <router-link class="action" :to="`/operators/${operator.id}/customer-growth`">
               用户增长分析
             </router-link>
+            <router-link class="action" :to="`/operators/${operator.id}/admin-accounts`">
+              后台管理员管理
+            </router-link>
           </div>
         </article>
       </section>

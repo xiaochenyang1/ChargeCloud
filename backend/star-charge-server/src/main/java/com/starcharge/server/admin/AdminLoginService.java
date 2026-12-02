@@ -30,10 +30,10 @@ public class AdminLoginService {
     @Transactional
     public String login(String username, String password) {
         List<Account> accounts = db.query(
-                "SELECT id, password_hash, enabled, failed_attempts, locked_until FROM sys_admin " +
+                "SELECT id, password_hash, enabled, failed_attempts, locked_until, auth_version FROM sys_admin " +
                 "WHERE username = ? FOR UPDATE",
                 (rs, row) -> new Account(rs.getLong("id"), rs.getString("password_hash"), rs.getBoolean("enabled"),
-                        rs.getInt("failed_attempts"), rs.getTimestamp("locked_until")), username);
+                        rs.getInt("failed_attempts"), rs.getTimestamp("locked_until"), rs.getLong("auth_version")), username);
         Account account = accounts.isEmpty() ? null : accounts.get(0);
         Instant now = Instant.now();
         boolean eligible = account != null && account.enabled &&
@@ -48,7 +48,7 @@ public class AdminLoginService {
                     failures, until, account.id);
         }
         db.update("INSERT INTO sys_login_log (username, success) VALUES (?, ?)", username, success);
-        return success ? tokens.issue(account.id) : null;
+        return success ? tokens.issue(account.id, account.authVersion) : null;
     }
 
     private static final class Account {
@@ -57,13 +57,15 @@ public class AdminLoginService {
         final boolean enabled;
         final int failures;
         final Timestamp lockedUntil;
+        final long authVersion;
 
-        Account(long id, String hash, boolean enabled, int failures, Timestamp lockedUntil) {
+        Account(long id, String hash, boolean enabled, int failures, Timestamp lockedUntil, long authVersion) {
             this.id = id;
             this.hash = hash;
             this.enabled = enabled;
             this.failures = failures;
             this.lockedUntil = lockedUntil;
+            this.authVersion = authVersion;
         }
     }
 }

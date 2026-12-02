@@ -38,19 +38,27 @@ class AccountBearerFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null && header.regionMatches(true, 0, "Bearer ", 0, 7)) {
             try {
-                boolean owner = ownerPath.matches(request);
-                long id = (owner ? owners : admins).verify(header.substring(7));
-                Integer enabled = db.queryForObject(
-                        owner ? "SELECT COUNT(*) FROM charge_owner WHERE id=? AND enabled=TRUE" :
-                        "SELECT COUNT(*) FROM sys_admin WHERE id = ? AND enabled = TRUE", Integer.class, id);
-                if (enabled != null && enabled == 1) {
-                    SecurityContextHolder.getContext().setAuthentication(
-                            new UsernamePasswordAuthenticationToken(id, null, Collections.emptyList()));
+                String token = header.substring(7);
+                if (ownerPath.matches(request)) {
+                    long id = owners.verify(token);
+                    authenticate(id, db.queryForObject("SELECT COUNT(*) FROM charge_owner WHERE id=? AND enabled=TRUE", Integer.class, id));
+                } else {
+                    AdminTokens.Session session = admins.verifySession(token);
+                    authenticate(session.adminId, db.queryForObject(
+                            "SELECT COUNT(*) FROM sys_admin WHERE id=? AND enabled=TRUE AND auth_version=?",
+                            Integer.class, session.adminId, session.authVersion));
                 }
             } catch (JWTVerificationException invalid) {
                 SecurityContextHolder.clearContext();
             }
         }
         chain.doFilter(request, response);
+    }
+
+    private static void authenticate(long id, Integer enabled) {
+        if (enabled != null && enabled == 1) {
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(id, null, Collections.emptyList()));
+        }
     }
 }
