@@ -12,9 +12,10 @@ import {
   type ResponseBody,
 } from "../../shared/api";
 type DirectoryStation = ListedStation & { distanceMeters?: number };
-type Filters = { minAvailableGuns: number; minPowerKw: number; regionCode: string };
+type Filters = { minAvailableGuns: number; minPowerKw: number; regionCode: string; sort: "" | "PRICE_ASC" };
+type DirectoryPage = Page<ListedStation> & { nextPriceCursor?: string };
 type Position = { longitude: number; latitude: number };
-const noFilters: Filters = { minAvailableGuns: 0, minPowerKw: 0, regionCode: "" };
+const noFilters: Filters = { minAvailableGuns: 0, minPowerKw: 0, regionCode: "", sort: "" };
 const gunOptions = [1, 2, 3, 5];
 const powerOptions = [7, 30, 60, 120, 180];
 const draft = ref({ ...noFilters });
@@ -30,7 +31,8 @@ const rows = computed<DirectoryStation[]>(() => nearbyRows.value ?? directoryRow
 const appliedFilters = computed(() => nearbyRows.value === null ? directoryFilters.value : nearbyFilters.value);
 const filtered = computed(() => !!(appliedFilters.value.minAvailableGuns || appliedFilters.value.minPowerKw || appliedFilters.value.regionCode));
 const filterChanged = computed(() => draft.value.minAvailableGuns !== appliedFilters.value.minAvailableGuns ||
-  draft.value.minPowerKw !== appliedFilters.value.minPowerKw || draft.value.regionCode !== appliedFilters.value.regionCode);
+  draft.value.minPowerKw !== appliedFilters.value.minPowerKw || draft.value.regionCode !== appliedFilters.value.regionCode ||
+  draft.value.sort !== appliedFilters.value.sort);
 const priceStation = ref(""),
   price = ref<CurrentPrice | null>(null),
   priceBusy = ref(false),
@@ -38,9 +40,9 @@ const priceStation = ref(""),
 let priceRequest = 0;
 let active = true;
 let nearbyPosition: Position | null = null;
-function requestFilters({ minAvailableGuns, minPowerKw, regionCode }: Filters) {
+function requestFilters({ minAvailableGuns, minPowerKw, regionCode, sort }: Filters) {
   return { ...(minAvailableGuns ? { minAvailableGuns } : {}), ...(minPowerKw ? { minPowerKw } : {}),
-    ...(regionCode ? { regionCode } : {}) };
+    ...(regionCode ? { regionCode } : {}), ...(sort ? { sort } : {}) };
 }
 function clearPrice() {
   priceRequest++;
@@ -67,12 +69,13 @@ async function load(more = false, filters = directoryFilters.value) {
   busy.value = true;
   error.value = "";
   try {
-    const { data } = await api.get<ResponseBody<Page<ListedStation>>>("/stations", {
-      params: { afterId: more ? cursor.value : "0", ...requestFilters(filters) },
+    const pagination = filters.sort ? (more ? { priceCursor: cursor.value } : {}) : { afterId: more ? cursor.value : "0" };
+    const { data } = await api.get<ResponseBody<DirectoryPage>>("/stations", {
+      params: { ...pagination, ...requestFilters(filters) },
     });
     if (!more && nearbyRows.value === null) clearPrice();
     directoryRows.value = more ? [...directoryRows.value, ...data.data.items] : data.data.items;
-    cursor.value = data.data.nextAfterId;
+    cursor.value = filters.sort ? data.data.nextPriceCursor ?? null : data.data.nextAfterId;
     directoryFilters.value = filters;
   } catch (e) {
     error.value = errorText(e);
@@ -209,9 +212,17 @@ onBeforeUnmount(() => { active = false; nearbyPosition = null; });
           <option v-for="power in powerOptions" :key="power" :value="power">{{ power }} kW 及以上</option>
         </select>
       </label>
+      <label>
+        排序
+        <select name="sort" v-model="draft.sort" :disabled="busy || locating">
+          <option value="">{{ nearbyRows === null ? "默认顺序" : "距离由近到远" }}</option>
+          <option value="PRICE_ASC">当前费率由低到高</option>
+        </select>
+      </label>
       <StationRegionFilter v-model="draft.regionCode" :disabled="busy || locating" />
       <van-button round plain size="small" native-type="submit" :disabled="busy || locating || !filterChanged">应用筛选</van-button>
       <small>地区可只选上级。空闲枪须达到所选功率，查询不预留枪位。</small>
+      <small v-if="appliedFilters.sort">排序单价含电费和服务费，以实际下单时的费率为准。</small>
     </form>
     <p v-if="locationError" class="state error" role="alert">{{ locationError }}{{ nearbyRows === null ? "可继续浏览站点列表。" : "已保留上次查询结果。" }}</p>
     <p v-if="nearbyRows === null && error" role="alert" class="state error">{{ error }}</p>
@@ -236,6 +247,9 @@ onBeforeUnmount(() => { active = false; nearbyPosition = null; });
         <span>营业时间 · {{ s.openingHours }}</span>
       </p>
       <p v-if="s.distanceMeters !== undefined">直线距离 · {{ distanceLabel(s.distanceMeters) }}</p>
+      <p v-if="appliedFilters.sort">
+        {{ s.currentUnitRate == null ? "暂无生效费率" : `排序单价 · ${s.currentUnitRate} 元/kWh` }}
+      </p>
       <p v-if="s.availability" class="availability">
         <strong>空闲枪 {{ s.availability.availableGunCount }} / {{ s.availability.gunCount }} 把</strong>
         <span>· {{ s.availability.deviceCount }} 台设备</span>

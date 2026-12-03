@@ -1,14 +1,19 @@
 package com.starcharge.server;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -18,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -32,11 +38,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 class StationDirectoryTest {
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     @Autowired private MockMvc http;
     @Autowired private JdbcTemplate db;
+    @Autowired private ObjectMapper json;
+    @MockBean private Clock clock;
 
     @BeforeEach
     void createStations() {
+        when(clock.getZone()).thenReturn(ZONE);
+        at("2026-12-02T09:59:59");
         db.update("INSERT INTO operator_tenant (id, tenant_code, name, enabled) VALUES " +
                 "(1,'A','甲',TRUE), (2,'B','乙',TRUE), (3,'C','丙',FALSE)");
         db.update("INSERT INTO charge_station (id, tenant_id, station_code, name, city, address, published) VALUES " +
@@ -51,7 +62,9 @@ class StationDirectoryTest {
                 .andExpect(jsonPath("$.code").value("OK"))
                 .andExpect(jsonPath("$.data.items", hasSize(1)))
                 .andExpect(jsonPath("$.data.items[0].id").value("11"))
-                .andExpect(jsonPath("$.data.nextAfterId").value("11"));
+                .andExpect(jsonPath("$.data.items[0].currentUnitRate").doesNotExist())
+                .andExpect(jsonPath("$.data.nextAfterId").value("11"))
+                .andExpect(jsonPath("$.data.nextPriceCursor").doesNotExist());
 
         http.perform(get("/api/v1/stations").param("afterId", "11"))
                 .andExpect(status().isOk())
@@ -74,6 +87,113 @@ class StationDirectoryTest {
         http.perform(get("/api/v1/stations").param("afterId", "-1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+    }
+
+    @Test
+    void sortsTheWholeDirectoryByThePublicTariffAndKeepsTheFirstPageTime() throws Exception {
+        addStation(15, "120", "30", "OPEN");
+        addStation(16, "120", "30", "OPEN");
+        addStation(17, "120", "30", "OPEN");
+        rule(101, 11, 1, "2026-12-01T00:00:00");
+        period(101, "DAILY", "00:00", "0.8", "0.2");
+        period(101, "DAILY", "09:30", "0.9", "0.2");
+        period(101, "2026-12-02", "00:00", "0.1", "0.2");
+        period(101, "2026-12-02", "10:00", "1.1", "0.2");
+        rule(102, 14, 1, "2026-12-01T00:00:00");
+        period(102, "DAILY", "00:00", "0.2", "0.1");
+        rule(103, 14, 2, "2026-12-02T10:00:00");
+        period(103, "DAILY", "00:00", "0.05", "0.05");
+        rule(104, 15, 1, "2026-12-01T00:00:00");
+        period(104, "DAILY", "00:00", "0", "0");
+        db.update("INSERT INTO charge_price_rule(id,station_id,name) VALUES(106,16,'未发布费率')");
+        rule(105, 17, 1, "2026-12-03T00:00:00");
+        period(105, "DAILY", "00:00", "0", "0");
+
+        String priceCursor = readPriceCursor(http.perform(get("/api/v1/stations").param("sort", "PRICE_ASC").param("size", "2"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.items[*].id", contains("15", "11")))
+                .andExpect(jsonPath("$.data.items[0].currentUnitRate").value(0))
+                .andExpect(jsonPath("$.data.items[1].currentUnitRate").value(0.3))
+                .andExpect(jsonPath("$.data.nextAfterId").value(nullValue())));
+        http.perform(get("/api/v1/stations/11/current-price"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.electricityRate").value(0.1));
+
+        at("2026-12-02T10:01:00");
+        String unpricedCursor = readPriceCursor(http.perform(get("/api/v1/stations")
+                        .param("sort", "PRICE_ASC").param("priceCursor", priceCursor).param("size", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[*].id", contains("14", "16")))
+                .andExpect(jsonPath("$.data.items[0].currentUnitRate").value(0.3))
+                .andExpect(jsonPath("$.data.items[1].currentUnitRate").doesNotExist()));
+        http.perform(get("/api/v1/stations").param("sort", "PRICE_ASC").param("priceCursor", unpricedCursor))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[*].id", contains("17")))
+                .andExpect(jsonPath("$.data.items[0].currentUnitRate").doesNotExist())
+                .andExpect(jsonPath("$.data.nextPriceCursor").doesNotExist());
+        http.perform(get("/api/v1/stations").param("sort", "PRICE_ASC"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[*].id", contains("15", "14", "11", "16", "17")))
+                .andExpect(jsonPath("$.data.items[1].currentUnitRate").value(0.1))
+                .andExpect(jsonPath("$.data.items[2].currentUnitRate").value(1.3));
+
+        at("2026-12-02T10:10:00");
+        http.perform(get("/api/v1/stations").param("sort", "PRICE_ASC").param("priceCursor", priceCursor))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+    }
+
+    @Test
+    void ordersFilteredNearbyCandidatesBeforeLimitingAndBreaksTiesByDistanceThenId() throws Exception {
+        db.update("UPDATE charge_station SET longitude=120,latitude=30,city='北京市 / 朝阳区' WHERE id IN (11,12,13,14)");
+        for (int station = 30; station <= 51; station++) {
+            stationInRegion(station, "北京市 / 朝阳区");
+            db.update("UPDATE charge_station SET latitude=30.001 WHERE id=?", station);
+            device(station, station, "ONLINE", 3600, false);
+            gun(station, station, 120, "IDLE");
+        }
+        db.update("UPDATE charge_station SET latitude=30.1 WHERE id=50");
+        db.update("UPDATE charge_station SET latitude=30.05 WHERE id IN (48,49)");
+        db.update("UPDATE charge_station SET latitude=30.08 WHERE id=47");
+        db.update("UPDATE charge_station SET latitude=31 WHERE id=51");
+        for (int station : new int[]{11, 12, 13, 14, 47, 48, 49, 50, 51}) {
+            rule(100 + station, station, 1, "2026-12-01T00:00:00");
+            period(100 + station, "DAILY", "00:00", "0", station >= 50 ? "0" : "0.1");
+        }
+        String query = "{\"longitude\":120,\"latitude\":30,\"regionCode\":\"110105\",\"minPowerKw\":120,\"sort\":\"PRICE_ASC\"}";
+        nearby(query).andExpect(status().isOk()).andExpect(jsonPath("$.data", hasSize(20)))
+                .andExpect(jsonPath("$.data[0].id").value("50"))
+                .andExpect(jsonPath("$.data[0].currentUnitRate").value(0))
+                .andExpect(jsonPath("$.data[1].id").value("48"))
+                .andExpect(jsonPath("$.data[2].id").value("49"))
+                .andExpect(jsonPath("$.data[3].id").value("47"))
+                .andExpect(jsonPath("$.data[4].id").value("30"));
+    }
+
+    @Test
+    void rejectsUnknownSortsAndInvalidOrIncompatiblePriceCursors() throws Exception {
+        http.perform(get("/api/v1/stations").param("sort", "PRICE_DESC")).andExpect(status().isBadRequest());
+        http.perform(get("/api/v1/stations").param("priceCursor", "20261202095959:0:11")).andExpect(status().isBadRequest());
+        http.perform(get("/api/v1/stations").param("sort", "PRICE_ASC").param("afterId", "11")).andExpect(status().isBadRequest());
+        for (String cursor : new String[]{"", "junk", "20260231095959:0:11", "20261202100000:0:11", "20261202095959:0:9999999999999999999"}) {
+            http.perform(get("/api/v1/stations").param("sort", "PRICE_ASC").param("priceCursor", cursor))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        }
+        nearby("{\"longitude\":120,\"latitude\":30,\"sort\":\"UNKNOWN\"}").andExpect(status().isBadRequest());
+    }
+
+    private String readPriceCursor(ResultActions page) throws Exception {
+        String response = page.andExpect(jsonPath("$.data.nextPriceCursor").isString()).andReturn().getResponse().getContentAsString();
+        return json.readTree(response).path("data").path("nextPriceCursor").asText();
+    }
+
+    private void at(String localTime) {
+        when(clock.instant()).thenReturn(LocalDateTime.parse(localTime).atZone(ZONE).toInstant());
+    }
+
+    private void rule(int id, int station, int version, String effectiveAt) {
+        db.update("INSERT INTO charge_price_rule(id,station_id,name,version_no,effective_at) VALUES (?,?, '测试费率',?,?)",
+                id, station, version, Timestamp.valueOf(LocalDateTime.parse(effectiveAt)));
+    }
+
+    private void period(int rule, String day, String start, String electricity, String service) {
+        db.update("INSERT INTO charge_price_period(rule_id,day_key,start_time,band,electricity_rate,service_rate) VALUES (?,?,?,'FLAT',?,?)",
+                rule, day, start, new BigDecimal(electricity), new BigDecimal(service));
     }
 
     @Test

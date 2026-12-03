@@ -9,9 +9,9 @@ public class NearbyStation extends ListedStation {
 
     public NearbyStation(long id, String name, String city, String address, BigDecimal longitude, BigDecimal latitude,
                          String openingHours, String contactPhone, String operatingStatus, long deviceCount, long gunCount,
-                         long availableGunCount, BigDecimal maxAvailablePowerKw, double distanceMeters) {
+                         long availableGunCount, BigDecimal maxAvailablePowerKw, BigDecimal currentUnitRate, double distanceMeters) {
         super(id, name, city, address, longitude, latitude, openingHours, contactPhone, operatingStatus,
-                deviceCount, gunCount, availableGunCount, maxAvailablePowerKw);
+                deviceCount, gunCount, availableGunCount, maxAvailablePowerKw, currentUnitRate);
         this.distanceMeters = Math.round(distanceMeters);
     }
 }

@@ -51,8 +51,8 @@ public class StationPricing {
     }
 
     private Long activeRule(long stationId, LocalDateTime at) {
-        List<Long> rows = db.queryForList("SELECT id FROM charge_price_rule WHERE station_id=? AND effective_at<=? " +
-                "ORDER BY effective_at DESC LIMIT 1", Long.class, stationId, at);
+        List<Long> rows = db.queryForList(StationRateSql.RULE_FOR_STATION + "? AND ?" + StationRateSql.LATEST_RULE,
+                Long.class, stationId, at);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
@@ -204,8 +204,8 @@ public class StationPricing {
         Long active = activeRule(stationId, at);
         if (active == null) return null;
         return db.queryForObject("SELECT r.version_no,p.band,p.electricity_rate,p.service_rate FROM charge_price_period p " +
-                "JOIN charge_price_rule r ON r.id=p.rule_id WHERE p.rule_id=? AND p.day_key IN ('DAILY',?) AND p.start_time<=? " +
-                "ORDER BY CASE WHEN p.day_key='DAILY' THEN 1 ELSE 0 END,p.start_time DESC LIMIT 1",
+                "JOIN charge_price_rule r ON r.id=p.rule_id WHERE p.rule_id=?" + StationRateSql.DAILY_OR_SPECIAL +
+                "?) AND ?" + StationRateSql.LATEST_PERIOD,
                 (rs, row) -> new CurrentPrice(rs, at), active, at.toLocalDate().toString(), MINUTE.format(at));
     }
 

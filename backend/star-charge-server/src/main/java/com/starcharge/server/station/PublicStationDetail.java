@@ -1,9 +1,11 @@
 package com.starcharge.server.station;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.starcharge.server.admin.StationPricing;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 
+@JsonIgnoreProperties("currentUnitRate")
 public class PublicStationDetail extends ListedStation {
     public final ConnectorAvailability ac;
     public final ConnectorAvailability dc;
@@ -14,7 +16,7 @@ public class PublicStationDetail extends ListedStation {
                                long gunCount, long availableGunCount, BigDecimal maxAvailablePowerKw,
                                long acCount, long acAvailable, long dcCount, long dcAvailable) {
         super(id, name, city, address, longitude, latitude, openingHours, contactPhone, operatingStatus,
-                deviceCount, gunCount, availableGunCount, maxAvailablePowerKw);
+                deviceCount, gunCount, availableGunCount, maxAvailablePowerKw, null);
         ac = new ConnectorAvailability(acCount, acAvailable);
         dc = new ConnectorAvailability(dcCount, dcAvailable);
     }

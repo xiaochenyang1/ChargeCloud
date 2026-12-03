@@ -6178,7 +6178,7 @@
       "get" : {
         "tags" : [ "公开站点" ],
         "summary" : "浏览公开站点",
-        "description" : "匿名访问。仅展示已启用运营商下已发布且营业的站点。枪位概况为查询时的全站状态，不预留枪位；筛选先于分页。",
+        "description" : "匿名访问。仅展示已启用运营商下已发布且营业的站点。枪位概况不预留枪位；筛选先于分页。默认按站点编号；按价格排序时同价按编号，续页沿用首屏计价时刻，10 分钟内使用价格游标。",
         "operationId" : "listPublicStations",
         "parameters" : [ {
           "name" : "afterId",
@@ -6235,6 +6235,25 @@
             "pattern" : "^[0-9]{6}$",
             "type" : "string"
           }
+        }, {
+          "name" : "sort",
+          "in" : "query",
+          "description" : "填 PRICE_ASC 按北京时间的当前电费加服务费升序，未定价在后。",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^PRICE_ASC$",
+            "type" : "string"
+          }
+        }, {
+          "name" : "priceCursor",
+          "in" : "query",
+          "description" : "价格排序续页时传上页的 nextPriceCursor，afterId 须省略或为 0",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 45,
+            "minLength" : 1,
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "400" : {
@@ -6284,7 +6303,7 @@
       "post" : {
         "tags" : [ "公开站点" ],
         "summary" : "查询附近公开站点",
-        "description" : "匿名只读查询。使用 WGS84 坐标，返回 20 公里内最多 20 个有有效坐标且符合筛选的公开营业站点，按直线距离、站点编号排序。枪位概况不预留枪位。查询坐标不保存，响应不缓存。",
+        "description" : "匿名只读查询。使用 WGS84 坐标，返回 20 公里内最多 20 个符合筛选的公开营业站点。默认按直线距离、站点编号；按价格排序时，同价按直线距离、站点编号。排序先于取前 20 条。查询坐标不保存，响应不缓存。",
         "operationId" : "findNearbyStations",
         "requestBody" : {
           "content" : {
@@ -15330,6 +15349,11 @@
             "type" : "string",
             "description" : "六位省、市或区县编号，省略不限。省市包含下属区划；可唯一识别的旧城市名只参与省市级筛选。",
             "example" : "330100"
+          },
+          "sort" : {
+            "pattern" : "^PRICE_ASC$",
+            "type" : "string",
+            "description" : "填 PRICE_ASC 按北京时间的当前电费加服务费升序，未定价在后。"
           }
         }
       },
@@ -15383,6 +15407,10 @@
           },
           "availability" : {
             "$ref" : "#/components/schemas/Availability"
+          },
+          "currentUnitRate" : {
+            "type" : "number",
+            "description" : "价格排序所用的电费加服务费（元/kWh）；未定价或未按价格排序时省略"
           },
           "distanceMeters" : {
             "type" : "integer",
@@ -15450,6 +15478,10 @@
           },
           "availability" : {
             "$ref" : "#/components/schemas/Availability"
+          },
+          "currentUnitRate" : {
+            "type" : "number",
+            "description" : "价格排序所用的电费加服务费（元/kWh）；未定价或未按价格排序时省略"
           }
         }
       },
@@ -15466,6 +15498,10 @@
             "type" : "string",
             "description" : "下一页的 afterId，末页为空",
             "nullable" : true
+          },
+          "nextPriceCursor" : {
+            "type" : "string",
+            "description" : "按价格排序时的下一页 priceCursor；默认排序或末页省略"
           }
         }
       },

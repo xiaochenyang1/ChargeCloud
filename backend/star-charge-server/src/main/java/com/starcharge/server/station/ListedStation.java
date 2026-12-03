@@ -1,16 +1,21 @@
 package com.starcharge.server.station;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 
 public class ListedStation extends PublicStation {
     public final Availability availability;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "价格排序所用的电费加服务费（元/kWh）；未定价或未按价格排序时省略")
+    public final BigDecimal currentUnitRate;
 
     public ListedStation(long id, String name, String city, String address, BigDecimal longitude, BigDecimal latitude,
                          String openingHours, String contactPhone, String operatingStatus, long deviceCount, long gunCount,
-                         long availableGunCount, BigDecimal maxAvailablePowerKw) {
+                         long availableGunCount, BigDecimal maxAvailablePowerKw, BigDecimal currentUnitRate) {
         super(id, name, city, address, longitude, latitude, openingHours, contactPhone, operatingStatus);
         availability = new Availability(deviceCount, gunCount, availableGunCount, maxAvailablePowerKw);
+        this.currentUnitRate = currentUnitRate;
     }
 
     public static class Availability {

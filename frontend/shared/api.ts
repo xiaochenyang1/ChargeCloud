@@ -12,6 +12,7 @@ export interface Station {
   operatingStatus: "OPEN" | "CLOSED";
 }
 export interface ListedStation extends Station {
+  currentUnitRate?: number;
   availability: {
     deviceCount: number;
     gunCount: number;

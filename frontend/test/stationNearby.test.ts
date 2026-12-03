@@ -204,3 +204,47 @@ it("combines the applied region with nearby search and restores the directory se
   await click("查看全部站点");
   expect((city.element as HTMLSelectElement).value).toBe("330100");
 });
+
+it("uses the price cursor only for sorted pages and treats zero as a published rate", async () => {
+  const page = await open();
+  const sort = page.get('select[name="sort"]');
+  await sort.setValue("PRICE_ASC");
+  await page.get('select[name="province"]').setValue("330000");
+  api.get.mockResolvedValueOnce(reply({ items: [{ ...farther, currentUnitRate: 0 }], nextAfterId: null, nextPriceCursor: "opaque" }));
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  expect(api.get).toHaveBeenLastCalledWith("/stations", { params: { sort: "PRICE_ASC", regionCode: "330000" } });
+  expect(page.text()).toContain("排序单价 · 0 元/kWh");
+
+  api.get.mockResolvedValueOnce(reply({ items: [nearer], nextAfterId: null }));
+  await click("加载更多站点");
+  expect(api.get).toHaveBeenLastCalledWith("/stations", { params: { priceCursor: "opaque", sort: "PRICE_ASC", regionCode: "330000" } });
+  expect(page.findAll("h3").map(node => node.text())).toEqual([farther.name, nearer.name]);
+  expect(page.text()).toContain("暂无生效费率");
+
+  await sort.setValue("");
+  api.get.mockResolvedValueOnce(reply({ items: [ordinary], nextAfterId: null }));
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  expect(api.get).toHaveBeenLastCalledWith("/stations", { params: { afterId: "0", regionCode: "330000" } });
+  expect(page.text()).not.toContain("暂无生效费率");
+});
+
+it("changes nearby sort without another location request or changing the saved directory sort", async () => {
+  locate.mockImplementation((success: PositionCallback) => success({ coords } as GeolocationPosition));
+  api.post.mockResolvedValueOnce(reply([nearer, farther]))
+    .mockResolvedValueOnce(reply([{ ...farther, currentUnitRate: 0.8 }, { ...nearer, currentUnitRate: 1.2 }]));
+  const page = await open();
+  await click("查找附近站点");
+  const sort = page.get('select[name="sort"]');
+  expect(sort.text()).toContain("距离由近到远");
+  await sort.setValue("PRICE_ASC");
+  await page.get("form").trigger("submit");
+  await flushPromises();
+  expect(locate).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenLastCalledWith("/stations/nearby", { longitude: 120.12346, latitude: 30.98765, sort: "PRICE_ASC" });
+  expect(page.findAll("h3").map(node => node.text())).toEqual([farther.name, nearer.name]);
+  expect(page.text()).toContain("排序单价 · 0.8 元/kWh");
+  await click("查看全部站点");
+  expect((sort.element as HTMLSelectElement).value).toBe("");
+});
